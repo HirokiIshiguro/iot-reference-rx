@@ -11,6 +11,11 @@ PROJECTS = (
     'aws_ether_rx72n_envision_kit', 'aws_ether_rx72n_envision_kit_tsip',
     'aws_bg96_ck_rx65n', 'aws_bg96_ck_rx65n_tsip', 'aws_wifi_rx671_ek',
 )
+RX72N_REGENERATED_PROJECTS = (
+    'aws_ether_rx72n_envision_kit', 'aws_ether_rx72n_envision_kit_tsip',
+    'aws_ether_rx72n_envision_kit_tsip_compat',
+)
+KERNEL_PROJECTS = PROJECTS + ('aws_ether_rx72n_envision_kit_tsip_compat',)
 FLASH_PROJECTS = PROJECTS + (
     'boot_loader_ck_rx65n', 'boot_loader_rx671_ek', 'boot_loader_rx72n_envision_kit',
 )
@@ -71,8 +76,18 @@ def validate_flash(repo: Path) -> dict:
         description = ET.parse(project / '.project').getroot()
         links = [link for link in description.findall('linkedResources/link')
                  if link.findtext('name') == 'Vendor/r_flash_rx']
-        require(len(links) == 1 and links[0].findtext('locationURI') == FLASH_URI,
-                name + ': Flash no longer uses the reviewed leaf')
+        generated = 'rx72n' in name
+        if generated:
+            require(not links, name + ': duplicate linked Flash source')
+            interface = FLASH_INPUTS[3].rsplit('/', 1)[1]
+            selected = project / 'src/smc_gen/r_flash_rx' / interface
+            original = repo / FLASH_LEAF / FLASH_INPUTS[3]
+            require(selected.is_file() and selected.read_text(encoding='utf-8') ==
+                    original.read_text(encoding='utf-8'),
+                    name + ': generated Flash interface differs from the reviewed leaf')
+        else:
+            require(len(links) == 1 and links[0].findtext('locationURI') == FLASH_URI,
+                    name + ': Flash no longer uses the reviewed leaf')
         scfg = ET.parse(project / (name + '.scfg')).getroot()
         components = scfg.findall('.//configuration[@name="r_flash_rx"]/component')
         require(len(components) == 1 and components[0].get('display') == 'r_flash_rx' and
@@ -95,14 +110,20 @@ def validate_flash(repo: Path) -> dict:
                 name + ': generated FCU nested interrupt setting reverted')
         cproject = ET.parse(project / '.cproject').getroot()
         entries = cproject.findall('.//sourceEntries/entry[@kind="sourcePath"]')
-        require(any(entry.get('name') == 'Vendor/r_flash_rx/src' for entry in entries),
-                name + ': compiler no longer selects the Flash leaf')
-        source = [entry for entry in entries if entry.get('name') in ('', 'src')]
-        require(bool(source) and all(
-                ('src/smc_gen/r_flash_rx' if entry.get('name') == '' else 'smc_gen/r_flash_rx') in
-                {item.rstrip('/') for item in entry.get('excluding', '').split('|')} for entry in source) and
-                not any('smc_gen/r_flash_rx' in entry.get('name', '') for entry in entries),
-                name + ': generated Flash body entered compiler inputs')
+        if generated:
+            require(len(entries) == len(cproject.findall('.//cconfiguration')) and
+                    all(entry.get('name') == '' and
+                        'src/smc_gen/r_flash_rx' not in entry.get('excluding', '') for entry in entries),
+                    name + ': compiler no longer selects generated Flash from the project root')
+        else:
+            require(any(entry.get('name') == 'Vendor/r_flash_rx/src' for entry in entries),
+                    name + ': compiler no longer selects the Flash leaf')
+            source = [entry for entry in entries if entry.get('name') in ('', 'src')]
+            require(bool(source) and all(
+                    ('src/smc_gen/r_flash_rx' if entry.get('name') == '' else 'smc_gen/r_flash_rx') in
+                    {item.rstrip('/') for item in entry.get('excluding', '').split('|')} for entry in source) and
+                    not any('smc_gen/r_flash_rx' in entry.get('name', '') for entry in entries),
+                    name + ': generated Flash body entered compiler inputs')
     return {'fit_version': FLASH_VERSION, 'project_count': len(FLASH_PROJECTS),
             'boot_nested_interrupts': True, 'app_nested_interrupts': False}
 
@@ -126,10 +147,14 @@ def validate(repo: Path) -> dict:
             kxml.findtext('package/version') == KERNEL_VERSION and
             kxml.findtext('package/application') == 'FreeRTOSLTSLibrary', 'SC Kernel descriptor must remain 11.3.0')
     require(all(item.tag in CONFIG_TAGS for item in kxml.iter()), 'SC Kernel descriptor cannot copy sources')
-    for name in PROJECTS:
+    for name in KERNEL_PROJECTS:
         project = repo / 'Projects' / name / 'e2studio_ccrx'
         settings = project / '.settings/smartconfigurator/rtos'
-        require((settings/'nopg_freertos.xml').read_bytes() == canonical.read_bytes(), name + ': local LTS descriptor drifted')
+        lts_descriptor = settings / 'nopg_freertos.xml'
+        # SC 2.29 removes the local copy when regenerating these projects.
+        if name not in RX72N_REGENERATED_PROJECTS or lts_descriptor.exists():
+            require(lts_descriptor.is_file() and lts_descriptor.read_bytes() == canonical.read_bytes(),
+                    name + ': local LTS descriptor drifted')
         require((settings/'FreeRTOS_Kernel.xml').read_bytes() == kernel.read_bytes(), name + ': local Kernel descriptor drifted')
         scfg = ET.parse(project / (name + '.scfg')).getroot()
         selectors = scfg.findall('.//option[@id="com.renesas.smc.toolchain.option.rtos"]')
@@ -158,7 +183,7 @@ def validate(repo: Path) -> dict:
                     continue
                 require(False, name + ': SC created a local Kernel body copy: ' + filename)
     flash = validate_flash(repo)
-    return {'kernel_version': 'V'+KERNEL_VERSION, 'project_count': len(PROJECTS),
+    return {'kernel_version': 'V'+KERNEL_VERSION, 'project_count': len(KERNEL_PROJECTS),
             'sc_product_config_version': version, 'source_copy_enabled': False,
             'gui_generation_observed': False, 'flash': flash}
 
