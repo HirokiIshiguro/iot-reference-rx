@@ -447,7 +447,6 @@ project の中の主な場所です（RX72N のアプリを例にします）。
 | `src/frtos_config/` | `FreeRTOSConfig.h`、`demo_config.h`、`rx_ota_config.h`、coreMQTT・PKCS #11・Fleet などの設定 |
 | `src/frtos_startup/` | FreeRTOS の起動（`freertos_start.c`） |
 | `src/smc_gen/` | Smart Configurator が出すコードと設定（BSP、FIT の設定、pin） |
-| `src/regen_safe/` | RX72N の BSP 設定の控え（再生成で戻らないようにする） |
 | `*.scfg` | Smart Configurator の設定 |
 | `.cproject` | build の設定と linker の section の配置 |
 
@@ -519,7 +518,6 @@ submodule の一覧は [`.gitmodules`](../.gitmodules) です。project の中�
 - RAM の実使用量、code flash の実使用量（map file）は見ていません。
 - `rx_ota_config.h` の定義が、アプリのどこで使われるか（`r_fwup` の FIT module をリンクしているか）は確かめていません。`.project` の link には `r_fwup` がありません。
 - RX65N と RX671 の buffer 面の末尾に、boot loader の写しがあるかは未記載です。
-- RX72N の `regen_safe/r_bsp_config.h` と `smc_gen/r_config/r_bsp_config.h` で、`BSP_CFG_MCU_PART_PACKAGE` の値が違います（`0x2` と `0x3`）。C の compiler の include の順（`.cproject`）では `regen_safe` が先なので、`regen_safe` の値が効きます。どちらの値が基板に合うかは確かめていません。
 - 「build は全 31 種類」「試験 36 本」は、[CI/CD 運用](details/ci-pipeline.md)と `tests.json` の記述を使いました。`python3 tools/ci/rxci.py list` は実行していません。
 - software 版と TSIP 版の source の差は、`smc_gen` のファイル名と `.cproject` の include だけで比べました。全ファイルの差分は見ていません。
 - `docs/details/` の個別の文書（IDT、TSIP、検証証跡、OTA 性能）の中身は、この文書の根拠にしていません。
