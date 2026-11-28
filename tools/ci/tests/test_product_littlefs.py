@@ -45,6 +45,20 @@ class ProductLittlefsTests(unittest.TestCase):
                                               "gridItem[@id='LFS_FLASH_BLOCK_COUNT']")
                         self.assertIsNotNone(count, project)
                         self.assertEqual(str(block_count), count.get("selectedIndex"), project)
+                        if flash_size == 8192:
+                            definition = ElementTree.parse(
+                                scfg.parent / ".settings/smartconfigurator/rtos/LittleFS.mdf"
+                            )
+                            field = definition.find(".//property[@id='LFS_FLASH_BLOCK_COUNT']")
+                            self.assertIsNotNone(field, project)
+                            self.assertEqual(str(block_count), field.get("default"), project)
+                            limit = field.find("constraint[@display='Value must be in the range 2 ~ 64']")
+                            self.assertIsNotNone(limit, project)
+                            self.assertIn(">= 2)", limit.text, project)
+                            self.assertIn(f'<= {block_count})', limit.text, project)
+                            area = field.find("constraint[@display='Value must be within Data Flash area']")
+                            self.assertIsNotNone(area, project)
+                            self.assertIn(f'<= {flash_size})', area.text, project)
                 source = f'''
 #include <assert.h>
 #include "platform.h"
