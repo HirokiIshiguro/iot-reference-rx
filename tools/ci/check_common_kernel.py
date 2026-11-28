@@ -131,7 +131,8 @@ def validate(repo: Path) -> dict:
     lts = ET.parse(canonical).getroot()
     version = lts.findtext('package/version')
     require(bool(version) and '-saffti-' in version, 'SC descriptor must identify the product configuration version')
-    require(lts.findtext('package/name') == 'FreeRTOSLTS', 'SC descriptor name differs from FreeRTOSLTS')
+    package_name = lts.findtext('package/name')
+    require(package_name == 'FreeRTOSLTS', 'SC descriptor name differs from FreeRTOSLTS')
     require(all(item.tag in CONFIG_TAGS for item in lts.iter()), 'SC descriptor may generate configuration headers only')
     require({item.text for item in lts.findall('.//configgenpath/path')} == CONFIG_PATHS,
             'SC descriptor configuration output paths changed')
@@ -145,15 +146,21 @@ def validate(repo: Path) -> dict:
     for name in PROJECTS:
         project = repo / 'Projects' / name / 'e2studio_ccrx'
         settings = project / '.settings/smartconfigurator/rtos'
+        scfg = ET.parse(project / (name + '.scfg')).getroot()
         local_lts = settings / 'nopg_freertos.xml'
-        # SC removes this package-level copy when FreeRTOSLTS is not a selected
-        # component. The shared descriptor and the project's selection below
-        # still identify the package, and the local Kernel descriptor is required.
-        if name != 'aws_wifi_rx671_ek' or local_lts.exists():
+        # SC removes the package descriptor when its component is not selected.
+        lts_selected = any(
+            config.get('name') == package_name
+            and config.get('enable') == 'true'
+            and config.get('inuse') == 'true'
+            and config.get('exclude') == 'false'
+            and config.find('component') is not None
+            for config in scfg.findall('.//configuration')
+        )
+        if lts_selected or local_lts.exists() or local_lts.is_symlink():
             require(local_lts.is_file() and local_lts.read_bytes() == canonical.read_bytes(),
                     name + ': local LTS descriptor missing or drifted')
         require((settings/'FreeRTOS_Kernel.xml').read_bytes() == kernel.read_bytes(), name + ': local Kernel descriptor drifted')
-        scfg = ET.parse(project / (name + '.scfg')).getroot()
         selectors = scfg.findall('.//option[@id="com.renesas.smc.toolchain.option.rtos"]')
         require(len(selectors) == 1 and selectors[0].get('key') == SELECTOR and
                 selectors[0].find('item').get('id') == SELECTOR and

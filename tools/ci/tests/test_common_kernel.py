@@ -2,6 +2,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from tools.ci import check_common_kernel as guard
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -50,6 +51,38 @@ class CommonKernelTests(unittest.TestCase):
         self.assertFalse(result['source_copy_enabled'])
         self.assertFalse(result['gui_generation_observed'])
 
+    def test_local_lts_descriptor_requirement_follows_scfg_selection(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = self.fixture(folder)
+            name = guard.PROJECTS[0]
+            project = root / 'Projects' / name / 'e2studio_ccrx'
+            scfg_path = project / (name + '.scfg')
+            scfg = ET.parse(scfg_path)
+            local_lts = project / '.settings/smartconfigurator/rtos/nopg_freertos.xml'
+            canonical = (root / 'Configuration/sc_freertos_lts.xml').read_bytes()
+            package_name = ET.fromstring(canonical).findtext('package/name')
+            parent = scfg.find('.//configuration[@name="FreeRTOS_Kernel"]/..')
+            selection = ET.SubElement(parent, 'configuration', name=package_name,
+                                      enable='true', exclude='false', inuse='false')
+            ET.SubElement(selection, 'component')
+            scfg.write(scfg_path, encoding='utf-8')
+            local_lts.unlink(missing_ok=True)
+            guard.validate(root)
+
+            selection.set('inuse', 'true')
+            scfg.write(scfg_path, encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'local LTS descriptor missing or drifted'):
+                guard.validate(root)
+            local_lts.write_bytes(canonical)
+            guard.validate(root)
+
+            selection.set('inuse', 'false')
+            scfg.write(scfg_path, encoding='utf-8')
+            guard.validate(root)
+            local_lts.write_bytes(b'drifted descriptor')
+            with self.assertRaisesRegex(ValueError, 'local LTS descriptor missing or drifted'):
+                guard.validate(root)
+
     def test_regenerated_111_selection_or_kernel_body_copy_is_rejected_without_deleting(self):
         with tempfile.TemporaryDirectory() as folder:
             root = self.fixture(folder)
@@ -69,21 +102,6 @@ class CommonKernelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'local Kernel body copy'):
                 guard.validate(root)
             self.assertEqual(b'synthetic generated Kernel body', body.read_bytes())
-
-    def test_regenerated_rx671_can_omit_only_the_local_lts_descriptor(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = self.fixture(folder)
-            settings = root/'Projects/aws_wifi_rx671_ek/e2studio_ccrx/.settings/smartconfigurator/rtos'
-            local_lts = settings/'nopg_freertos.xml'
-            local_lts.unlink(missing_ok=True)
-            guard.validate(root)
-            local_lts.write_bytes(b'unexpected package descriptor')
-            with self.assertRaisesRegex(ValueError, 'local LTS descriptor missing or drifted'):
-                guard.validate(root)
-            local_lts.unlink()
-            (settings/'FreeRTOS_Kernel.xml').unlink()
-            with self.assertRaises(FileNotFoundError):
-                guard.validate(root)
 
     def test_source_copy_directive_cannot_be_added_even_to_all_matching_backups(self):
         with tempfile.TemporaryDirectory() as folder:
