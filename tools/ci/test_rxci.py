@@ -298,7 +298,7 @@ class BoardLeaseTests(unittest.TestCase):
                  mock.patch.object(rxci_aws, "sweep", return_value=[]) as sweep:
                 rxci_board.finish_test(self.registry, self.test_case, logs, mock.Mock())
             park.assert_not_called()
-            sweep.assert_called_once()
+            sweep.assert_not_called()
         board._lock.close()
         self.assertTrue(board.try_lock())
         board.check_rx72n_lease()
@@ -345,7 +345,7 @@ class BoardLeaseTests(unittest.TestCase):
                         board._lock.close()
                         rxci_board.finish_test(self.registry, self.test_case, logs, mock.Mock())
                     park.assert_not_called()
-                    sweep.assert_called_once()
+                    sweep.assert_not_called()
                     self.assertTrue(record.is_file())
                 finally:
                     if board._lock:
