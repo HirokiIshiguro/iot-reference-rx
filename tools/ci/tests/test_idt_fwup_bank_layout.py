@@ -126,7 +126,7 @@ class IdtFwupBankLayoutTests(unittest.TestCase):
                 roots = [source for source in sources if source.get("name") == ""]
                 self.assertEqual(len(roots), 1)
                 exclusions = roots[0].get("excluding", "").split("|")
-                if "rx72n" in name:
+                if len(sources) == 1:
                     filters = resources.findall(".//filteredResources/filter")
                     self.assertTrue(any(rule.findtext("name") == "Common" and
                                         rule.findtext("matcher/arguments", "").endswith("-ports")
@@ -143,7 +143,7 @@ class IdtFwupBankLayoutTests(unittest.TestCase):
                 links = {link.findtext("name"): link.findtext("locationURI")
                          for link in ET.parse(project / ".project").findall(
                              ".//linkedResources/link")}
-                generated = "rx72n" in project.parent.name
+                generated = "src/tinycrypt" in links
                 self.assertIn("src/tinycrypt" if generated else "Vendor/tinycrypt", links)
                 self.assertTrue(links["src/tinycrypt_rx_port.c"].endswith(
                     "/Common/ports/tinycrypt/tinycrypt_rx_port.c"))

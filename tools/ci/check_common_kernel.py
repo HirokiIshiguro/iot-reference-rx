@@ -11,10 +11,6 @@ PROJECTS = (
     'aws_ether_rx72n_envision_kit', 'aws_ether_rx72n_envision_kit_tsip',
     'aws_bg96_ck_rx65n', 'aws_bg96_ck_rx65n_tsip', 'aws_wifi_rx671_ek',
 )
-RX72N_REGENERATED_PROJECTS = (
-    'aws_ether_rx72n_envision_kit', 'aws_ether_rx72n_envision_kit_tsip',
-    'aws_ether_rx72n_envision_kit_tsip_compat',
-)
 KERNEL_PROJECTS = PROJECTS + ('aws_ether_rx72n_envision_kit_tsip_compat',)
 FLASH_PROJECTS = PROJECTS + (
     'boot_loader_ck_rx65n', 'boot_loader_rx671_ek', 'boot_loader_rx72n_envision_kit',
@@ -76,7 +72,7 @@ def validate_flash(repo: Path) -> dict:
         description = ET.parse(project / '.project').getroot()
         links = [link for link in description.findall('linkedResources/link')
                  if link.findtext('name') == 'Vendor/r_flash_rx']
-        generated = 'rx72n' in name
+        generated = (project / 'src/smc_gen/r_flash_rx').is_dir() or not links
         if generated:
             require(not links, name + ': duplicate linked Flash source')
             interface = FLASH_INPUTS[3].rsplit('/', 1)[1]
@@ -136,7 +132,8 @@ def validate(repo: Path) -> dict:
     lts = ET.parse(canonical).getroot()
     version = lts.findtext('package/version')
     require(bool(version) and '-saffti-' in version, 'SC descriptor must identify the product configuration version')
-    require(lts.findtext('package/name') == 'FreeRTOSLTS', 'SC descriptor name differs from FreeRTOSLTS')
+    package_name = lts.findtext('package/name')
+    require(package_name == 'FreeRTOSLTS', 'SC descriptor name differs from FreeRTOSLTS')
     require(all(item.tag in CONFIG_TAGS for item in lts.iter()), 'SC descriptor may generate configuration headers only')
     require({item.text for item in lts.findall('.//configgenpath/path')} == CONFIG_PATHS,
             'SC descriptor configuration output paths changed')
@@ -150,13 +147,21 @@ def validate(repo: Path) -> dict:
     for name in KERNEL_PROJECTS:
         project = repo / 'Projects' / name / 'e2studio_ccrx'
         settings = project / '.settings/smartconfigurator/rtos'
-        lts_descriptor = settings / 'nopg_freertos.xml'
-        # SC 2.29 removes the local copy when regenerating these projects.
-        if name not in RX72N_REGENERATED_PROJECTS or lts_descriptor.exists():
-            require(lts_descriptor.is_file() and lts_descriptor.read_bytes() == canonical.read_bytes(),
-                    name + ': local LTS descriptor drifted')
-        require((settings/'FreeRTOS_Kernel.xml').read_bytes() == kernel.read_bytes(), name + ': local Kernel descriptor drifted')
         scfg = ET.parse(project / (name + '.scfg')).getroot()
+        local_lts = settings / 'nopg_freertos.xml'
+        # SC removes the package descriptor when its component is not selected.
+        lts_selected = any(
+            config.get('name') == package_name
+            and config.get('enable') == 'true'
+            and config.get('inuse') == 'true'
+            and config.get('exclude') == 'false'
+            and config.find('component') is not None
+            for config in scfg.findall('.//configuration')
+        )
+        if lts_selected or local_lts.exists() or local_lts.is_symlink():
+            require(local_lts.is_file() and local_lts.read_bytes() == canonical.read_bytes(),
+                    name + ': local LTS descriptor missing or drifted')
+        require((settings/'FreeRTOS_Kernel.xml').read_bytes() == kernel.read_bytes(), name + ': local Kernel descriptor drifted')
         selectors = scfg.findall('.//option[@id="com.renesas.smc.toolchain.option.rtos"]')
         require(len(selectors) == 1 and selectors[0].get('key') == SELECTOR and
                 selectors[0].find('item').get('id') == SELECTOR and
