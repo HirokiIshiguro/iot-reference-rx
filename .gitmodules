@@ -88,7 +88,7 @@
 
 [submodule "Middleware/FreeRTOS-Plus-CLI"]
 	path = Middleware/FreeRTOS-Plus-CLI
-	url = https://github.com/FreeRTOS/FreeRTOS.git
+	url = https://gitlab.saffti.jp/oss/import/github/freertos/freertos-plus-cli-rx-source.git
 	shallow = true
 
 [submodule "Middleware/3rdparty/tinycbor"]
@@ -98,7 +98,7 @@
 
 [submodule "Middleware/freertos_plus"]
 	path = Middleware/freertos_plus
-	url = https://github.com/aws/amazon-freertos.git
+	url = https://gitlab.saffti.jp/oss/import/github/freertos/amazon-freertos-crypto-rx-source.git
 	shallow = true
 
 [submodule "Middleware/3rdparty/tinycrypt"]

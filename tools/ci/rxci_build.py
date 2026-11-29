@@ -446,7 +446,7 @@ def fetch_dependencies() -> None:
                              text=True).stdout.strip()
     # The runner keeps its access settings for this GitLab in a file that clones do not inherit.
     access = ["-c", f"include.path={include}"] if include else []
-    run(["git", *access, "submodule", "update", "--init", "--depth", "20", "--jobs", "8"], timeout=1500)
+    run(["git", *access, "submodule", "update", "--init", "--recursive", "--depth", "20", "--jobs", "8"], timeout=1500)
 
 
 def build(registry: dict, variant: str, out: Path) -> None:
