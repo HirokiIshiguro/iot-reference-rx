@@ -51,7 +51,7 @@ RX72Nの旧入力`RUN_RX72N_IDT=true` / `RX72N_IDT_SCOPE`も保持します。�
 
 同じWindows / WSL / CC-RX / AWSホストを使い、host preflightは選択したRPiのhostnameを確認します。
 共有ホスト設定は既存の`RX72N_IDT_RUNNER_TAG` / `RX72N_IDT_PYTHON` / `RX72N_IDT_HOST_PROFILE`を継承します。
-Wi-Fi / APNは既存のターゲット専用CI変数からprivate runtimeへ渡し、source・firmware・値を公開artifactに含めません。
+RX671 の Wi-Fi は /oss の `SAFFTI_001_WIFI_SSID` と `SAFFTI_001_WIFI_PASSPHRASE` を実行環境から WSL へ渡します。RX65N の APN はターゲット専用 CI 変数を使います。これらの値を使うソースとファームウェアは非公開の実行用ディレクトリに置きます。
 
 `plan`はホストの版・依存と固定されたboard identityを計画へ記録するだけで、AWS、compiler、UART、flashを操作しません。
 `preflight`はnative `FreeRTOSVersion`を実行します。FreeRTOS `202604.00-LTS`とIDT 4.9.0 / FRQ_2.5.0の不一致はNGとして保持し、環境整備の失敗と区別します。
@@ -80,7 +80,7 @@ MRの`idt_ci_contract`は共有host・target・終了処理・報告の単体検
 
 既存lockを保持して、独立したRFP chip eraseを完了後に保守用dual-bank MOTを起動します。実機source識別子を確認し、LittleFSをformatして公開署名鍵を保存・commitした後、Data Flashを保持して両bankのbootloaderと署名付きapplicationを導入します。`runtime_trust`は実署名検査と起動成功が確認できるまで`not_established`です。built-in fallbackは有効にしません。
 
-共通LittleFSは2.11.3、領域の開始位置は`0x00100000`、容量はRX65N/RX72Nが16KiB、RX671が8KiBです。RX72Nの旧開始位置とRX65N/RX72Nの旧容量からの変更により、初回formatと再provisionが必要です。今回の部品・host検証を実機の移行確認やIDT合格へ流用しません。OTAのbuild ledger / 起動識別子はターゲットとfingerprintを照合し、通常firmwareへの復帰は既存flash / provision経路で確認します。
+共通 LittleFS は 2.11.3 です。RX65N・RX72N の新規フォーマット時の容量と既存の 16 KiB を開く条件は[フラッシュの配置](../../architecture.md#73-data-flash-の使い方)を参照してください。RX72N の開始位置が異なる旧構成からの移行では、フォーマットと資格情報の再投入が必要です。今回の部品・host検証を実機の移行確認やIDT合格へ流用しません。OTAのbuild ledger / 起動識別子はターゲットとfingerprintを照合し、通常firmwareへの復帰は既存flash / provision経路で確認します。
 
 [共有予算](../../../tools/idt/cleanup_budget.py)は3環境ともtransaction 3245秒、公開鍵投入CLIは絶対上限200秒です。終了時はresetコマンド成功と、新しい1秒間のUART静止を確認します。RESET端子の電圧測定は実行条件に含めません。reset失敗、UART出力継続、privileged子processの終了不明では所有記録を保持して再利用を止めます。
 

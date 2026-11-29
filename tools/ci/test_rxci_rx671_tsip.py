@@ -12,6 +12,29 @@ import rxci
 import rxci_build
 
 
+class Rx671GroupWifiTests(unittest.TestCase):
+    def test_child_job_shells_read_group_wifi_without_forwarding(self):
+        registry = rxci.load_registry()
+        jobs, _ = rxci.child_pipeline(registry, "full", r"^(rx671|rx72n):tsip:tls12:(fleet|ota)$", 1,
+                                      benchmarks=["rx72n"])
+        bash = [
+            ': "${SAFFTI_001_WIFI_SSID:?SAFFTI_001_WIFI_SSID is required}"',
+            ': "${SAFFTI_001_WIFI_PASSPHRASE:?SAFFTI_001_WIFI_PASSPHRASE is required}"',
+        ]
+        self.assertNotIn("before_script", jobs["build rx671/tsip-tls12/fleet"])
+        self.assertNotIn("before_script", jobs["build rx671/tsip-tls12/ota"])
+        for feature in ("fleet", "ota"):
+            self.assertEqual(bash, jobs[f"rx671:tsip:tls12:{feature}"].get("before_script"))
+            self.assertNotIn("before_script", jobs[f"rx72n:tsip:tls12:{feature}"])
+
+        bridges = [job for job in jobs.values() if isinstance(job, dict) and "trigger" in job]
+        self.assertTrue(bridges)
+        for bridge in bridges:
+            self.assertFalse(bridge["trigger"]["forward"]["pipeline_variables"])
+            self.assertNotIn("WIFI_SSID", str(bridge["variables"]))
+            self.assertNotIn("WIFI_PASS", str(bridge["variables"]))
+
+
 class Rx671TsipFleetTests(unittest.TestCase):
     def test_generated_local_credentials_are_ignored_for_both_projects(self):
         root = Path(__file__).resolve().parents[2]
@@ -96,7 +119,7 @@ class Rx671TsipFleetTests(unittest.TestCase):
                          "claim_private_key_variable": "UNIT_KEY"}
                 data = {"boards": {"rx671": board}, "endpoints": {"tls13": {"value": "test.invalid"}},
                         "e2studio_cli": "e2studio-cli"}
-                env = {"RX671_EK_WIFI_SSID": "test", "RX671_EK_WIFI_PASSPHRASE": "test",
+                env = {"SAFFTI_001_WIFI_SSID": "test", "SAFFTI_001_WIFI_PASSPHRASE": "test",
                        "UNIT_TEMPLATE": "test-template", "UNIT_CERT": "test-certificate", "UNIT_KEY": "test-key"}
                 commands = []
                 def run(command, *, timeout, env=None):

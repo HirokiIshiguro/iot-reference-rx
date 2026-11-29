@@ -124,6 +124,10 @@ def assume_role(sts, sleep=None, **request) -> dict:
     raise AssertionError("unreachable")
 
 
+RX72N_COMPAT_MQTT = "rx72n:compat:tls12:mqtt"
+RX72N_COMPAT_PATTERN = f"^{RX72N_COMPAT_MQTT}$"
+
+
 def load_registry(path: Path | None = None) -> dict:
     registry = json.loads((path or HERE / "tests.json").read_text(encoding="utf-8"))
     axes = registry["axes"]
@@ -145,6 +149,10 @@ def load_registry(path: Path | None = None) -> dict:
             "smoke": name in registry["smoke"],
         })
     registry["tests"] = tests
+    registry["experimental_tests"] = [{
+        "id": "IREF-EXP-226", "name": RX72N_COMPAT_MQTT, "board": "rx72n",
+        "backend": "compat", "tls": "tls12", "feature": "mqtt", "ready": True, "smoke": False,
+    }]
     return registry
 
 
@@ -176,7 +184,7 @@ def build_variant(test: dict, registry: dict | None = None) -> str:
     if test["backend"] == "sw":
         backend = f"software-{test['tls']}" if per_tls else "software"
     else:
-        backend = f"tsip-{test['tls']}"
+        backend = f"{test['backend']}-{test['tls']}"
     kind = {"mqtt": "app", "ota": "ota", "fleet": "fleet"}[test["feature"]]
     if test["feature"] == "mqtt" and mqtt_from_ota_bundle(test, registry):
         kind = "ota"
@@ -213,6 +221,8 @@ def build_variants(test: dict, registry: dict | None = None) -> list[str]:
 def select(registry: dict, profile: str, pattern: str) -> tuple[list[dict], list[dict]]:
     """Return (tests to run, tests that matched but are not implemented yet)."""
     tests = registry["tests"]
+    if pattern == RX72N_COMPAT_PATTERN:
+        return registry.get("experimental_tests", []), []
     if pattern:
         regex = re.compile(pattern)
         matched = [test for test in tests if regex.search(test["name"])]
@@ -271,6 +281,11 @@ def benchmark_jobs(registry: dict, boards: list[str]) -> dict:
     return jobs
 
 
+def needs_aws_cleanup(test: dict) -> bool:
+    """RX72N MQTT uses existing device credentials and creates no AWS resources."""
+    return (test["board"], test["feature"]) != ("rx72n", "mqtt")
+
+
 def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
                    keep: bool = False, rebuild: bool = False, benchmarks: list[str] | None = None) -> tuple[dict, dict]:
     """Build the child pipeline (a dict that is dumped as JSON, which GitLab reads as YAML).
@@ -282,13 +297,20 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         names = ", ".join(test["name"] for test in pending)
         raise SystemExit(f"Selected tests are not implemented yet: {names}")
 
-    if pattern or profile == "smoke":
+    if profile == "build" and pattern == RX72N_COMPAT_PATTERN:
+        variants = [build_variant(test, registry) for test in run]
+    elif pattern or profile == "smoke":
         variants = sorted({variant for test in run for variant in build_variants(test, registry)})
     elif profile in ("build", "full"):
         variants = sorted({variant for test in registry["tests"] if test["ready"]
                            for variant in build_variants(test, registry)})
     else:
         variants = []
+    if profile == "build":
+        # A focused build checks the experiment before any board reservation.
+        run = []
+        if not pattern:
+            variants.extend(build_variant(test, registry) for test in registry.get("experimental_tests", []))
 
     jobs: dict = {
         "stages": ["check", "build", "test", "benchmark", "cleanup"],
@@ -325,6 +347,11 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             "artifacts": {"when": "always", "paths": [f"out/{variant}/"], "expire_in": "3 days"},
             "timeout": "50 minutes",
         }
+        if variant == "rx72n/compat-tls12/app":
+            # Keep the TSIP header paths short for CC-RX and isolate concurrent checkouts.
+            jobs[f"build {variant}"]["variables"]["GIT_CLONE_PATH"] = (
+                "$CI_BUILDS_DIR/rx-$CI_PROJECT_ID/$CI_RUNNER_ID-$CI_CONCURRENT_ID"
+            )
     for test in run:
         board = registry["boards"][test["board"]]
         for index in range(1, repeat + 1):
@@ -334,7 +361,6 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
                 "tags": board["runner_tags"],
                 "resource_group": board["resource_group"],
                 "needs": [{"job": f"build {variant}", "artifacts": True} for variant in build_variants(test, registry)],
-                "id_tokens": OIDC,
                 "variables": {"GIT_STRATEGY": "fetch", "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"},
                 "script": [f"python3 {TOOL} test {test['name']} --out out --log-dir out/logs"],
                 # Runs also after a cancelled or timed-out script: parks the board and deletes AWS resources.
@@ -344,7 +370,14 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
                 "timeout": f"{(LOCK_WAIT_SECONDS + TEST_SECONDS) // 60} minutes",
                 "interruptible": False,     # never stop a job that is writing to a board
             }
-    if run:
+            if needs_aws_cleanup(test):
+                jobs[f"{test['name']}{suffix}"]["id_tokens"] = OIDC
+            if test["board"] == "rx671":
+                jobs[f"{test['name']}{suffix}"]["before_script"] = [
+                    ': "${SAFFTI_001_WIFI_SSID:?SAFFTI_001_WIFI_SSID is required}"',
+                    ': "${SAFFTI_001_WIFI_PASSPHRASE:?SAFFTI_001_WIFI_PASSPHRASE is required}"',
+                ]
+    if any(needs_aws_cleanup(test) for test in run):
         # Removes the AWS resources of this pipeline even when a test job was cancelled, and
         # whatever older pipelines left behind.
         jobs["sweep"] = {
@@ -445,7 +478,7 @@ def command_plan(args: argparse.Namespace) -> int:
             raise SystemExit("PROFILE=benchmark runs the benchmarks of whole boards: choose them with BOARD, "
                              "and leave BACKEND, TLS and FEATURE at all and TEST empty.")
         pattern = ""
-    elif pattern and args.profile != "full":
+    elif pattern and args.profile != "full" and not (args.profile == "build" and pattern == RX72N_COMPAT_PATTERN):
         raise SystemExit(f"BOARD/BACKEND/TLS/FEATURE or TEST select tests, and only PROFILE=full runs a "
                          f"selection (got PROFILE={args.profile}). Set PROFILE=full, or clear the selection.")
     if args.benchmark not in ("true", "false"):
@@ -528,7 +561,8 @@ def command_test(args: argparse.Namespace) -> int:
     import rxci_board
 
     registry = load_registry()
-    matches = [test for test in registry["tests"] if test["name"] == args.name]
+    matches = [test for test in [*registry["tests"], *registry["experimental_tests"]]
+               if test["name"] == args.name]
     if not matches:
         raise SystemExit(f"Unknown test: {args.name}")
     test = matches[0]
@@ -542,7 +576,8 @@ def command_finish(args: argparse.Namespace) -> int:
     import rxci_board
 
     registry = load_registry()
-    test = next(test for test in registry["tests"] if test["name"] == args.name)
+    test = next(test for test in [*registry["tests"], *registry["experimental_tests"]]
+                if test["name"] == args.name)
     return rxci_board.finish_test(registry, test, Path(args.log_dir).resolve(), aws_session)
 
 
