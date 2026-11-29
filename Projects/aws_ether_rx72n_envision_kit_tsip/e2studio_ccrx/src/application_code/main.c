@@ -46,6 +46,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 /* FreeRTOS+TCP includes. */
 #include "FreeRTOS_IP.h"
+#include "rx72n_board_mac.h"
 
 /* Demo includes */
 #include "aws_clientcredential.h"
@@ -130,18 +131,7 @@ extern BaseType_t KVStore_xCommitChanges(void);
 /* The priority used by the UART command console task. */
 #define mainUART_COMMAND_CONSOLE_TASK_PRIORITY  ( 1 )
 
-/* The MAC address array is not declared const as the MAC address will
-normally be read from an EEPROM and not hard coded (in real deployed
-applications).*/
-static uint8_t ucMACAddress[6] =
-{
-    configMAC_ADDR0,
-    configMAC_ADDR1,
-    configMAC_ADDR2,
-    configMAC_ADDR3,
-    configMAC_ADDR4,
-    configMAC_ADDR5
-}; //XXX
+static uint8_t ucMACAddress[6]; //XXX
 
 /* Define the network addressing.  These parameters will be used if either
 ipconfigUDE_DHCP is 0 or if ipconfigUSE_DHCP is 1 but DHCP auto configuration
@@ -287,6 +277,15 @@ void main_task(void *pvParameters)
             are created in the vApplicationIPNetworkEventHook() hook function
             below.  The hook function is called when the network connects. */
         prvDisplayWrite("Network init\r\n");
+
+        if (rx72n_board_mac(ucMACAddress) != 0)
+        {
+            configPRINT_STRING("Network init failed: cannot derive the board MAC\r\n");
+            for (;;)
+            {
+                vTaskSuspend(NULL);
+            }
+        }
 
         FreeRTOS_IPInit(ucIPAddress,
                         ucNetMask,
