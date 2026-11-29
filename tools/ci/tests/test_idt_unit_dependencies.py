@@ -11,7 +11,7 @@ REQUIRED = {
     "Middleware/FreeRTOS/FreeRTOS-Kernel": (
         "9b777ae5c5b8e9e456065a00294d1e5f5f9facf5", ("include/task.h",)),
     "Middleware/FreeRTOS-Plus-CLI": (
-        "152cf36d6775bce6026a791845af12201aae703d", (
+        "57d0ae03aa634c193ab10985d28679ea64b38191", (
             "FreeRTOS-Plus/Source/FreeRTOS-Plus-CLI/FreeRTOS_CLI.c",
             "FreeRTOS-Plus/Source/FreeRTOS-Plus-CLI/FreeRTOS_CLI.h")),
     "Middleware/Renesas/r_flash_rx": (
