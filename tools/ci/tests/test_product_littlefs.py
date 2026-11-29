@@ -11,19 +11,25 @@ APP = ROOT / "Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src"
 
 @unittest.skipUnless(product_api.GCC or product_api.MSVC, "Host C compiler required")
 class ProductLittlefsTests(unittest.TestCase):
-    def test_all_application_and_bootloader_partition_headers_match(self):
+    def test_all_application_partitions_fit_the_bootloader_region(self):
         pairs = [
             ("aws_wifi_rx671_ek", "boot_loader_rx671_ek"),
+            ("aws_wifi_rx671_ek_tsip", "boot_loader_rx671_ek"),
             ("aws_bg96_ck_rx65n", "boot_loader_ck_rx65n"),
             ("aws_bg96_ck_rx65n_tsip", "boot_loader_ck_rx65n"),
             ("aws_ether_rx72n_envision_kit", "boot_loader_rx72n_envision_kit"),
             ("aws_ether_rx72n_envision_kit_tsip", "boot_loader_rx72n_envision_kit"),
+            ("aws_ether_rx72n_envision_kit_tsip_compat", "boot_loader_rx72n_envision_kit"),
         ]
         for application, bootloader in pairs:
             with self.subTest(application=application):
                 self_path = f"Projects/{application}/e2studio_ccrx/src"
                 boot_path = f"Projects/{bootloader}/e2studio_ccrx/src"
-                block_count = 64 if "rx671" in application else 128
+                flash_size = 8192 if "rx671" in application else 32768
+                block_count = flash_size // 128
+                scfg = ROOT / f"Projects/{application}/e2studio_ccrx/{application}.scfg"
+                self.assertIn(f'"LFS_FLASH_BLOCK_COUNT" selectedIndex="{block_count}"',
+                              scfg.read_text(encoding="utf-8"))
                 source = f'''
 #include <assert.h>
 #include "platform.h"
@@ -34,7 +40,8 @@ int main(void) {{
     assert(RM_LITTLEFS_FLASH_DATA_START == 0x00100000UL);
     assert(RX_BOOTLOADER_LITTLEFS_KEY_STORE_BASE_ADDRESS == RM_LITTLEFS_FLASH_DATA_START);
     assert(LFS_FLASH_BLOCK_SIZE == 128 && LFS_FLASH_BLOCK_COUNT == {block_count});
-    assert(RX_BOOTLOADER_LITTLEFS_KEY_STORE_REGION_SIZE == LFS_FLASH_BLOCK_SIZE*LFS_FLASH_BLOCK_COUNT);
+    assert(RX_BOOTLOADER_LITTLEFS_KEY_STORE_REGION_SIZE == BSP_DATA_FLASH_SIZE_BYTES);
+    assert(RX_BOOTLOADER_LITTLEFS_KEY_STORE_REGION_SIZE >= LFS_FLASH_BLOCK_SIZE*LFS_FLASH_BLOCK_COUNT);
     assert(LFS_FLASH_READ_SIZE == 4 && LFS_FLASH_READ_SIZE == RM_LITTLEFS_CFG_READ_SIZE);
     assert(LFS_FLASH_PROGRAM_SIZE == 4 && LFS_FLASH_PROGRAM_SIZE == RM_LITTLEFS_CFG_PROG_SIZE);
     assert(LFS_FLASH_BLOCK_SIZE == RM_LITTLEFS_CFG_BLOCK_SIZE);
@@ -44,9 +51,42 @@ int main(void) {{
 }}
 '''
                 product_api.ProductApiTests.compile_run(self, source,
-                    headers={"platform.h":"#define BSP_DATA_FLASH_SIZE_BYTES 32768U\n",
+                    headers={"platform.h":f"#define BSP_DATA_FLASH_SIZE_BYTES {flash_size}U\n",
                              "rx65n.h":"", "rx671.h":"", "rx72n.h":"", "r_flash_rx_if.h":""},
                     extra_includes=(ROOT/"Common/littlefs_common/rm_littlefs_df/targets/rx65n",))
+
+    def test_real_adapter_preserves_existing_flash_geometry(self):
+        source = Path(__file__).with_name("product_littlefs_flash_fixture.c").read_text(encoding="utf-8")
+        headers = {
+            "platform.h": "#define BSP_DATA_FLASH_SIZE_BYTES 32768U\n",
+            "rx65n.h": "", "rx72n.h": "",
+            "r_flash_rx_if.h": """
+#ifndef DFL1_HOST_FLASH_H
+#define DFL1_HOST_FLASH_H
+#include <stdint.h>
+#define FLASH_CFG_DATA_FLASH_BGO 0
+#define FLASH_DF_BLOCK_SIZE 64u
+#define FLASH_DF_MIN_PGM_SIZE 4u
+#define FLASH_CMD_STATUS_GET 0
+typedef uint32_t flash_block_address_t;
+typedef enum { FLASH_SUCCESS, FLASH_ERR_ALREADY_OPEN, FLASH_ERR_BUSY } flash_err_t;
+flash_err_t R_FLASH_Open(void);
+flash_err_t R_FLASH_Close(void);
+flash_err_t R_FLASH_Write(uint32_t source, uint32_t destination, uint32_t size);
+flash_err_t R_FLASH_Erase(flash_block_address_t address, uint32_t blocks);
+flash_err_t R_FLASH_Control(int command, void *argument);
+#endif
+""",
+        }
+        for bootloader in ("boot_loader_ck_rx65n", "boot_loader_rx72n_envision_kit"):
+            with self.subTest(bootloader=bootloader):
+                boot = ROOT / f"Projects/{bootloader}/e2studio_ccrx/src"
+                product_api.ProductApiTests.compile_run(
+                    self, source, headers=headers,
+                    extra_sources=(RX / "src/rm_littlefs_rx.c", LFS / "lfs.c", LFS / "lfs_util.c"),
+                    extra_includes=(RX, LFS, boot, boot / "smc_gen/r_config", APP / "frtos_config",
+                                    ROOT / "Common/littlefs_common/rm_littlefs_df/targets/rx65n"),
+                )
 
     def test_real_filesystem_roundtrip_geometry_mutex_and_retry(self):
         headers = {
@@ -124,6 +164,8 @@ rm_littlefs_err_t RM_LITTLEFS_Format(rm_littlefs_ctrl_t *ctrl) {
 int main(void) {
     const char key[]="PUBLIC-SIGNER-KEY"; char output[32]={0}; lfs_file_t file={0}; struct lfs_info info;
     lfs_t *lfs;
+    const unsigned char version=3, cipher[4]={1,2,3,4}; unsigned char attr_out[4]={0};
+    struct lfs_attr attrs[1]; struct lfs_file_config file_cfg;
     memset(flash,255,sizeof(flash));
     assert(LfsCommon_Remove(NULL,"none")==LFS_ERR_IO && !held);
     assert(littlFs_init()==LFS_ERR_IO && !held && created==1 && adapter_open_count==0);
@@ -141,6 +183,30 @@ int main(void) {
     assert(LfsCommon_FileRead(lfs,&file,output,sizeof(key))==sizeof(key) && !memcmp(output,key,sizeof(key)));
     assert(!LfsCommon_FileClose(lfs,&file));
     assert(!LfsCommon_Stat(lfs,"code_signer_public_key",&info) && info.size==sizeof(key));
+    assert(LfsCommon_SetAttr(NULL,"code_signer_public_key",1,&version,1)==LFS_ERR_BADF && !held);
+    assert(LfsCommon_GetAttr(NULL,"code_signer_public_key",1,attr_out,1)==LFS_ERR_BADF && !held);
+    assert(LfsCommon_RemoveAttr(NULL,"code_signer_public_key",1)==LFS_ERR_BADF && !held);
+    assert(LfsCommon_GetAttr(lfs,"code_signer_public_key",1,attr_out,1)==LFS_ERR_NOATTR && !held);
+    assert(!LfsCommon_SetAttr(lfs,"code_signer_public_key",1,&version,1) && !held);
+    assert(LfsCommon_GetAttr(lfs,"code_signer_public_key",1,attr_out,sizeof(attr_out))==1 && attr_out[0]==3 && !held);
+    assert(!LfsCommon_RemoveAttr(lfs,"code_signer_public_key",1) && !held);
+    assert(LfsCommon_GetAttr(lfs,"code_signer_public_key",1,attr_out,1)==LFS_ERR_NOATTR && !held);
+    /* Attributes given to opencfg are committed with the contents on close and read back on open. */
+    memset(&file_cfg,0,sizeof(file_cfg)); attrs[0].type=2; attrs[0].buffer=(void *)cipher; attrs[0].size=sizeof(cipher);
+    file_cfg.attrs=attrs; file_cfg.attr_count=1;
+    assert(LfsCommon_FileOpenCfg(NULL,&file,"setting",LFS_O_CREAT|LFS_O_WRONLY,&file_cfg)==LFS_ERR_BADF && !held);
+    assert(!LfsCommon_FileOpenCfg(lfs,&file,"setting",LFS_O_CREAT|LFS_O_WRONLY,&file_cfg) && !held);
+    assert(LfsCommon_FileWrite(lfs,&file,key,sizeof(key))==sizeof(key));
+    assert(LfsCommon_GetAttr(lfs,"setting",2,attr_out,sizeof(attr_out))==LFS_ERR_NOATTR && !held);
+    assert(!LfsCommon_FileClose(lfs,&file) && !held);
+    memset(attr_out,0,sizeof(attr_out));
+    assert(LfsCommon_GetAttr(lfs,"setting",2,attr_out,sizeof(attr_out))==sizeof(cipher) && !memcmp(attr_out,cipher,sizeof(cipher)));
+    memset(attr_out,0,sizeof(attr_out)); attrs[0].buffer=attr_out;
+    assert(!LfsCommon_FileOpenCfg(lfs,&file,"setting",LFS_O_RDONLY,&file_cfg) && !memcmp(attr_out,cipher,sizeof(cipher)) && !held);
+    assert(LfsCommon_FileSize(lfs,&file)==sizeof(key)); memset(output,0,sizeof(output));
+    assert(LfsCommon_FileRead(lfs,&file,output,sizeof(key))==sizeof(key) && !memcmp(output,key,sizeof(key)) && !held);
+    assert(!LfsCommon_FileClose(lfs,&file));
+    assert(!LfsCommon_Remove(lfs,"setting") && !held);
     assert(!LfsCommon_Rename(lfs,"code_signer_public_key","code_sign_cert_id"));
     read_error=1; assert(LfsCommon_FileOpen(lfs,&file,"code_sign_cert_id",LFS_O_RDONLY)==LFS_ERR_IO && !held);
     read_error=0; assert(!LfsCommon_Remove(lfs,"code_sign_cert_id") && !held);
@@ -160,7 +226,7 @@ int main(void) {
                  "Common/ports/rm_aws_pkcs11_pal_littlefs/rm_aws_pkcs11_pal_littlefs.c"]
         for name in paths:
             source=(ROOT/name).read_text(encoding="utf-8")
-            self.assertNotRegex(source,r"\blfs_(?:file_\w+|remove|rename|stat|format|mount|unmount)\s*\(",name)
+            self.assertNotRegex(source,r"\blfs_(?:file_\w+|remove|rename|stat|getattr|setattr|removeattr|format|mount|unmount)\s*\(",name)
             self.assertNotIn("RM_LITTLEFS_FLASH_Open",source,name)
             self.assertNotIn("fsp_common_api.h",source,name)
         for name in ("Common/littlefs_common/rm_littlefs_api.h", "Common/littlefs_common/rm_littlefs_flash.h",

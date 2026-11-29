@@ -236,7 +236,13 @@ def mqtt_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
                  "--cli-timeout", 25, "--attempts", 3, "--no-reset",
                  "--summary-json", logs / "provision_summary.json"]
     board.run(provision, timeout=400, label="provision the device credentials")
-    provision_tsip_keys(board, test, reset_after=True)
+    if test["backend"] == "compat":
+        board.run([sys.executable, TOOLS / "provision_tsip_over_uart.py", "--target", board.name,
+                   "--port", board.uart, "--baud", board.baud, "--no-enter-cli", "--skip-prepare",
+                   "--only", "kuk", "--only", "kuk-cbc", "--only", "kuk-cbc-mac"],
+                  timeout=600, label="provision the TSIP key update slots")
+    else:
+        provision_tsip_keys(board, test, reset_after=True)
     observe = [sys.executable, TOOLS / "test_mqtt_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
                "--timeout", 600, "--reset-cmd", board.reset_command()]
     observe += require_tls(test)
@@ -707,7 +713,10 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
         failure = str(error)
     finally:
         try:
-            board.rest()
+            if test["board"] == "rx72n" and test.get("backend") == "compat":
+                board.park()
+            else:
+                board.rest()
         except (subprocess.SubprocessError, OSError) as error:
             failure = failure or f"could not park the board: {error}"
     seconds = time.monotonic() - started
@@ -726,7 +735,7 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
 
 def finish_test(registry: dict, test: dict, logs: Path, aws_session) -> int:
     """after_script of a test job. Does the cleanup again when the test process could not finish it."""
-    import rxci_aws
+    from rxci import needs_aws_cleanup
 
     if (logs / "finished").is_file():
         return 0
@@ -739,6 +748,11 @@ def finish_test(registry: dict, test: dict, logs: Path, aws_session) -> int:
             print(f"could not park the board: {error}", flush=True)
     else:
         print(f"{board.name} is in use by another job; it is not parked here.", flush=True)
+    if not needs_aws_cleanup(test):
+        return 0
+
+    import rxci_aws
+
     try:
         session = aws_session()
         deleted = rxci_aws.sweep(session, prefix=rxci_aws.owner())

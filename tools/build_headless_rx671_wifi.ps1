@@ -155,17 +155,16 @@ if ($UseKvsJoinConfig.IsPresent -and $explicitWifiConfigRequested) {
 $useLocalJoinConfigForBuild = (-not $SkipWifiConfig.IsPresent) -and
     (-not $UseKvsJoinConfig.IsPresent) -and (
     $explicitWifiConfigRequested -or
-    (-not [string]::IsNullOrWhiteSpace($env:RX671_EK_WIFI_SSID)) -or
-    (-not [string]::IsNullOrWhiteSpace($env:RX671_EK_WIFI_PASSPHRASE)) -or
-    (-not [string]::IsNullOrWhiteSpace($env:RX671_EK_WIFI_PASSWORD)))
+    (-not [string]::IsNullOrWhiteSpace($env:SAFFTI_001_WIFI_SSID)) -or
+    (-not [string]::IsNullOrWhiteSpace($env:SAFFTI_001_WIFI_PASSPHRASE)))
 $useAwsIotLocalConfigForBuild = (-not $useFleetConfigForBuild) -and
     (-not $SkipAwsIotConfig.IsPresent) -and ($UseAwsIotLocalConfig.IsPresent -or
     (-not [string]::IsNullOrWhiteSpace($AwsIotConfigDir)) -or
     (Test-Path -LiteralPath $defaultAwsIotConfigDir) -or
     (-not [string]::IsNullOrWhiteSpace($AwsIotEndpoint)) -or
     (-not [string]::IsNullOrWhiteSpace($AwsIotThingName)) -or
-    (-not [string]::IsNullOrWhiteSpace($env:RX671_EK_AWS_IOT_ENDPOINT)) -or
-    (-not [string]::IsNullOrWhiteSpace($env:AWS_IOT_ENDPOINT)) -or
+    (-not [string]::IsNullOrWhiteSpace($env:AWS_IOT_MQTT_BROKER_ENDPOINT_RX671_EK1)) -or
+    (-not [string]::IsNullOrWhiteSpace($env:AWS_IOT_MQTT_BROKER_ENDPOINT_RX72N_EK2)) -or
     (-not [string]::IsNullOrWhiteSpace($env:RX671_EK_AWS_IOT_CERT_PEM)) -or
     (-not [string]::IsNullOrWhiteSpace($env:RX671_EK_AWS_IOT_CERT_PEM_FILE)) -or
     (-not [string]::IsNullOrWhiteSpace($env:AWS_IOT_CERT_PEM)) -or
@@ -313,15 +312,11 @@ function Read-WifiConfig {
 }
 
 function Read-WifiConfigFromEnvironment {
-    $ssid = $env:RX671_EK_WIFI_SSID
-    $passphrase = $env:RX671_EK_WIFI_PASSPHRASE
-
-    if ([string]::IsNullOrWhiteSpace($passphrase)) {
-        $passphrase = $env:RX671_EK_WIFI_PASSWORD
-    }
+    $ssid = $env:SAFFTI_001_WIFI_SSID
+    $passphrase = $env:SAFFTI_001_WIFI_PASSPHRASE
 
     if ([string]::IsNullOrWhiteSpace($ssid) -or [string]::IsNullOrWhiteSpace($passphrase)) {
-        throw "Wi-Fi config environment must contain RX671_EK_WIFI_SSID and RX671_EK_WIFI_PASSPHRASE."
+        throw "Wi-Fi config environment must contain SAFFTI_001_WIFI_SSID and SAFFTI_001_WIFI_PASSPHRASE."
     }
 
     return @{
@@ -591,7 +586,7 @@ function Read-AwsIotConfig {
     }
 
     Write-Host "AWS IoT config source: environment"
-    $endpoint = Get-FirstNonEmpty @($EndpointOverride, $env:RX671_EK_AWS_IOT_ENDPOINT, $env:AWS_IOT_ENDPOINT)
+    $endpoint = Get-FirstNonEmpty @($EndpointOverride, $env:AWS_IOT_MQTT_BROKER_ENDPOINT_RX671_EK1, $env:AWS_IOT_MQTT_BROKER_ENDPOINT_RX72N_EK2)
     $thingName = Get-FirstNonEmpty @($ThingNameOverride, $env:RX671_EK_AWS_IOT_THING_NAME, $env:AWS_IOT_THING_NAME)
     $certValue = Get-FirstNonEmpty @(
         $env:RX671_EK_AWS_IOT_CERT_PEM,
@@ -657,8 +652,8 @@ function Read-FleetConfig {
         $FleetEndpoint,
         $env:RX671_EK_FLEET_ENDPOINT,
         $AwsIotEndpoint,
-        $env:RX671_EK_AWS_IOT_ENDPOINT,
-        $env:AWS_IOT_ENDPOINT
+        $env:AWS_IOT_MQTT_BROKER_ENDPOINT_RX671_EK1,
+        $env:AWS_IOT_MQTT_BROKER_ENDPOINT_RX72N_EK2
     )
     $templateName = Get-FirstNonEmpty @(
         $FleetTemplateName,
@@ -1268,9 +1263,8 @@ try {
             $generatedLocalJoinConfig = $true
             Write-LocalJoinConfig -Path $localJoinConfig -Ssid $wifi["Ssid"] -Passphrase $wifi["Passphrase"] -PollMs $SoftIrqPollMs
             Write-Host "Generated ignored local JOIN header: $localJoinConfig"
-        } elseif ((-not [string]::IsNullOrWhiteSpace($env:RX671_EK_WIFI_SSID)) -or
-                  (-not [string]::IsNullOrWhiteSpace($env:RX671_EK_WIFI_PASSPHRASE)) -or
-                  (-not [string]::IsNullOrWhiteSpace($env:RX671_EK_WIFI_PASSWORD))) {
+        } elseif ((-not [string]::IsNullOrWhiteSpace($env:SAFFTI_001_WIFI_SSID)) -or
+                  (-not [string]::IsNullOrWhiteSpace($env:SAFFTI_001_WIFI_PASSPHRASE))) {
             $wifi = Read-WifiConfigFromEnvironment
             $generatedLocalJoinConfig = $true
             Write-LocalJoinConfig -Path $localJoinConfig -Ssid $wifi["Ssid"] -Passphrase $wifi["Passphrase"] -PollMs $SoftIrqPollMs

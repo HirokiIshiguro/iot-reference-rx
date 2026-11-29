@@ -400,11 +400,13 @@ OTA で面を切り替えたあとは、手順 1 から同じ流れで、新し�
 | 項目 | RX72N | RX65N | RX671 |
 |---|---|---|---|
 | 先頭 | `0x00100000` | `0x00100000` | `0x00100000` |
-| LittleFS の block | 128 B × 128 = 16 KiB | 128 B × 128 = 16 KiB | 128 B × 64 = 8 KiB |
-| boot loader が公開鍵を読む領域 | 128 B × 128（先頭から） | 128 B × 128 | 128 B × 64 |
+| LittleFS の新規フォーマット | 128 B × 256 = 32 KiB | 128 B × 256 = 32 KiB | 128 B × 64 = 8 KiB |
+| ブートローダが公開鍵を読む領域 | 32 KiB（全域） | 32 KiB（全域） | 8 KiB（全域） |
 | 持ち主 | LittleFS（鍵・証明書・KVS の設定・公開鍵） | 同左 | LittleFS だけ（`ota-layout-contract.json` の `owner`） |
 
-RX72N と RX65N の linker 設定には、`C_LITTLEFS_MANAGEMENT_AREA` を `0x00100000`、`C_FIRMWARE_UPDATE_CONTROL_BLOCK` と mirror を `0x00102000`、`C_USER_APPLICATION_AREA` を `0x00102300` に置く指定があります。この 3 つの section を、アプリが何に使うかは未記載です。
+RX72N・RX65N で同じ先頭位置に作成済みの 16 KiB の LittleFS は、その容量と内容を保ったまま開きます。32 KiB でフォーマットする前に、両方の容量を読めるブートローダへ更新してください。アプリの OTA ではブートローダは更新されません。
+
+RX72N と RX65N の software・TSIP 両構成では、linker の配置指定で `C_LITTLEFS_MANAGEMENT_AREA` を `0x00100000` に指定しています。RX72N には、`C_FIRMWARE_UPDATE_CONTROL_BLOCK` と `C_FIRMWARE_UPDATE_CONTROL_BLOCK_MIRROR` を `0x00102000`、`C_USER_APPLICATION_AREA` を `0x00102300` に置く指定も残っています。RX65N では、LittleFS の領域内にあったこれら 3 セクションの未使用の配置指定を [#189](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/issues/189) で削除しました。
 
 ### 7.4 RAM と heap
 
@@ -445,7 +447,6 @@ project の中の主な場所です（RX72N のアプリを例にします）。
 | `src/frtos_config/` | `FreeRTOSConfig.h`、`demo_config.h`、`rx_ota_config.h`、coreMQTT・PKCS #11・Fleet などの設定 |
 | `src/frtos_startup/` | FreeRTOS の起動（`freertos_start.c`） |
 | `src/smc_gen/` | Smart Configurator が出すコードと設定（BSP、FIT の設定、pin） |
-| `src/regen_safe/` | RX72N の BSP 設定の控え（再生成で戻らないようにする） |
 | `*.scfg` | Smart Configurator の設定 |
 | `.cproject` | build の設定と linker の section の配置 |
 
@@ -517,7 +518,6 @@ submodule の一覧は [`.gitmodules`](../.gitmodules) です。project の中�
 - RAM の実使用量、code flash の実使用量（map file）は見ていません。
 - `rx_ota_config.h` の定義が、アプリのどこで使われるか（`r_fwup` の FIT module をリンクしているか）は確かめていません。`.project` の link には `r_fwup` がありません。
 - RX65N と RX671 の buffer 面の末尾に、boot loader の写しがあるかは未記載です。
-- RX72N の `regen_safe/r_bsp_config.h` と `smc_gen/r_config/r_bsp_config.h` で、`BSP_CFG_MCU_PART_PACKAGE` の値が違います（`0x2` と `0x3`）。C の compiler の include の順（`.cproject`）では `regen_safe` が先なので、`regen_safe` の値が効きます。どちらの値が基板に合うかは確かめていません。
 - 「build は全 31 種類」「試験 36 本」は、[CI/CD 運用](details/ci-pipeline.md)と `tests.json` の記述を使いました。`python3 tools/ci/rxci.py list` は実行していません。
 - software 版と TSIP 版の source の差は、`smc_gen` のファイル名と `.cproject` の include だけで比べました。全ファイルの差分は見ていません。
 - `docs/details/` の個別の文書（IDT、TSIP、検証証跡、OTA 性能）の中身は、この文書の根拠にしていません。

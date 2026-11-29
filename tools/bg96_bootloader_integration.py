@@ -65,12 +65,11 @@ APP_RECOVERABLE_MQTT_ERROR_MARKERS = (
 )
 ENDPOINT_VARS = (
     "RX65N_BG96_AWS_IOT_ENDPOINT_OVERRIDE",
-    "AWS_IOT_MQTT_BROKER_ENDPOINT_CK_RX65N_01",
+    "AWS_IOT_MQTT_BROKER_ENDPOINT_RX72N_EK2",
     "BG96_AWS_IOT_ENDPOINT",
     "BG96_AWS_IOT_MQTT_BROKER_ENDPOINT",
     "BG96_MQTT_ENDPOINT",
     "BG96_MQTT_BROKER_ENDPOINT",
-    "AWS_IOT_ENDPOINT",
     "AWS_IOT_MQTT_BROKER_ENDPOINT",
 )
 THING_NAME_VARS = (
@@ -138,7 +137,7 @@ FLEET_TEMPLATE_VARS = (
     "AWS_FLEET_PROVISIONING_TEMPLATE_CK_RX65N_01",
     "RX65N_BG96_FLEET_PROVISIONING_TEMPLATE",
     "BG96_FLEET_PROVISIONING_TEMPLATE",
-    "AWS_FLEET_PROVISIONING_TEMPLATE_RX72N_02",
+    "AWS_IOT_FLEET_PROVISIONING_TEMPLATE_OSS",
     "AWS_FLEET_PROVISIONING_TEMPLATE",
 )
 FLEET_CLAIM_CERT_VARS = (
@@ -594,7 +593,10 @@ def parse_probe_ports(primary: str) -> list[str]:
         if entry:
             candidates.append(entry)
 
-    if os.environ.get("BG96_BOOTLOADER_AUTO_PROBE", "true").lower() in ("1", "true", "yes", "on"):
+    # Off unless asked for: a Runner may hold other boards whose UARTs must not be opened.
+    # Renesas on-board USB serials (045b:8111) all report serial number 0000000000001, so the
+    # by-id names cannot tell them apart; the CI passes the FTDI by-id path of its own board.
+    if os.environ.get("BG96_BOOTLOADER_AUTO_PROBE", "false").lower() in ("1", "true", "yes", "on"):
         candidates.extend(auto_probe_ports())
 
     deduped: list[str] = []

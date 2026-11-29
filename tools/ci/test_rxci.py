@@ -133,6 +133,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(jobs["sweep"]["rules"], [{"when": "always"}])
         self.assertEqual(jobs["sweep"]["stage"], jobs["stages"][-1])
         self.assertIn("GITLAB_OIDC_TOKEN", jobs["sweep"]["id_tokens"])
+        self.assertFalse(jobs["sweep"]["interruptible"])
         without_tests, _ = rxci.child_pipeline(registry(), "check", "", 1)
         self.assertNotIn("sweep", without_tests)
 
@@ -159,7 +160,8 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn("interruptible", normal["build rx72n/software/app"])
         full, _ = rxci.child_pipeline(registry([name]), "full", "", 1)
         self.assertFalse(full[name]["interruptible"])
-        self.assertFalse(full["sweep"]["interruptible"])
+        self.assertNotIn("sweep", full)
+        self.assertNotIn("id_tokens", full[name])
 
     def test_ota_needs_the_normal_application_and_the_candidate(self):
         name = "rx72n:sw:tls12:ota"
@@ -208,6 +210,26 @@ class PlanTests(unittest.TestCase):
         groups = [jobs[f"build {variant}"]["resource_group"] for variant in summary["builds"]]
         self.assertEqual(len(groups), 4)
         self.assertEqual(sorted(set(groups)), ["windows-ccrx-build-1", "windows-ccrx-build-2", "windows-ccrx-build-3"])
+
+    def test_rx72n_compatibility_build_is_in_mr_and_hardware_is_opt_in(self):
+        data = rxci.load_registry()
+        name = "rx72n:compat:tls12:mqtt"
+        build = "build rx72n/compat-tls12/app"
+        jobs, _ = rxci.child_pipeline(data, "build", "", 1)
+        self.assertIn(build, jobs)
+        self.assertNotIn(name, jobs)
+        for profile in ("smoke", "full"):
+            jobs, _ = rxci.child_pipeline(data, profile, "", 1)
+            self.assertNotIn(name, jobs)
+            self.assertNotIn(build, jobs)
+        jobs, summary = rxci.child_pipeline(data, "build", f"^{name}$", 1)
+        self.assertIn(build, jobs)
+        self.assertNotIn(name, jobs)
+        self.assertEqual(summary["tests"], [])
+        jobs, summary = rxci.child_pipeline(data, "full", f"^{name}$", 1)
+        self.assertEqual(summary["tests"], [name])
+        self.assertIn(build, [need["job"] for need in jobs[name]["needs"]])
+        self.assertFalse(jobs[name]["interruptible"])
 
     def test_unknown_pattern_is_an_error(self):
         with self.assertRaises(SystemExit):
@@ -267,7 +289,7 @@ class RetiredVariableTests(unittest.TestCase):
         environment = {"PROFILE": "full", "BOARD": "rx671", "BACKEND": "sw", "TLS": "tls12", "FEATURE": "ota",
                        "REPEAT": "2", "REBUILD": "true", "TEST": "^rx72n:", "KEEP": "true", "CI_PIPELINE_SOURCE": "web",
                        "AWS_ROLE_ARN": "x", "AWS_IOT_ENDPOINT": "x", "RUNNER_TEMP": "x", "E2STUDIO_CLI": "x",
-                       "RX671_EK_WIFI_SSID": "x", "RX671_TSIP_AWS_IOT_THING_NAME": "x", "GIT_SUBMODULE_STRATEGY": "none"}
+                       "SAFFTI_001_WIFI_SSID": "x", "RX671_TSIP_AWS_IOT_THING_NAME": "x", "GIT_SUBMODULE_STRATEGY": "none"}
         self.assertEqual(rxci.retired_variables(environment), [])
 
     def test_an_empty_old_variable_does_not_stop_the_plan(self):
