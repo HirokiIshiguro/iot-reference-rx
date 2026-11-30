@@ -14,7 +14,7 @@ function Remove-RxE2Workspace {
         if ((Get-Item -LiteralPath $full -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw 'RX build workspace cleanup does not accept a reparse point.'
         }
-        Remove-Item -LiteralPath $full -Recurse -Force
+        Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction Stop
     }
 }
 
@@ -345,8 +345,9 @@ function Invoke-RxE2StudioBuild {
     # and p2 can still open the parent registry for writing.
     $configurationRoot = Join-Path ([IO.Path]::GetTempPath()) ('rx-e2-' + [IO.Path]::GetRandomFileName())
     [void](New-Item -ItemType Directory -Path $configurationRoot -ErrorAction Stop)
+    $configuration = Join-Path $configurationRoot 'cfg'
+    $configurationCleanupFailed = $false
     try {
-        $configuration = Join-Path $configurationRoot 'cfg'
         $installedConfiguration = Join-Path (Split-Path -Parent $tool) 'configuration'
         $bundleDirectory = 'org.eclipse.equinox.simpleconfigurator'
         [void](New-Item -ItemType Directory -Path (Join-Path $configuration $bundleDirectory) -ErrorAction Stop)
@@ -354,6 +355,13 @@ function Invoke-RxE2StudioBuild {
         Copy-Item -LiteralPath (Join-Path $installedConfiguration 'config.ini') -Destination $configIni -ErrorAction Stop
         Copy-Item -LiteralPath (Join-Path $installedConfiguration "$bundleDirectory/bundles.info") `
             -Destination (Join-Path $configuration $bundleDirectory) -ErrorAction Stop
+        $toolchainDirectory = 'com.renesas.cdt.core'
+        $toolchainStore = Join-Path $installedConfiguration "$toolchainDirectory/toolchainStore.xml"
+        if (Test-Path -LiteralPath $toolchainStore -PathType Leaf -ErrorAction Stop) {
+            $privateToolchains = Join-Path $configuration $toolchainDirectory
+            [void](New-Item -ItemType Directory -Path $privateToolchains -ErrorAction Stop)
+            Copy-Item -LiteralPath $toolchainStore -Destination $privateToolchains -ErrorAction Stop
+        }
         [IO.File]::AppendAllText($configIni, "`nosgi.configuration.cascaded=false`neclipse.p2.data.area=@config.dir/../p2/`n")
         $arguments = @('-nosplash', '-configuration', $configuration, '-data', $workspace, '-application',
             'org.eclipse.cdt.managedbuilder.core.headlessbuild') +
@@ -395,7 +403,26 @@ function Invoke-RxE2StudioBuild {
         $text = [string]::Join([Environment]::NewLine, @($stdout.Result.Text, $stderr.Result.Text))
         [IO.File]::AppendAllText($log, $text + [Environment]::NewLine, $utf8)
     } finally {
-        Remove-RxE2Workspace -Path $configurationRoot
+        try {
+            if (Test-Path -LiteralPath $configuration -PathType Container) {
+                foreach ($equinoxLog in Get-ChildItem -LiteralPath $configuration -Filter '*.log' -File -ErrorAction Stop) {
+                    [IO.File]::AppendAllText($log, "`n--- Equinox: $($equinoxLog.Name) ---`n", $utf8)
+                    [IO.File]::AppendAllText($log, [IO.File]::ReadAllText($equinoxLog.FullName) + "`n", $utf8)
+                }
+            }
+        } catch {
+            Write-Warning 'Could not collect Equinox logs.' -WarningAction Continue
+        }
+        try {
+            Remove-RxE2Workspace -Path $configurationRoot
+        } catch {
+            try {
+                [IO.File]::AppendAllText($log, "`nCould not remove temporary Eclipse configuration: $($_.Exception.Message)`n", $utf8)
+            } catch {
+                Write-Warning 'Could not record the Eclipse configuration cleanup failure.' -WarningAction Continue
+            }
+            $configurationCleanupFailed = $true
+        }
     }
     if ($summaryPath) {
         $summary = Get-RxBuildDiagnosticSummary -Streams @(
@@ -482,6 +509,9 @@ function Invoke-RxE2StudioBuild {
         if ($item.Length -eq 0 -or $item.LastWriteTimeUtc -lt $buildStartUtc) {
             throw "Expected RX build output is empty or stale: $output"
         }
+    }
+    if ($configurationCleanupFailed) {
+        throw "Could not remove temporary Eclipse configuration. See $log"
     }
     return 0
 }

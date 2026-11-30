@@ -33,6 +33,10 @@ class RxCliProcessTests(unittest.TestCase):
         bundle_directory.mkdir(parents=True)
         (configuration / "config.ini").write_text("osgi.configuration.cascaded=true\n", encoding="ascii")
         (bundle_directory / "bundles.info").write_text("# installed bundles\n", encoding="ascii")
+        toolchain_directory = configuration / "com.renesas.cdt.core"
+        toolchain_directory.mkdir()
+        cls.toolchain_store = toolchain_directory / "toolchainStore.xml"
+        cls.toolchain_store.write_text('<toolchain version="3.07.00"/>', encoding="ascii")
         source.write_text(r'''
 using System;
 using System.IO;
@@ -68,6 +72,14 @@ public class Launcher {
             return 91;
         }
         string mode = Environment.GetEnvironmentVariable("RXCLI_FIXTURE_MODE");
+        string tools = Path.Combine(config, "com.renesas.cdt.core", "toolchainStore.xml");
+        if (mode == "unregistered") {
+            if (File.Exists(tools)) return 92;
+        } else {
+            if (File.ReadAllText(tools) != "<toolchain version=\"3.07.00\"/>") return 93;
+            File.WriteAllText(tools, "updated by launcher");
+        }
+        File.WriteAllText(Path.Combine(config, "startup.log"), "EQUINOX_LOG_SENTINEL");
         if (mode != "no-config-bom" && mode != "capture-overflow") Console.WriteLine("RAW_TOOL_OUTPUT_SENTINEL");
         Stream stdout = Console.OpenStandardOutput();
         Stream stderr = Console.OpenStandardError();
@@ -244,7 +256,7 @@ public class Launcher {
         return result, calls, log
 
     def test_imports_precede_exact_configuration_builds(self):
-        result, calls, _ = self.invoke()
+        result, calls, log = self.invoke()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RESULT=0", result.stdout)
         rows = [line.split("|") for line in calls.read_text().splitlines()]
@@ -254,12 +266,24 @@ public class Launcher {
         self.assertTrue(configuration.is_absolute())
         self.assertEqual(configuration.name, "cfg")
         self.assertFalse(configuration.parent.exists(), "temporary Eclipse data must be removed")
+        self.assertEqual(self.toolchain_store.read_text(encoding="ascii"), '<toolchain version="3.07.00"/>')
+        self.assertIn("EQUINOX_LOG_SENTINEL", log.read_text(encoding="utf-8"))
         self.assertEqual(rows[0][3:], [
             "-data", str(self.directory / "workspace"), "-application",
             "org.eclipse.cdt.managedbuilder.core.headlessbuild",
             "-import", str(self.projects[0]), "-import", str(self.projects[1]),
             "-build", r"^a\.project/HardwareDebug$", "-build", r"^b\.project/HardwareDebug$",
         ])
+
+    def test_installation_without_toolchain_store(self):
+        original = self.toolchain_store.read_bytes()
+        self.toolchain_store.unlink()
+        try:
+            result, _, _ = self.invoke("unregistered")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("RESULT=0", result.stdout)
+        finally:
+            self.toolchain_store.write_bytes(original)
 
     def test_raw_tool_output_stays_in_log(self):
         result, _, log = self.invoke()
