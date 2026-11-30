@@ -395,7 +395,7 @@ TLS の実装（software・TSIP）は軸に入れず、列で分けます。TCP 
 ### 表の補足
 
 - RX72N の TSIP の 2 本（`BENCH-06`・`BENCH-08`）は、142 の旧構成で測りました。今の正式ビルドは、2 本を流す呼び出しを外しています。
-- RX72N の TLS 1.3（`BENCH-09`〜`BENCH-12`）は、190 の `software-throughput` と `tsip` で測ります。親の夜間の定期実行が選ぶ `software-0rtt`・`tsip-0rtt` は、再開と 0-RTT の試験です。
+- RX72N の TLS 1.3（`BENCH-09`〜`BENCH-12`）は、190 の `software-throughput` と `tsip` で測ります。「計測あり」は各 project の現行 CI で速度を測れる事を示します。親の今の夜間の定期実行では、190 の再開と 0-RTT の型だけを選んでいます。夜間の対象は [CI/CD 運用](details/ci-pipeline.md#夜の定期実行) にあります。
 - RX671 の `BENCH-30`・`BENCH-32` は同じ向きの TLS 2 本です。221 の `dual-sink-source` は向きが違う 2 本を流すので、表の組み合わせに入りません。
 - RX65N の `rx65n:bg96-speed` は TCP だけを測ります。SOURCE は基板側で受けたデータの速度を記録します。
 

@@ -181,6 +181,10 @@ boot loader・provisioner・署名者の公開側の成果物は、親が作っ�
 
 ### 夜の定期実行
 
+夜の定期実行（`PROFILE=full`）でベンチマークとして起こすのは、通信の速度の BENCH 番号を測るものだけです。再開と 0-RTT の `rx72n:sw:tls13-0rtt`・`rx72n:tsip:tls13-0rtt`（190）、Cellular ドライバの `rx65n:r_cellular-test`（234）は、この定期実行から外します。各 project の試験としては残します。`tools/ci/tests.json` の `benchmarks` からこの 3 件を外す変更は、実装の MR で行います。
+
+190 の BENCH-09〜12 は、190 の CI で `software-throughput` と `tsip` を選んで測れます。親の今の夜間の定期実行に、これらの速度の型は入っていません。夜に加えるかは、実装の MR で決めます。
+
 夜の定期実行は、MR などの pipeline とビルドの枠を取り合わないようにします。11 月 29 日の親の build は、先行 pipeline と同じ枠が空くまで 35 分 08 秒待ちました。190 の夜間 build は、同じ資源グループの先行ジョブのため 2 時間 22 分 01 秒待ちました。先行ジョブの Runner の待ちだけで 106 分 55 秒ありました。[親の build](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/101936)・[190 の夜間 build](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls13/-/jobs/102225)・[190 の先行 build](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls13/-/jobs/102220)
 
 案は、夜の時間帯は MR のビルドを始めず定期実行に枠を空ける方法と、`resource_group` と Runner の実行枠を夜間用と MR 用に割り当てる方法です。どちらにするかは実装の時に決めます。
