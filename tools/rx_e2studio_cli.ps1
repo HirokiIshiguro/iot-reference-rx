@@ -362,6 +362,13 @@ function Invoke-RxE2StudioBuild {
             [void](New-Item -ItemType Directory -Path $privateToolchains -ErrorAction Stop)
             Copy-Item -LiteralPath $toolchainStore -Destination $privateToolchains -ErrorAction Stop
         }
+        $installedPreferences = Join-Path $installedConfiguration '.settings'
+        if (Test-Path -LiteralPath $installedPreferences -PathType Container -ErrorAction Stop) {
+            $privatePreferences = Join-Path $configuration '.settings'
+            [void](New-Item -ItemType Directory -Path $privatePreferences -ErrorAction Stop)
+            Get-ChildItem -LiteralPath $installedPreferences -Filter '*.prefs' -File -Force -ErrorAction Stop |
+                Copy-Item -Destination $privatePreferences -ErrorAction Stop
+        }
         [IO.File]::AppendAllText($configIni, "`nosgi.configuration.cascaded=false`neclipse.p2.data.area=@config.dir/../p2/`n")
         $arguments = @('-nosplash', '-configuration', $configuration, '-data', $workspace, '-application',
             'org.eclipse.cdt.managedbuilder.core.headlessbuild') +

@@ -37,6 +37,9 @@ class RxCliProcessTests(unittest.TestCase):
         toolchain_directory.mkdir()
         cls.toolchain_store = toolchain_directory / "toolchainStore.xml"
         cls.toolchain_store.write_text('<toolchain version="3.07.00"/>', encoding="ascii")
+        (configuration / ".settings").mkdir()
+        (configuration / ".settings" / "fixture.prefs").write_text("fixture=value", encoding="ascii")
+        (configuration / ".settings" / "cache.tmp").touch()
         source.write_text(r'''
 using System;
 using System.IO;
@@ -78,6 +81,10 @@ public class Launcher {
         } else {
             if (File.ReadAllText(tools) != "<toolchain version=\"3.07.00\"/>") return 93;
             File.WriteAllText(tools, "updated by launcher");
+        }
+        if (File.ReadAllText(Path.Combine(config, ".settings", "fixture.prefs")) != "fixture=value" ||
+            File.Exists(Path.Combine(config, ".settings", "cache.tmp"))) {
+            return 94;
         }
         File.WriteAllText(Path.Combine(config, "startup.log"), "EQUINOX_LOG_SENTINEL");
         if (mode != "no-config-bom" && mode != "capture-overflow") Console.WriteLine("RAW_TOOL_OUTPUT_SENTINEL");
