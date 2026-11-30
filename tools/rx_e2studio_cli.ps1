@@ -14,7 +14,7 @@ function Remove-RxE2Workspace {
         if ((Get-Item -LiteralPath $full -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw 'RX build workspace cleanup does not accept a reparse point.'
         }
-        Remove-Item -LiteralPath $full -Recurse -Force
+        Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction Stop
     }
 }
 
@@ -341,45 +341,96 @@ function Invoke-RxE2StudioBuild {
     if ($remainingMs -le 0) {
         throw "e2studio-cli import/build timed out after $TimeoutSeconds seconds. See $log"
     }
-    $arguments = @('-nosplash', '-data', $workspace, '-application',
-        'org.eclipse.cdt.managedbuilder.core.headlessbuild') +
-        $importArguments.ToArray() + $buildArguments.ToArray()
-    $psi = [Diagnostics.ProcessStartInfo]::new()
-    $psi.FileName = $tool
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    foreach ($argument in $arguments) { [void]$psi.ArgumentList.Add($argument) }
-    [IO.File]::AppendAllText($log, '+ e2studio-cli ' + ($arguments -join ' ') + [Environment]::NewLine, $utf8)
-    Write-Host "e2studio-cli headless import/build; output: $log"
-    $process = [Diagnostics.Process]::Start($psi)
-    $stdout = [RxBuildOutputCapture]::ReadAsync($process.StandardOutput.BaseStream)
-    $stderr = [RxBuildOutputCapture]::ReadAsync($process.StandardError.BaseStream)
-    $timedOut = -not $process.WaitForExit([int]$remainingMs)
-    if ($timedOut) {
-        try { $process.Kill($true) }
-        catch { throw "Could not terminate timed-out e2studio-cli: $($_.Exception.Message)" }
-        if (-not $process.WaitForExit(10000)) {
-            throw 'Timed-out e2studio-cli is still running; make fallback is unsafe.'
+    # Without a private config.ini, Equinox links the installation as a parent
+    # and p2 can still open the parent registry for writing.
+    $configurationRoot = Join-Path ([IO.Path]::GetTempPath()) ('rx-e2-' + [IO.Path]::GetRandomFileName())
+    [void](New-Item -ItemType Directory -Path $configurationRoot -ErrorAction Stop)
+    $configuration = Join-Path $configurationRoot 'cfg'
+    $configurationCleanupFailed = $false
+    try {
+        $installedConfiguration = Join-Path (Split-Path -Parent $tool) 'configuration'
+        $bundleDirectory = 'org.eclipse.equinox.simpleconfigurator'
+        [void](New-Item -ItemType Directory -Path (Join-Path $configuration $bundleDirectory) -ErrorAction Stop)
+        $configIni = Join-Path $configuration 'config.ini'
+        Copy-Item -LiteralPath (Join-Path $installedConfiguration 'config.ini') -Destination $configIni -ErrorAction Stop
+        Copy-Item -LiteralPath (Join-Path $installedConfiguration "$bundleDirectory/bundles.info") `
+            -Destination (Join-Path $configuration $bundleDirectory) -ErrorAction Stop
+        $toolchainDirectory = 'com.renesas.cdt.core'
+        $toolchainStore = Join-Path $installedConfiguration "$toolchainDirectory/toolchainStore.xml"
+        if (Test-Path -LiteralPath $toolchainStore -PathType Leaf -ErrorAction Stop) {
+            $privateToolchains = Join-Path $configuration $toolchainDirectory
+            [void](New-Item -ItemType Directory -Path $privateToolchains -ErrorAction Stop)
+            Copy-Item -LiteralPath $toolchainStore -Destination $privateToolchains -ErrorAction Stop
+        }
+        $installedPreferences = Join-Path $installedConfiguration '.settings'
+        if (Test-Path -LiteralPath $installedPreferences -PathType Container -ErrorAction Stop) {
+            $privatePreferences = Join-Path $configuration '.settings'
+            [void](New-Item -ItemType Directory -Path $privatePreferences -ErrorAction Stop)
+            Get-ChildItem -LiteralPath $installedPreferences -Filter '*.prefs' -File -Force -ErrorAction Stop |
+                Copy-Item -Destination $privatePreferences -ErrorAction Stop
+        }
+        [IO.File]::AppendAllText($configIni, "`nosgi.configuration.cascaded=false`neclipse.p2.data.area=@config.dir/../p2/`n")
+        $arguments = @('-nosplash', '-configuration', $configuration, '-data', $workspace, '-application',
+            'org.eclipse.cdt.managedbuilder.core.headlessbuild') +
+            $importArguments.ToArray() + $buildArguments.ToArray()
+        $psi = [Diagnostics.ProcessStartInfo]::new()
+        $psi.FileName = $tool
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        foreach ($argument in $arguments) { [void]$psi.ArgumentList.Add($argument) }
+        [IO.File]::AppendAllText($log, '+ e2studio-cli ' + ($arguments -join ' ') + [Environment]::NewLine, $utf8)
+        Write-Host "e2studio-cli headless import/build; output: $log"
+        $process = [Diagnostics.Process]::Start($psi)
+        $stdout = [RxBuildOutputCapture]::ReadAsync($process.StandardOutput.BaseStream)
+        $stderr = [RxBuildOutputCapture]::ReadAsync($process.StandardError.BaseStream)
+        $timedOut = -not $process.WaitForExit([int]$remainingMs)
+        if ($timedOut) {
+            try { $process.Kill($true) }
+            catch { throw "Could not terminate timed-out e2studio-cli: $($_.Exception.Message)" }
+            if (-not $process.WaitForExit(10000)) {
+                throw 'Timed-out e2studio-cli is still running; make fallback is unsafe.'
+            }
+        }
+        # An exited launcher can leave an orphan holding its output pipes. Drain
+        # both streams only within the remaining import/build budget, never forever.
+        # After a timeout kill, allow a bounded grace to retain the terminated tool's
+        # private output; this never permits a make fallback.
+        $drainWaitMs = if ($timedOut) { 5000 } else {
+            [Math]::Max(0, [Math]::Floor(($TimeoutSeconds * 1000.0) - $timer.Elapsed.TotalMilliseconds))
+        }
+        $streams = [Threading.Tasks.Task]::WhenAll([Threading.Tasks.Task[]]@($stdout, $stderr))
+        if (-not $streams.Wait([int]$drainWaitMs)) {
+            [IO.File]::AppendAllText($log, 'Output drain timed out; make fallback is unsafe.' + [Environment]::NewLine, $utf8)
+            throw "e2studio-cli output drain timed out after $TimeoutSeconds seconds; make fallback is unsafe. See $log"
+        }
+        $stdout.Result.Decode($fallback)
+        $stderr.Result.Decode($fallback)
+        $text = [string]::Join([Environment]::NewLine, @($stdout.Result.Text, $stderr.Result.Text))
+        [IO.File]::AppendAllText($log, $text + [Environment]::NewLine, $utf8)
+    } finally {
+        try {
+            if (Test-Path -LiteralPath $configuration -PathType Container) {
+                foreach ($equinoxLog in Get-ChildItem -LiteralPath $configuration -Filter '*.log' -File -ErrorAction Stop) {
+                    [IO.File]::AppendAllText($log, "`n--- Equinox: $($equinoxLog.Name) ---`n", $utf8)
+                    [IO.File]::AppendAllText($log, [IO.File]::ReadAllText($equinoxLog.FullName) + "`n", $utf8)
+                }
+            }
+        } catch {
+            Write-Warning 'Could not collect Equinox logs.' -WarningAction Continue
+        }
+        try {
+            Remove-RxE2Workspace -Path $configurationRoot
+        } catch {
+            try {
+                [IO.File]::AppendAllText($log, "`nCould not remove temporary Eclipse configuration: $($_.Exception.Message)`n", $utf8)
+            } catch {
+                Write-Warning 'Could not record the Eclipse configuration cleanup failure.' -WarningAction Continue
+            }
+            $configurationCleanupFailed = $true
         }
     }
-    # An exited launcher can leave an orphan holding its output pipes. Drain
-    # both streams only within the remaining import/build budget, never forever.
-    # After a timeout kill, allow a bounded grace to retain the terminated tool's
-    # private output; this never permits a make fallback.
-    $drainWaitMs = if ($timedOut) { 5000 } else {
-        [Math]::Max(0, [Math]::Floor(($TimeoutSeconds * 1000.0) - $timer.Elapsed.TotalMilliseconds))
-    }
-    $streams = [Threading.Tasks.Task]::WhenAll([Threading.Tasks.Task[]]@($stdout, $stderr))
-    if (-not $streams.Wait([int]$drainWaitMs)) {
-        [IO.File]::AppendAllText($log, 'Output drain timed out; make fallback is unsafe.' + [Environment]::NewLine, $utf8)
-        throw "e2studio-cli output drain timed out after $TimeoutSeconds seconds; make fallback is unsafe. See $log"
-    }
-    $stdout.Result.Decode($fallback)
-    $stderr.Result.Decode($fallback)
-    $text = [string]::Join([Environment]::NewLine, @($stdout.Result.Text, $stderr.Result.Text))
-    [IO.File]::AppendAllText($log, $text + [Environment]::NewLine, $utf8)
     if ($summaryPath) {
         $summary = Get-RxBuildDiagnosticSummary -Streams @(
             @{ name = 'stdout'; capture = $stdout.Result }, @{ name = 'stderr'; capture = $stderr.Result }
@@ -465,6 +516,9 @@ function Invoke-RxE2StudioBuild {
         if ($item.Length -eq 0 -or $item.LastWriteTimeUtc -lt $buildStartUtc) {
             throw "Expected RX build output is empty or stale: $output"
         }
+    }
+    if ($configurationCleanupFailed) {
+        throw "Could not remove temporary Eclipse configuration. See $log"
     }
     return 0
 }
