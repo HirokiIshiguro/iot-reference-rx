@@ -74,7 +74,7 @@ flowchart LR
 | 目的 | `PROFILE` | 他の変数 | 動く job |
 |---|---|---|---|
 | CI の道具の単体試験だけ | `check` | なし | `check` |
-| 基板なしで、すべてのファームウェアを build | `build` | なし | `check`、全 31 種類の build |
+| 基板なしで、すべてのファームウェアを build | `build` | なし | `check`、試験用 31 種類と互換方式の試作 1 種類の build |
 | 基板で少数の試験 | `smoke` | なし | `check`、build 6 本、基板の 3 試験、`sweep` |
 | 基板ですべての試験 | `full` | なし | `check`、全 31 種類の build、基板の 36 試験、ベンチマーク、`sweep` |
 | 基板ですべての試験（ベンチマークなし） | `full` | `BENCHMARK=false` | `check`、全 31 種類の build、基板の 36 試験、`sweep` |
@@ -174,6 +174,13 @@ CI の定義と道具は、次の file に分かれています。何を流す�
 1. **build**。ベンチマークの build は、親の build と同じ 5 本の枠（`build_lanes`）で並べて動かします。親の試験が終わるのを待つ鎖は外します。別 project で build する場合も、親と合わせて 5 本までです。GitLab の `resource_group` は project ごとに効くので、名前をそろえるだけでは枠を共用できません。
 2. **実機**。要る成果物がそろったら、親の試験と同じ基板の順番待ち（`board-rx72n`・`board-rx65n`・`board-rx671`）に入れます。別 project から同じ基板を使う時も、[基板の排他](#基板の排他)の lock を使います。一つのファームウェアを書き込んだら、そのビルドで測れる条件を、同じ lock の中で続けて測ります。
 3. **結果**。一つの実行では、BENCH 番号と software・TSIP の組ごとに結果を 1 件残します。値と単位、ビルドと親の固定先、実行した pipeline を記録します。2 本の条件は合計の速度と公平さを一つの記録に入れます。
+
+5 本の枠を共用する方法は、実装の MR で次の案から選びます。
+
+| 案 | 5 本に収める方法 |
+|---|---|
+| 親の子 pipeline の中で build | 親の子 pipeline にベンチマーク用の build job を置きます。各 job はベンチマークの repo の固定 commit を取り出し、親の build と同じ `windows-ccrx-build-1`〜`-5` に入ります |
+| 共用の Runner で同時数を制限 | 親とベンチ側の build を、両方の project が使える一つの Runner 登録に専用の tag で集め、`limit = 5` にします。この tag を持つ他の Runner 登録が build を取らない構成にします。[Runner の `limit`](https://docs.gitlab.com/runner/configuration/advanced-configuration/#the-runners-section) |
 
 boot loader・provisioner・署名者の公開側の成果物は、親が作った束を使います。親の `<基板>/common` に入る物をベンチマーク側で作り直しません。RX72N と RX65N は、boot loader を同じ親のアプリの成果物から取ります。ベンチマークのアプリは計測用に作り、親の署名者と組み合わせて検証します。
 
