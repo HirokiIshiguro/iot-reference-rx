@@ -163,7 +163,7 @@ CI の定義と道具は、次の file に分かれています。何を流す�
 
 ### 今の動き
 
-[`tools/ci/tests.json`](../../tools/ci/tests.json) の `benchmarks` に、親が起こす project と渡す変数を置いています。今は、基板の試験の段がすべて終わってから、基板ごとに一つずつ別 project の pipeline を起こします。RX72N は TCP・TLS 1.2 の速度と TLS 1.3 の再開・0-RTT、RX65N は TCP の速度と Cellular のドライバの試験です。RX671 の速度は、各 project で測ります。別 project の成否は親の job に反映します（`strategy: depend`）。RX72N の基板は、親の試験と同じ lock で順番を待ちます。RX65N の TCP 計測では、通信相手の EC2 をその project が実行ごとに作って消します。
+[`tools/ci/tests.json`](../../tools/ci/tests.json) の `benchmarks` に、親が起こす project と渡す変数を置いています。今は、基板の試験の段がすべて終わってから、基板ごとに一つずつ別 project の pipeline を起こします。RX72N は TCP・TLS 1.2 の速度と TLS 1.3 の再開・0-RTT、RX65N は TCP の速度と Cellular のドライバの試験です。RX671 の速度は、各 project で測ります。基板の試験が落ちても、ベンチマークは流します。別 project の成否は親の job に反映します（`strategy: depend`）。RX72N の基板は、親の試験と同じ lock で順番を待ちます。RX65N の TCP 計測では、通信相手の EC2 をその project が実行ごとに作って消します。
 
 別 project に渡すのは固定の選択値だけです。秘密の値が要る時は、その project 側のマスクした変数を使います。
 
