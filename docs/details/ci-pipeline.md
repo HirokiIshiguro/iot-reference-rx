@@ -161,21 +161,29 @@ CI の定義と道具は、次の file に分かれています。何を流す�
 
 ## ベンチマークの project
 
-基板の試験の後に、通信性能のベンチマークの project の pipeline を、multi-project の downstream として起こします（`strategy: depend`。downstream の成否が、この pipeline の job の成否になります）。起こす project と渡す変数は [`tools/ci/tests.json`](../../tools/ci/tests.json) の `benchmarks` にあります。渡す変数は `tests.json` に書いた固定の値だけです。秘密の値はここから渡しません（GitLab は、別の project へ渡した変数のマスクの設定を引き継がないため）。秘密が要る時は、downstream の project 側のマスクした変数を使います。
+### 今の動き
 
-| 名前 | 基板 | project | 測る物 |
-|---|---|---|---|
-| `rx72n:sw:speed` | RX72N | [rx72n_envision_kit/benchmark/mbedtls](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/mbedtls) | TCP と TLS 1.2 の速度（受信・送信）と CPU 負荷率。software |
-| `rx72n:tsip:speed` | RX72N | [rx72n_envision_kit/benchmark/tsip_mbedtls](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls) | 同上。TSIP |
-| `rx72n:sw:tls13-0rtt` | RX72N | [rx72n_envision_kit/benchmark/tsip_mbedtls13](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls13) | TLS 1.3 の再開と 0-RTT。software |
-| `rx72n:tsip:tls13-0rtt` | RX72N | 同上 | 同上。TSIP |
-| `rx65n:r_cellular-test` | RX65N | [fitmodules/r_cellular/test](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test) | Cellular のドライバ `r_cellular` の試験（tick と API） |
-| `rx65n:bg96-speed` | RX65N | [ck-rx65n/bg96-bench](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench) | Cellular（BG96）の TCP の速度（受信・送信）。通信相手の EC2 を pipeline ごとに作って消す |
+[`tools/ci/tests.json`](../../tools/ci/tests.json) の `benchmarks` に、親が起こす project と渡す変数を置いています。今は、基板の試験の段がすべて終わってから、基板ごとに一つずつ別 project の pipeline を起こします。RX72N は TCP・TLS 1.2 の速度と TLS 1.3 の再開・0-RTT、RX65N は TCP の速度と Cellular のドライバの試験です。RX671 の速度は、各 project で測ります。別 project の成否は親の job に反映します（`strategy: depend`）。RX72N の基板は、親の試験と同じ lock で順番を待ちます。RX65N の TCP 計測では、通信相手の EC2 をその project が実行ごとに作って消します。
 
-- 基板ごとの最初のベンチマークは、試験の stage がすべて終わってから始まります。同じ基板の 2 つ目からは、1 つ前のベンチマークが終わってから始まります。試験が落ちても、ベンチマークは流します。
-- ベンチマークの project の基板の排他は、その project の lock の file によります。RX72N のベンチマークは、この repo の試験と同じ RPi#2 の RX72N を使い、同じ lock の file（`tools/idt/targets.json` の `rx72n-ethernet` の `bench_lock`）で排他します（2026-11-22 から。それまでは RPi#1 の別の個体でした）。ベンチマークは試験の stage がすべて終わってから始まるので、試験とは重なりません。
-- `rx65n:bg96-speed` の通信相手の EC2 は、ベンチマークの project の `main` の pipeline が、/oss の共通の OIDC の role で作って消します。この repo からは、変数 `RX65N_BG96_RUN_HARDWARE=true` だけを渡します。
-- EK-RX671 のベンチマークは、まだ載せていません（[Issue 214](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/214)）。
+別 project に渡すのは固定の選択値だけです。秘密の値が要る時は、その project 側のマスクした変数を使います。
+
+### 組み直す時の決まり
+
+測る物とビルドの対応は、[試験仕様の「ベンチマークのビルドの単位」](../test-specification.md#ベンチマークのビルドの単位)に従います。再開・0-RTT や Cellular のドライバの試験は、各 project の試験に残します。
+
+1. **build**。ベンチマークの build は、親の build と同じ 5 本の枠（`build_lanes`）で並べて動かします。親の試験が終わるのを待つ鎖は外します。別 project で build する場合も、親と合わせて 5 本までです。GitLab の `resource_group` は project ごとに効くので、名前をそろえるだけでは枠を共用できません。
+2. **実機**。要る成果物がそろったら、親の試験と同じ基板の順番待ち（`board-rx72n`・`board-rx65n`・`board-rx671`）に入れます。別 project から同じ基板を使う時も、[基板の排他](#基板の排他)の lock を使います。一つのファームウェアを書き込んだら、そのビルドで測れる条件を、同じ lock の中で続けて測ります。
+3. **結果**。一つの実行では、BENCH 番号と software・TSIP の組ごとに結果を 1 件残します。値と単位、ビルドと親の固定先、実行した pipeline を記録します。2 本の条件は合計の速度と公平さを一つの記録に入れます。
+
+boot loader・provisioner・署名者の公開側の成果物は、親が作った束を使います。親の `<基板>/common` に入る物をベンチマーク側で作り直しません。RX72N と RX65N は、boot loader を同じ親のアプリの成果物から取ります。ベンチマークのアプリは計測用に作り、親の署名者と組み合わせて検証します。
+
+同じ実行に参加するベンチマークの親の固定先は、成果物を作った親の commit にそろえます。基板、依存の固定先、boot loader の版、署名者が合う事を、書き込みの前に確かめます。ベンチマークだけを流す時も、その固定先で親が作った成果物を指定します。
+
+### 夜の定期実行
+
+夜の定期実行は、MR などの pipeline とビルドの枠を取り合わないようにします。11 月 29 日の親の build は、先行 pipeline と同じ枠が空くまで 35 分 08 秒待ちました。190 の夜間 build は、同じ資源グループの先行ジョブのため 2 時間 22 分 01 秒待ちました。先行ジョブの Runner の待ちだけで 106 分 55 秒ありました。[親の build](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/101936)・[190 の夜間 build](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls13/-/jobs/102225)・[190 の先行 build](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls13/-/jobs/102220)
+
+案は、夜の時間帯は MR のビルドを始めず定期実行に枠を空ける方法と、`resource_group` と Runner の実行枠を夜間用と MR 用に割り当てる方法です。どちらにするかは実装の時に決めます。
 
 ## build
 
