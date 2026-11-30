@@ -28,6 +28,11 @@ class RxCliProcessTests(unittest.TestCase):
         cls.directory = Path(cls.temporary.name)
         source = cls.directory / "launcher.cs"
         cls.executable = cls.directory / "e2studio-cli.exe"
+        configuration = cls.directory / "configuration"
+        bundle_directory = configuration / "org.eclipse.equinox.simpleconfigurator"
+        bundle_directory.mkdir(parents=True)
+        (configuration / "config.ini").write_text("osgi.configuration.cascaded=true\n", encoding="ascii")
+        (bundle_directory / "bundles.info").write_text("# installed bundles\n", encoding="ascii")
         source.write_text(r'''
 using System;
 using System.IO;
@@ -56,6 +61,12 @@ public class Launcher {
         }
         File.AppendAllText(Environment.GetEnvironmentVariable("RXCLI_FIXTURE_ARGUMENTS"),
             String.Join("|", args) + "\n");
+        string config = args[Array.IndexOf(args, "-configuration") + 1];
+        string ini = File.ReadAllText(Path.Combine(config, "config.ini")).TrimEnd();
+        if (!ini.EndsWith("osgi.configuration.cascaded=false\neclipse.p2.data.area=@config.dir/../p2/") ||
+            File.ReadAllText(Path.Combine(config, "org.eclipse.equinox.simpleconfigurator", "bundles.info")).Trim() != "# installed bundles") {
+            return 91;
+        }
         string mode = Environment.GetEnvironmentVariable("RXCLI_FIXTURE_MODE");
         if (mode != "no-config-bom" && mode != "capture-overflow") Console.WriteLine("RAW_TOOL_OUTPUT_SENTINEL");
         Stream stdout = Console.OpenStandardOutput();
@@ -238,8 +249,13 @@ public class Launcher {
         self.assertIn("RESULT=0", result.stdout)
         rows = [line.split("|") for line in calls.read_text().splitlines()]
         self.assertEqual(1, len(rows))
-        self.assertEqual(rows[0], [
-            "-nosplash", "-data", str(self.directory / "workspace"), "-application",
+        self.assertEqual(rows[0][:2], ["-nosplash", "-configuration"])
+        configuration = Path(rows[0][2])
+        self.assertTrue(configuration.is_absolute())
+        self.assertEqual(configuration.name, "cfg")
+        self.assertFalse(configuration.parent.exists(), "temporary Eclipse data must be removed")
+        self.assertEqual(rows[0][3:], [
+            "-data", str(self.directory / "workspace"), "-application",
             "org.eclipse.cdt.managedbuilder.core.headlessbuild",
             "-import", str(self.projects[0]), "-import", str(self.projects[1]),
             "-build", r"^a\.project/HardwareDebug$", "-build", r"^b\.project/HardwareDebug$",
