@@ -1,6 +1,7 @@
 """Application storage ports compile against the pristine RX and littlefs APIs."""
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
 from tools.ci.tests import test_product_oss_api as product_api
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -11,7 +12,7 @@ APP = ROOT / "Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src"
 
 @unittest.skipUnless(product_api.GCC or product_api.MSVC, "Host C compiler required")
 class ProductLittlefsTests(unittest.TestCase):
-    def test_all_application_partitions_fit_the_bootloader_region(self):
+    def test_all_application_and_bootloader_regions_cover_data_flash(self):
         pairs = [
             ("aws_wifi_rx671_ek", "boot_loader_rx671_ek"),
             ("aws_wifi_rx671_ek_tsip", "boot_loader_rx671_ek"),
@@ -27,9 +28,37 @@ class ProductLittlefsTests(unittest.TestCase):
                 boot_path = f"Projects/{bootloader}/e2studio_ccrx/src"
                 flash_size = 8192 if "rx671" in application else 32768
                 block_count = flash_size // 128
-                scfg = ROOT / f"Projects/{application}/e2studio_ccrx/{application}.scfg"
-                self.assertIn(f'"LFS_FLASH_BLOCK_COUNT" selectedIndex="{block_count}"',
-                              scfg.read_text(encoding="utf-8"))
+                for project in (application, bootloader):
+                    scfg = ROOT / f"Projects/{project}/e2studio_ccrx/{project}.scfg"
+                    settings = ElementTree.parse(scfg)
+                    adapter = settings.find(".//configuration[@name='rm_littlefs_rx']/component")
+                    self.assertIsNotNone(adapter, project)
+                    for key, value in {
+                        "RM_LITTLEFS_CFG_BLOCK_SIZE": "128",
+                        "RM_LITTLEFS_CFG_FORMAT_IF_MOUNT_FAILED": "0",
+                    }.items():
+                        item = adapter.find(f"gridItem[@id='{key}']")
+                        self.assertIsNotNone(item, f"{project}: {key}")
+                        self.assertEqual(value, item.get("selectedIndex"), f"{project}: {key}")
+                    if project == application:
+                        count = settings.find(".//configuration[@name='LittleFS']/component/"
+                                              "gridItem[@id='LFS_FLASH_BLOCK_COUNT']")
+                        self.assertIsNotNone(count, project)
+                        self.assertEqual(str(block_count), count.get("selectedIndex"), project)
+                        if flash_size == 8192:
+                            definition = ElementTree.parse(
+                                scfg.parent / ".settings/smartconfigurator/rtos/LittleFS.mdf"
+                            )
+                            field = definition.find(".//property[@id='LFS_FLASH_BLOCK_COUNT']")
+                            self.assertIsNotNone(field, project)
+                            self.assertEqual(str(block_count), field.get("default"), project)
+                            limit = field.find("constraint[@display='Value must be in the range 2 ~ 64']")
+                            self.assertIsNotNone(limit, project)
+                            self.assertIn(">= 2)", limit.text, project)
+                            self.assertIn(f'<= {block_count})', limit.text, project)
+                            area = field.find("constraint[@display='Value must be within Data Flash area']")
+                            self.assertIsNotNone(area, project)
+                            self.assertIn(f'<= {flash_size})', area.text, project)
                 source = f'''
 #include <assert.h>
 #include "platform.h"
@@ -41,7 +70,7 @@ int main(void) {{
     assert(RX_BOOTLOADER_LITTLEFS_KEY_STORE_BASE_ADDRESS == RM_LITTLEFS_FLASH_DATA_START);
     assert(LFS_FLASH_BLOCK_SIZE == 128 && LFS_FLASH_BLOCK_COUNT == {block_count});
     assert(RX_BOOTLOADER_LITTLEFS_KEY_STORE_REGION_SIZE == BSP_DATA_FLASH_SIZE_BYTES);
-    assert(RX_BOOTLOADER_LITTLEFS_KEY_STORE_REGION_SIZE >= LFS_FLASH_BLOCK_SIZE*LFS_FLASH_BLOCK_COUNT);
+    assert(LFS_FLASH_BLOCK_SIZE * LFS_FLASH_BLOCK_COUNT == BSP_DATA_FLASH_SIZE_BYTES);
     assert(LFS_FLASH_READ_SIZE == 4 && LFS_FLASH_READ_SIZE == RM_LITTLEFS_CFG_READ_SIZE);
     assert(LFS_FLASH_PROGRAM_SIZE == 4 && LFS_FLASH_PROGRAM_SIZE == RM_LITTLEFS_CFG_PROG_SIZE);
     assert(LFS_FLASH_BLOCK_SIZE == RM_LITTLEFS_CFG_BLOCK_SIZE);
