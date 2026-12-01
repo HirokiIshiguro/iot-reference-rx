@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 from datetime import datetime
+import errno
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 SWEEP_API = "https://gitlab.saffti.jp/api/v4"
 MIN_FREE_BYTES = 50_000_000_000
 CACHE_MAX_BYTES = 2_000_000_000
+CACHE_LOCK_TIMEOUT = 600
 STALE_SECONDS = 6 * 60 * 60
 WORKSPACE_ROOT = Path("C:/ai/codex/ws")
 TEMP_ROOT = Path("C:/ai/codex/tmp")
@@ -258,8 +260,23 @@ def cache_lock(folder: Path):
     with lock.open("a+b") as stream:
         stream.seek(0)
         if os.name == "nt":
-            from msvcrt import LK_LOCK, locking
-            locking(stream.fileno(), LK_LOCK, 1)
+            from msvcrt import LK_NBLCK, locking
+
+            deadline = time.monotonic() + CACHE_LOCK_TIMEOUT
+            while True:
+                try:
+                    locking(stream.fileno(), LK_NBLCK, 1)
+                except OSError as error:
+                    if error.errno != errno.EACCES:
+                        raise
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError(
+                            f"Timed out after {CACHE_LOCK_TIMEOUT}s waiting for build cache lock: {lock}"
+                        ) from error
+                    time.sleep(min(1, remaining))
+                else:
+                    break
         else:
             from fcntl import LOCK_EX, flock
             flock(stream.fileno(), LOCK_EX)

@@ -77,6 +77,25 @@ class RunnerDiskTests(unittest.TestCase):
         self.assertEqual(runner.sweep([("ws", self.root)], 38,
                                       lambda *_: self.fail("a fresh directory reached the API"), now=time.time()), 0)
 
+    @unittest.skipUnless(os.name == "nt", "Windows cache lock")
+    def test_cache_lock_retries_until_released(self):
+        from msvcrt import LK_NBLCK, LK_UNLCK, locking
+
+        with (self.root / ".lock").open("a+b") as holder:
+            locking(holder.fileno(), LK_NBLCK, 1)
+            with patch.object(runner.time, "sleep",
+                              side_effect=lambda _: locking(holder.fileno(), LK_UNLCK, 1)) as wait:
+                with runner.cache_lock(self.root):
+                    wait.assert_called_once()
+
+    @unittest.skipUnless(os.name == "nt", "Windows cache lock")
+    def test_cache_lock_reports_wait_timeout(self):
+        with runner.cache_lock(self.root):
+            with patch.object(runner.time, "monotonic", side_effect=[0, runner.CACHE_LOCK_TIMEOUT]):
+                with self.assertRaisesRegex(TimeoutError, "waiting for build cache lock"):
+                    with runner.cache_lock(self.root):
+                        self.fail("entered the cache while the lock was held")
+
     def test_cache_retention_uses_both_limits(self):
         for index, length in enumerate((2, 2, 3, 4)):
             entry = self.root / f"{index:040x}"
