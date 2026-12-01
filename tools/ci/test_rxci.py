@@ -477,85 +477,73 @@ class RunVariableTests(unittest.TestCase):
 
 
 class BenchmarkTests(unittest.TestCase):
-    """The child pipeline starts the benchmark projects of the boards after their tests."""
-
-    BENCHMARKS = [
-        {"name": "rx72n:a", "board": "rx72n", "project": "group/a", "variables": {"RUN": "true"}},
-        {"name": "rx72n:b", "board": "rx72n", "project": "group/b"},
-        {"name": "rx671:c", "board": "rx671", "project": "group/c", "ref": "stable"},
-    ]
-
-    def registry(self):
-        data = rxci.load_registry()
-        data["benchmarks"] = [dict(entry) for entry in self.BENCHMARKS]
-        return data
-
-    def test_full_without_selection_starts_every_board(self):
-        data = self.registry()
-        self.assertEqual(["rx72n", "rx671"], rxci.benchmark_boards(data, "full", "all", True, True))
-
-    def test_part_of_a_board_or_benchmark_false_starts_none(self):
-        data = self.registry()
-        self.assertEqual([], rxci.benchmark_boards(data, "full", "all", False, True))
-        self.assertEqual([], rxci.benchmark_boards(data, "full", "all", True, False))
+    def test_selection_keeps_build_and_mr_without_measurements(self):
+        registry = rxci.load_registry()
+        self.assertEqual(["rx72n", "rx65n", "rx671"], rxci.benchmark_boards(registry, "full", "all", True, True))
+        self.assertEqual([], rxci.benchmark_boards(registry, "full", "all", False, True))
+        self.assertEqual([], rxci.benchmark_boards(registry, "full", "all", True, False))
         for profile in ("check", "build", "smoke", "doctor"):
-            self.assertEqual([], rxci.benchmark_boards(data, profile, "all", True, True))
+            self.assertEqual([], rxci.benchmark_boards(registry, profile, "all", True, True))
 
-    def test_profile_benchmark_ignores_benchmark_false_and_takes_one_board(self):
-        data = self.registry()
-        self.assertEqual(["rx671"], rxci.benchmark_boards(data, "benchmark", "rx671", True, False))
-        self.assertEqual([], rxci.benchmark_boards(data, "benchmark", "rx65n", True, True))
+    def test_full_adds_build_measure_and_record_in_the_parent_pipeline(self):
+        registry = rxci.load_registry()
+        jobs, summary = rxci.child_pipeline(registry, "full", "", 1, benchmarks=["rx72n", "rx65n", "rx671"])
+        self.assertEqual(11, len(summary["benchmarks"]) + len(summary["benchmarks_pending"]))
+        self.assertFalse(any("trigger" in job for job in jobs.values() if isinstance(job, dict)))
+        for name in summary["benchmarks"]:
+            suffix = name.removeprefix("measure ")
+            board = suffix.removeprefix("benchmark ").split(":")[0]
+            build = jobs[f"build {suffix}"]
+            measure = jobs[name]
+            record = jobs[f"record {suffix}"]
+            self.assertIn(build["resource_group"], [f"windows-ccrx-build-{n}" for n in range(1, 6)])
+            self.assertEqual("prepare benchmark sources", build["needs"][0]["job"])
+            self.assertIn({"job": f"build {board}/common", "artifacts": True}, build["needs"])
+            self.assertEqual("1", jobs[f"build {board}/common"]["variables"]["RXCI_REBUILD"])
+            self.assertEqual(f"board-{board}", measure["resource_group"])
+            self.assertFalse(measure["interruptible"])
+            self.assertEqual([{"job": f"build {suffix}", "artifacts": True}], measure["needs"])
+            self.assertEqual([{"job": name, "artifacts": True}], record["needs"])
+            self.assertNotIn("resource_group", record)
 
-    def test_trigger_jobs_wait_for_the_tests_and_for_each_other_on_one_board(self):
-        jobs, summary = rxci.child_pipeline(self.registry(), "full", "", 1, benchmarks=["rx72n", "rx671"])
-        self.assertEqual(["benchmark rx72n:a", "benchmark rx72n:b", "benchmark rx671:c"], summary["benchmarks"])
-        first, second, other = (jobs[name] for name in summary["benchmarks"])
-        self.assertEqual("benchmark", first["stage"])
-        self.assertLess(jobs["stages"].index("test"), jobs["stages"].index("benchmark"))
-        self.assertNotIn("needs", first)            # waits for the whole test stage
-        self.assertNotIn("needs", other)
-        self.assertEqual([{"job": "benchmark rx72n:a", "artifacts": False}], second["needs"])
-        for job in (first, second, other):
-            self.assertEqual([{"when": "always"}], job["rules"])
-            self.assertEqual("depend", job["trigger"]["strategy"])
-            self.assertEqual({"yaml_variables": True, "pipeline_variables": False}, job["trigger"]["forward"])
-            self.assertFalse(job["interruptible"])
-        self.assertEqual("main", first["trigger"]["branch"])
-        self.assertEqual("stable", other["trigger"]["branch"])
-        self.assertEqual({"RUN": "true"}, first["variables"])
-
-    def test_profile_benchmark_runs_no_build_and_no_test(self):
-        jobs, summary = rxci.child_pipeline(self.registry(), "benchmark", "", 1, benchmarks=["rx671"])
-        self.assertEqual([], summary["builds"])
+    def test_benchmark_only_uses_parent_common_and_boot_without_parent_tests(self):
+        jobs, summary = rxci.child_pipeline(rxci.load_registry(), "benchmark", "", 1, benchmarks=["rx72n"])
+        self.assertEqual(["rx72n/common", "rx72n/software/app"], summary["builds"])
         self.assertEqual([], summary["tests"])
-        self.assertEqual(["benchmark rx671:c"], summary["benchmarks"])
         self.assertNotIn("sweep", jobs)
+        self.assertEqual(2, len(summary["benchmarks"]))
 
-    def test_the_plan_command_stops_a_benchmark_profile_with_part_of_a_board(self):
+    def test_profile_benchmark_disallows_partial_board(self):
         for selection in (["--backend", "sw"], ["--feature", "ota"], ["--test", "^rx72n:"]):
             with self.subTest(selection=selection):
                 with self.assertRaisesRegex(SystemExit, "PROFILE=benchmark runs the benchmarks of whole boards"):
                     RunVariableTests.plan(self, "--profile", "benchmark", *selection)
 
-    def test_the_plan_command_stops_a_benchmark_profile_with_a_board_without_benchmarks(self):
-        data = rxci.load_registry()
-        boards = [name for name in data["axes"]["board"]
-                  if not any(entry["board"] == name for entry in data.get("benchmarks", []))]
-        self.assertTrue(boards, "every board has a benchmark: this test needs a board without one")
-        with self.assertRaisesRegex(SystemExit, f"BOARD={boards[0]} has no benchmark project"):
-            RunVariableTests.plan(self, "--profile", "benchmark", "--board", boards[0])
+    def test_every_speed_condition_has_a_unique_implementation_and_fixed_source(self):
+        registry = rxci.load_registry()
+        conditions = []
+        for entry in registry["benchmarks"]:
+            self.assertIn(entry["board"], registry["axes"]["board"])
+            self.assertRegex(entry["commit"], r"^[0-9a-f]{40}$")
+            conditions.extend((number, entry["backend"]) for number in entry["conditions"])
+        self.assertEqual(28, len(set(conditions)))
+        self.assertEqual(len(conditions), len(set(conditions)))
+        self.assertEqual(5, len(registry["benchmark_unavailable"]))
 
-    def test_the_plan_command_runs_a_benchmark_profile_with_a_board_with_benchmarks(self):
-        summary = RunVariableTests.plan(self, "--profile", "benchmark", "--board", "rx72n")
-        self.assertEqual(4, len(summary["benchmarks"]))
+    def test_record_rejects_wrong_source_and_publishes_one_entry_per_condition(self):
+        from rxci_benchmark import SINGLE_STREAM_PHASES, records
 
-    def test_every_benchmark_in_tests_json_names_a_board_and_a_project(self):
-        data = rxci.load_registry()
-        names = [entry["name"] for entry in data.get("benchmarks", [])]
-        self.assertEqual(len(names), len(set(names)))
-        for entry in data.get("benchmarks", []):
-            self.assertIn(entry["board"], data["axes"]["board"])
-            self.assertTrue(entry["project"])
+        entry = rxci.load_registry()["benchmarks"][0]
+        parent = "a" * 40
+        summary = {"pass": True,
+                   "manifest": {"parent_sha": parent, "benchmark_sha": entry["commit"]},
+                   "phases": {phase: {"metrics": {"mcu_kbps": {"median": 10, "unit": "kbps"}}}
+                              for phase in SINGLE_STREAM_PHASES}}
+        result = records(entry, summary, parent, "12")
+        self.assertEqual(entry["conditions"], [row["condition"] for row in result])
+        self.assertTrue(all(row["parent_commit"] == parent and row["pipeline"] == "12" for row in result))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            records(entry, summary, "b" * 40, "12")
 
 
 class BuildCacheConcurrencyTests(unittest.TestCase):

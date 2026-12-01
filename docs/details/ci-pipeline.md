@@ -55,7 +55,7 @@ flowchart LR
 | `FEATURE` | `all` | `all` / `mqtt` / `ota` / `fleet` | 試験の種類 |
 | `REPEAT` | `1` | `1` / `2` / `3` / `5` / `10` | 選んだ各試験を何回流すか。1 回ごとに 1 job |
 | `REBUILD` | `false` | `false` / `true` | `true`: すべてのファームウェアを作り直す。`false`: 入力が同じ build を使い回す |
-| `BENCHMARK` | `true` | `true` / `false` | `true`: `PROFILE=full` で、試験した基板のベンチマークの project も起こす（`BACKEND`・`TLS`・`FEATURE` が `all` で `TEST` が空の時だけ）。`false`: 試験だけ |
+| `BENCHMARK` | `true` | `true` / `false` | `true`: `PROFILE=full` で、選んだ基板の速度のベンチマークも流す（`BACKEND`・`TLS`・`FEATURE` が `all` で `TEST` が空の時だけ）。`false`: 試験だけ |
 | `TEST` | 空 | 正規表現 | 上の 4 つの選択で書けない選び方のためだけに使う。試験の名前に対する正規表現 |
 
 `PROFILE` の意味は次のとおりです。
@@ -66,7 +66,7 @@ flowchart LR
 | `build` | 単体試験と、すべてのファームウェアの build（基板は使わない） |
 | `smoke` | 単体試験、3 試験に必要な build、基板の 3 試験（各基板の `sw:tls12:mqtt`）、`sweep` |
 | `full` | 単体試験、選んだ試験に必要な build、基板の試験、`sweep`。選択（`BOARD`・`BACKEND`・`TLS`・`FEATURE`・`TEST`）は、この値の時だけ使える。基板を丸ごと選んだ時は、その基板の[ベンチマーク](#ベンチマークの-project)も試験の後に起こす |
-| `benchmark` | 単体試験と、ベンチマークの project だけ（build も基板の試験もしない）。基板は `BOARD` で選ぶ |
+| `benchmark` | 単体試験と、ベンチマーク用およびその共用成果物のビルド、速度の計測。基板は `BOARD` で選ぶ |
 | `doctor` | 各 runner が道具・Python module・AWS へのアクセスを持つかを表示する。基板にも触れず、AWS の資源も変えない |
 
 ### 目的ごとの変数の値と、動く job
@@ -99,7 +99,7 @@ flowchart LR
 | `BOARD`・`BACKEND`・`TLS`・`FEATURE` が選べる値に無い | `plan` が止まる |
 | `PROFILE` が `full` と `benchmark` 以外で、選択（4 つの選択か `TEST`）を指定 | `plan` が止まる（`PROFILE=full` にするか、選択を戻す） |
 | `PROFILE=benchmark` で、`BACKEND`・`TLS`・`FEATURE`・`TEST` を指定 | `plan` が止まる（ベンチマークは基板を丸ごと測る） |
-| `PROFILE=benchmark` で、ベンチマークの project が無い基板（いまは `rx671`）を `BOARD` で指定 | `plan` が止まる（何も測らずに成功に見えるのを防ぐ） |
+| `PROFILE=benchmark` で、速度のベンチマークが無い基板を `BOARD` で指定 | `plan` が止まる（何も測らずに成功に見えるのを防ぐ） |
 | `TEST` と、`all` 以外の 4 つの選択を同時に指定 | `plan` が止まる |
 | `REPEAT` が 2 以上で、`PROFILE` が `full` と `smoke` 以外 | `plan` が止まる |
 | `REPEAT` が 1 〜 50 の外 | `plan` が止まる（画面の選択肢は 1・2・3・5・10） |
@@ -163,38 +163,25 @@ CI の定義と道具は、次の file に分かれています。何を流す�
 
 ### 今の動き
 
-[`tools/ci/tests.json`](../../tools/ci/tests.json) の `benchmarks` に、親が起こす project と渡す変数を置いています。今は、基板の試験の段がすべて終わってから、基板ごとに一つずつ別 project の pipeline を起こします。RX72N は TCP・TLS 1.2 の速度と TLS 1.3 の再開・0-RTT、RX65N は TCP の速度と Cellular のドライバの試験です。RX671 の速度は、各 project で測ります。基板の試験が落ちても、ベンチマークは流します。別 project の成否は親の job に反映します（`strategy: depend`）。RX72N の基板は、親の試験と同じ lock で順番を待ちます。RX65N の TCP 計測では、通信相手の EC2 をその project が実行ごとに作って消します。
-
-別 project に渡すのは固定の選択値だけです。秘密の値が要る時は、その project 側のマスクした変数を使います。
+[`tools/ci/tests.json`](../../tools/ci/tests.json) の `benchmarks` に、ビルドごとの project、固定コミット、BENCH 番号を置きます。速度用のビルドが無い組は `benchmark_unavailable` に置きます。
 
 ### 組み直す時の決まり
 
-測る物とビルドの対応は、[試験仕様の「ベンチマークのビルドの単位」](../test-specification.md#ベンチマークのビルドの単位)に従います。再開・0-RTT や Cellular のドライバの試験は、各 project の試験に残します。
+測る物とビルドの対応は、[試験仕様の「ベンチマークのビルドの単位」](../test-specification.md#ベンチマークのビルドの単位)に従います。
 
-1. **build**。ベンチマークの build は、親の build と同じ 5 本の枠（`build_lanes`）で並べて動かします。親の試験が終わるのを待つ鎖は外します。別 project で build する場合も、親と合わせて 5 本までです。GitLab の `resource_group` は project ごとに効くので、名前をそろえるだけでは枠を共用できません。
-2. **実機**。要る成果物がそろったら、親の試験と同じ基板の順番待ち（`board-rx72n`・`board-rx65n`・`board-rx671`）に入れます。別 project から同じ基板を使う時も、[基板の排他](#基板の排他)の lock を使います。一つのファームウェアを書き込んだら、そのビルドで測れる条件を、同じ lock の中で続けて測ります。
-3. **結果**。一つの実行では、BENCH 番号と software・TSIP の組ごとに結果を 1 件残します。値と単位、ビルドと親の固定先、実行した pipeline を記録します。2 本の条件は合計の速度と公平さを一つの記録に入れます。
+1. ベンチマークのビルドは親の子パイプラインに置き、親と同じ `windows-ccrx-build-1`〜`-5` の枠で動かします。ビルド用 Runner で親と依存を一度だけ取り出し、各ベンチマークのビルドはその写しを使います。
+2. 基板の試験と同じ資源グループと基板の lock を使います。一つのファームウェアを書き込んだ後、そのファームウェアで測れる条件を続けて測ります。
+3. 結果は BENCH 番号と software・TSIP の組ごとに 1 件残します。値と単位、ベンチマークのビルドとコミット、親のコミット、子パイプライン番号を記録します。2 本の条件は合計の速度と公平さを同じ記録に入れます。
 
-5 本の枠を共用する方法は、実装の MR で次の案から選びます。
-
-| 案 | 5 本に収める方法 |
-|---|---|
-| 親の子 pipeline の中で build | 親の子 pipeline にベンチマーク用の build job を置きます。各 job はベンチマークの repo の固定 commit を取り出し、親の build と同じ `windows-ccrx-build-1`〜`-5` に入ります |
-| 共用の Runner で同時数を制限 | 親とベンチ側の build を、両方の project が使える一つの Runner 登録に専用の tag で集め、`limit = 5` にします。この tag を持つ他の Runner 登録が build を取らない構成にします。[Runner の `limit`](https://docs.gitlab.com/runner/configuration/advanced-configuration/#the-runners-section) |
-
-boot loader・provisioner・署名者の公開側の成果物は、親が作った束を使います。親の `<基板>/common` に入る物をベンチマーク側で作り直しません。RX72N と RX65N は、boot loader を同じ親のアプリの成果物から取ります。ベンチマークのアプリは計測用に作り、親の署名者と組み合わせて検証します。
-
-同じ実行に参加するベンチマークの親の固定先は、成果物を作った親の commit にそろえます。基板、依存の固定先、boot loader の版、署名者が合う事を、書き込みの前に確かめます。ベンチマークだけを流す時も、その固定先で親が作った成果物を指定します。
+ベンチマークは、同じ子パイプラインで親が作った `<基板>/common` のプロビジョナーと署名者の公開物を使います。RX72N と RX65N のブートローダーは親の `<基板>/software/app`、RX671 は `rx671/common` から取ります。ベンチマークのビルド・書き込みに使う親のコミットは、共用成果物を作った親のコミットと照合します。
 
 ### 夜の定期実行
 
-夜の定期実行（`PROFILE=full`）でベンチマークとして起こすのは、通信の速度の BENCH 番号を測るものだけです。再開と 0-RTT の `rx72n:sw:tls13-0rtt`・`rx72n:tsip:tls13-0rtt`（190）、Cellular ドライバの `rx65n:r_cellular-test`（234）は、この定期実行から外します。各 project の試験としては残します。`tools/ci/tests.json` の `benchmarks` からこの 3 件を外す変更は、実装の MR で行います。
+`PROFILE=full` で流すベンチマークは通信速度です。190 の再開と 0-RTT、234 の Cellular ドライバの試験はそれぞれの project で続けます。
 
-190 の BENCH-09〜12 は、190 の CI で `software-throughput` と `tsip` を選んで測れます。親の今の夜間の定期実行に、これらの速度の型は入っていません。夜に加えるかは、実装の MR で決めます。
+子パイプラインに接続したのは RX72N の TLS 1.2（178、142）です。190、146、212、221 の計 9 ビルドは接続作業中で、`plan.json` の `benchmarks_pending` に出ます。計測対象に未接続のビルドがある場合は `check` が失敗します。全件を接続するまで夜の定期実行は停止します。
 
-夜の定期実行は、MR などの pipeline とビルドの枠を取り合わないようにします。11 月 29 日の親の build は、先行 pipeline と同じ枠が空くまで 35 分 08 秒待ちました。190 の夜間 build は、同じ資源グループの先行ジョブのため 2 時間 22 分 01 秒待ちました。先行ジョブの Runner の待ちだけで 106 分 55 秒ありました。[親の build](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/101936)・[190 の夜間 build](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls13/-/jobs/102225)・[190 の先行 build](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls13/-/jobs/102220)
-
-案は、夜の時間帯は MR のビルドを始めず定期実行に枠を空ける方法と、`resource_group` と Runner の実行枠を夜間用と MR 用に割り当てる方法です。どちらにするかは実装の時に決めます。
+夜間と MR のビルドは同じ枠を使います。11 月 29 日の親のビルドは、同じ枠の先行パイプラインのため 35 分 08 秒待ちました。[親の build](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/101936)
 
 ## build
 

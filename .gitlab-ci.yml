@@ -23,7 +23,7 @@ variables:
       - "full"
       - "benchmark"
       - "doctor"
-    description: "How far the pipeline goes. check: unit tests of the CI tools. build: also build every firmware. smoke: a few tests on the boards. full: the tests on the boards, then the benchmark projects of those boards. benchmark: only the benchmark projects (choose the boards with BOARD). doctor: show what the runners have."
+    description: "How far the pipeline goes. check: unit tests of the CI tools. build: also build every firmware. smoke: a few tests on the boards. full: the tests and speed benchmarks on the boards. benchmark: build and measure the speed benchmarks (choose the boards with BOARD). doctor: show what the runners have."
   BOARD:
     value: "all"
     options:
@@ -31,7 +31,7 @@ variables:
       - "rx72n"
       - "rx65n"
       - "rx671"
-    description: "Board whose tests run (needs PROFILE=full), or whose benchmark projects run (PROFILE=benchmark). all: every board."
+    description: "Board whose tests run (needs PROFILE=full), or whose benchmarks run (PROFILE=benchmark). all: every board."
   BACKEND:
     value: "all"
     options:
@@ -74,7 +74,7 @@ variables:
     options:
       - "true"
       - "false"
-    description: "true: PROFILE=full also starts the benchmark projects of the boards it tests (only when BACKEND, TLS and FEATURE are all and TEST is empty). false: the tests only."
+    description: "true: PROFILE=full also runs the speed benchmarks of the selected boards (only when BACKEND, TLS and FEATURE are all and TEST is empty). false: the tests only."
   TEST:
     value: ""
     description: "Only for a selection the lists cannot express: regular expression of test names, for example ^rx72n:(sw|tsip):tls12:ota$. Leave BOARD, BACKEND, TLS and FEATURE at all when you use it."

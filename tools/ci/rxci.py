@@ -239,9 +239,9 @@ def select(registry: dict, profile: str, pattern: str) -> tuple[list[dict], list
 
 
 def benchmark_boards(registry: dict, profile: str, board: str, whole_boards: bool, benchmark: bool) -> list[str]:
-    """Boards whose benchmark projects the child pipeline starts.
+    """Boards selected for benchmark measurement.
 
-    PROFILE=benchmark runs only the benchmarks. PROFILE=full runs them after the tests, unless BENCHMARK=false
+    PROFILE=benchmark runs only the benchmarks. PROFILE=full includes them unless BENCHMARK=false
     or the selection takes only part of a board (a backend, a TLS version, a feature or TEST): a benchmark
     measures the whole board, and a run that asks for a few tests should not take hours longer.
     """
@@ -251,34 +251,73 @@ def benchmark_boards(registry: dict, profile: str, board: str, whole_boards: boo
     return [name for name in boards if any(entry["board"] == name for entry in registry.get("benchmarks", []))]
 
 
-def benchmark_jobs(registry: dict, boards: list[str]) -> dict:
-    """Trigger jobs that start the benchmark projects of the boards (multi-project downstream pipelines).
+BENCHMARK_TOOL = "tools/ci/rxci_benchmark.py"
 
-    The first benchmark of a board waits for the whole test stage (it has no needs), so that it does not take
-    a board from the tests; the next ones of the same board wait for the one before, because they use the
-    same board. The variables are fixed values from tests.json. A secret is not passed from here: GitLab does
-    not keep the masking of a forwarded variable in the downstream project, so a downstream pipeline that needs
-    a secret takes it from a masked variable of its own project or group.
-    """
-    jobs: dict = {}
-    for board in boards:
-        previous = None
-        for entry in (e for e in registry.get("benchmarks", []) if e["board"] == board):
-            name = f"benchmark {entry['name']}"
-            variables = dict(entry.get("variables", {}))
-            job = {
-                "stage": "benchmark",
-                "when": "always",       # a failed test does not make the measurement of the board meaningless
-                "trigger": {"project": entry["project"], "branch": entry.get("ref", "main"), "strategy": "depend",
-                            "forward": {"yaml_variables": True, "pipeline_variables": False}},
-                "variables": variables,
-                "interruptible": False,  # the downstream pipeline writes to the board
-            }
-            if previous:
-                job["needs"] = [{"job": previous, "artifacts": False}]
-            jobs[name] = job
-            previous = name
-    return jobs
+
+def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) -> list[str]:
+    """Schedule benchmark builds and measurements in the same groups as the parent jobs."""
+    if not entries:
+        return []
+    source_job = "prepare benchmark sources"
+    shallow = {"GIT_STRATEGY": "fetch", "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"}
+    windows = {
+        "tags": registry["runners"]["build"], "timeout": "50 minutes",
+        "variables": {**shallow, "GIT_CLONE_PATH": "$CI_BUILDS_DIR/rx-$CI_PROJECT_ID/$CI_RUNNER_ID-$CI_CONCURRENT_ID",
+                      "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
+                      "GIT_CONFIG_KEY_1": "core.autocrlf", "GIT_CONFIG_VALUE_1": "false"},
+    }
+    jobs[source_job] = {
+        **windows, "stage": "build", "resource_group": lane(0),
+        "needs": [{"job": "check", "artifacts": False}],
+        "script": [f"python {BENCHMARK_TOOL} prepare"],
+    }
+    builds = []
+    measurements = []
+    for index, entry in enumerate(entries):
+        name, board = entry["name"], entry["board"]
+        build = f"build benchmark {name}"
+        measure = f"measure benchmark {name}"
+        builds.append(build)
+        measurements.append(measure)
+        output = f"out/benchmarks/{name.replace(':', '-')}"
+        dependencies = [{"job": source_job, "artifacts": False}]
+        dependencies.extend({"job": f"build {variant}", "artifacts": True}
+                            for variant in benchmark_parent_builds(board))
+        jobs[build] = {
+            **windows, "stage": "build", "resource_group": lane(index),
+            "needs": dependencies,
+            "script": [f"python {BENCHMARK_TOOL} build {name}"],
+            "artifacts": {"paths": [f"{output}/firmware/"], "expire_in": "3 days"},
+        }
+        jobs[measure] = {
+            "stage": "test", "tags": registry["boards"][board]["runner_tags"],
+            "resource_group": registry["boards"][board]["resource_group"],
+            "needs": [{"job": build, "artifacts": True}],
+            "variables": {**shallow, "RUNNER_SCRIPT_TIMEOUT": "135m", "RUNNER_AFTER_SCRIPT_TIMEOUT": "20m"},
+            "script": [f"python3 {BENCHMARK_TOOL} measure {name}"],
+            "after_script": [f"python3 {BENCHMARK_TOOL} finish {name}"],
+            "artifacts": {"when": "always", "paths": [f"{output}/measurement/"], "expire_in": "30 days"},
+            "timeout": "155 minutes", "interruptible": False,
+        }
+        jobs[f"record benchmark {name}"] = {
+            "stage": "benchmark", "tags": registry["runners"]["check"], "variables": shallow,
+            "needs": [{"job": measure, "artifacts": True}],
+            "script": [f"python3 {BENCHMARK_TOOL} record {name}"],
+            "artifacts": {"paths": [f"{output}/records.json"], "expire_in": "30 days"},
+        }
+    jobs["retire benchmark sources"] = {
+        **windows, "stage": "cleanup", "resource_group": lane(0), "when": "always",
+        "needs": [{"job": j, "artifacts": False} for j in builds],
+        "script": [f"python {BENCHMARK_TOOL} retire"],
+    }
+    return measurements
+
+
+def benchmark_parent_builds(board: str) -> list[str]:
+    builds = [f"{board}/common"]
+    if board in ("rx72n", "rx65n"):
+        builds.append(f"{board}/software/app")
+    return builds
 
 
 def needs_aws_cleanup(test: dict) -> bool:
@@ -290,7 +329,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
                    keep: bool = False, rebuild: bool = False, benchmarks: list[str] | None = None) -> tuple[dict, dict]:
     """Build the child pipeline (a dict that is dumped as JSON, which GitLab reads as YAML).
 
-    benchmarks: boards whose benchmark projects run after the tests (benchmark_boards).
+    benchmarks: boards selected for benchmark measurements (benchmark_boards).
     """
     run, pending = select(registry, profile, pattern)
     if pattern and pending and not run:
@@ -312,6 +351,12 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         if not pattern:
             variants.extend(build_variant(test, registry) for test in registry.get("experimental_tests", []))
 
+    bench_entries = [entry for entry in registry.get("benchmarks", []) if entry["board"] in (benchmarks or [])]
+    integrated = [entry for entry in bench_entries if entry["integrated"]]
+    pending_benchmarks = [entry["name"] for entry in bench_entries if not entry["integrated"]]
+    shared_builds = {variant for entry in integrated for variant in benchmark_parent_builds(entry["board"])}
+    variants = sorted(set(variants) | shared_builds)
+
     jobs: dict = {
         "stages": ["check", "build", "test", "benchmark", "cleanup"],
         # GitLab cancels older pipelines of a branch when a newer pipeline is created, child pipelines
@@ -325,20 +370,29 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             "script": ["python3 -B -m unittest discover -s tools/ci -p 'test_rxci*.py' -v"],
         },
     }
+    if pending_benchmarks:
+        jobs["check"]["script"].append(
+            f"python3 -B {BENCHMARK_TOOL} check {' '.join(pending_benchmarks)}"
+        )
+
     lanes = int(registry.get("build_lanes", 1))
+
+    def lane(index):
+        return f"{registry['build_resource_group']}-{index % lanes + 1}"
+
     for index, variant in enumerate(variants):
         jobs[f"build {variant}"] = {
             "stage": "build",
             "tags": registry["runners"]["build"],
             # The build machine takes a few builds at a time. A lane is a resource group, so the
             # limit also holds across pipelines.
-            "resource_group": f"{registry['build_resource_group']}-{index % lanes + 1}",
+            "resource_group": lane(index),
             "needs": [],
             # A fresh clone keeps the line endings as committed (CC-RX needs them). The job checks out
             # only this repository: the build clones the dependencies itself, and only when it cannot
             # reuse an earlier build with the same inputs (rxci_build.py).
             "variables": {"GIT_STRATEGY": "clone", "GIT_SUBMODULE_STRATEGY": "none",
-                          "RXCI_REBUILD": "1" if rebuild else "0",
+                          "RXCI_REBUILD": "1" if rebuild or variant in shared_builds else "0",
                           "GIT_CONFIG_COUNT": "3",
                           "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
                           "GIT_CONFIG_KEY_1": "core.autocrlf", "GIT_CONFIG_VALUE_1": "false",
@@ -390,8 +444,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             "interruptible": False,
         }
 
-    bench = benchmark_jobs(registry, benchmarks or [])
-    jobs.update(bench)
+    bench = add_benchmark_jobs(jobs, registry, integrated, lane)
 
     if profile == "doctor":
         runners = {"check runner": registry["runners"]["check"], "build runner": registry["runners"]["build"]}
@@ -423,7 +476,8 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         "repeat": repeat,
         "builds": variants,
         "tests": [test["name"] for test in run],
-        "benchmarks": list(bench),
+        "benchmarks": bench,
+        "benchmarks_pending": pending_benchmarks,
         "not_implemented": [test["name"] for test in pending],
     }
     return jobs, summary
@@ -503,6 +557,8 @@ def command_plan(args: argparse.Namespace) -> int:
         print(f"  run   {name}")
     for name in summary["benchmarks"]:
         print(f"  start {name}")
+    for name in summary["benchmarks_pending"]:
+        print(f"  todo  benchmark {name}")
     for name in summary["not_implemented"]:
         print(f"  todo  {name}")
     return 0
