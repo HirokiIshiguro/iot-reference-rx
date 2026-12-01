@@ -18,6 +18,7 @@
 #define RX_BOOTLOADER_REQUIRE_ECDSA_SIGNATURE           (1)
 #define RX_BOOTLOADER_ALLOW_BUILTIN_PUBLIC_KEY_FALLBACK (0)
 #define RX_BOOTLOADER_USE_LITTLEFS_KEY_STORE            (1)
+#define RX_BOOTLOADER_RETAIN_INSTALLED_SIGNER           (1)
 
 /*
  * Share the application LittleFS/KV region so the bootloader can consume a
