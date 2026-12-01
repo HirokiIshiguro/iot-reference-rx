@@ -21,6 +21,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from xml.sax.saxutils import escape, quoteattr
 
+from rxci_benchmark_diagnostics import redact_text
+
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
 RFP_SECONDS = 300          # one rfp-cli command; the slowest measured one takes 54 s
@@ -106,23 +108,41 @@ class Board:
         echo = " ".join(str(part) for part in command)
         for value in hide:
             echo = echo.replace(str(value), "<hidden>") if value else echo
+        target = getattr(self, "target", {})
+        identifiers = (target.get("e2lite"), target.get("hostname"))
+        echo = redact_text(echo, identifiers)
         print(f"+ {label or 'run'}: {echo}", flush=True)
         arguments = [str(part) for part in command]
         environment = {**os.environ, **env} if env else None
-        if log is None:
-            subprocess.run(arguments, cwd=ROOT, check=True, timeout=timeout, env=environment)
-            return
-        log.parent.mkdir(parents=True, exist_ok=True)
-        started = time.monotonic()
         try:
-            with open(log, "wb") as stream:
-                subprocess.run(arguments, cwd=ROOT, check=True, timeout=timeout, env=environment,
-                               stdout=stream, stderr=subprocess.STDOUT)
-        finally:
-            lines = log.read_text(encoding="utf-8", errors="replace").splitlines() if log.is_file() else []
-            print(f"  {time.monotonic() - started:.0f} s, {len(lines)} lines in {log.name}; the last lines:", flush=True)
-            for line in lines[-25:]:
-                print("  | " + line[:200], flush=True)
+            if log is None:
+                is_rfp = any(Path(part).name in ("rfp-cli", "rfp_cli_locked.sh") for part in arguments)
+                if is_rfp:
+                    result = subprocess.run(arguments, cwd=ROOT, timeout=timeout, env=environment,
+                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            encoding="utf-8", errors="replace")
+                    if result.stdout:
+                        print(redact_text(result.stdout, identifiers), end="", flush=True)
+                    result.check_returncode()
+                else:
+                    subprocess.run(arguments, cwd=ROOT, check=True, timeout=timeout, env=environment)
+                return
+            log.parent.mkdir(parents=True, exist_ok=True)
+            started = time.monotonic()
+            try:
+                with open(log, "wb") as stream:
+                    subprocess.run(arguments, cwd=ROOT, check=True, timeout=timeout, env=environment,
+                                   stdout=stream, stderr=subprocess.STDOUT)
+            finally:
+                text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+                lines = redact_text(text, identifiers).splitlines()
+                print(f"  {time.monotonic() - started:.0f} s, {len(lines)} lines in {log.name}; the last lines:",
+                      flush=True)
+                for line in lines[-25:]:
+                    print("  | " + line[:200], flush=True)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            error.cmd = echo  # The traceback must not print the original command line.
+            raise
 
     def reset_command(self) -> str:
         """Command line that releases the board from reset (used by the UART tools)."""

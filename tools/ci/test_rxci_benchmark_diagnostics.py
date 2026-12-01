@@ -75,7 +75,7 @@ class BenchmarkDiagnosticsTests(unittest.TestCase):
             repo.mkdir()
             path = root / "fixture-key"
             path.write_bytes(b"test-only key")
-            log = b"full original contents\n[LANBENCH] PASS\n"
+            log = b'SSID="full original contents"\n[LANBENCH] PASS\n'
             (repo / "observe.log").write_bytes(log)
             protected = root / "artifact"
             with patch.dict(os.environ, {"RXCI_TEST_FILE": str(path)}), redirect_stdout(io.StringIO()) as console:
@@ -93,6 +93,50 @@ class BenchmarkDiagnosticsTests(unittest.TestCase):
                            env={**os.environ, "RXCI_TEST_FILE": str(path)}, check=True, capture_output=True)
             with zipfile.ZipFile(archive) as bundle:
                 self.assertEqual(log, bundle.read("observe.log"))
+
+    def test_redaction_preserves_timestamps_errors_and_measurement_fields(self):
+        text = (
+            '2026-12-02T03:21:15 [LANBENCH] phase=TLS_SINK kbps=4400 PASS '
+            'connect [2001:db8::7]:5443 ok endpoint=fixture.example.com\n'
+            '03:21:16 FAIL error=0x1234 handshake rejected host=192.0.2.15 '
+            'MAC=aa:bb:cc:dd:ee:ff SSID="fixture secret"\n'
+            'rfp-cli -t e2l:FIXTURE123 -auth id synthetic-auth\n'
+            'RFP tool FIXTURE123 located\n'
+            'SSID=unquoted wifi name connected phase=POST_JOIN\n'
+            '-----BEGIN PRIVATE KEY-----\nsynthetic-body\n-----END PRIVATE KEY-----\n'
+            '03:22:07 connected successfully\n'
+        )
+        safe = diagnostics.redact_text(text, ("FIXTURE123",))
+        for expected in ("03:21:15", "phase=TLS_SINK", "kbps=4400", "PASS", "5443 ok",
+                         "FAIL error=0x1234 handshake rejected", "03:22:07 connected successfully",
+                         "RFP tool [redacted] located", "connected phase=POST_JOIN"):
+            self.assertIn(expected, safe)
+        for secret in ("2001:db8::7", "192.0.2.15", "fixture.example.com", "aa:bb:cc:dd:ee:ff",
+                       "fixture secret", "FIXTURE123", "synthetic-auth", "synthetic-body", "unquoted wifi name"):
+            self.assertNotIn(secret, safe)
+        data = diagnostics.public_summary(json.dumps({
+            "errors": ["connect failed with errno -8 peer=fixture.example.com"],
+            "device_id": 123456, "measurements": [{"phase": "TLS_SINK", "kbps": 4400}],
+        }))
+        self.assertEqual("[redacted]", data["device_id"])
+        self.assertIn("connect failed with errno -8", data["errors"][0])
+        self.assertEqual([{"phase": "TLS_SINK", "kbps": 4400}], data["measurements"])
+
+    @unittest.skipIf(os.name == "nt", "The board runner uses Linux locks")
+    def test_board_rfp_console_and_failure_hide_the_emulator_identity(self):
+        from rxci_board import Board
+
+        board = Board.__new__(Board)
+        board.target = {"e2lite": "FIXTURE123", "hostname": "test-board"}
+        argv = ["rfp-cli", "-t", "e2l:FIXTURE123", "-sig"]
+        process = subprocess.CompletedProcess(argv, 1, stdout="tool FIXTURE123 found; error=0x1234\n")
+        with (patch("rxci_board.subprocess.run", return_value=process),
+              redirect_stdout(io.StringIO()) as console,
+              self.assertRaises(subprocess.CalledProcessError) as raised):
+            board.run(argv, label="fixture")
+        self.assertIn("error=0x1234", console.getvalue())
+        self.assertNotIn("FIXTURE123", console.getvalue())
+        self.assertNotIn("FIXTURE123", str(raised.exception))
 
     def test_empty_capture_still_has_an_always_uploaded_artifact(self):
         with tempfile.TemporaryDirectory() as temporary:

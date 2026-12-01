@@ -15,7 +15,10 @@ import time
 import rxci_build
 from rxci import enter_venv, load_registry
 from rxci_benchmark_diagnostics import publish_diagnostics
-from rxci_benchmark_profiles import build_firmware, invoke, measure_firmware, peer_action, read_json
+from rxci_benchmark_profiles import (
+    build_firmware, invoke, measure_firmware, peer_action, read_json,
+    rx72n_observation_seconds, set_rx72n_observation_timeout,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -268,6 +271,10 @@ def measure(entry, finish=False):
         if (manifest["parent_sha"], manifest["benchmark_sha"]) != (check_parent(ROOT), entry["commit"]):
             raise ValueError("Firmware manifest disagrees with the pipeline or benchmark checkout")
         artifact_commit(repo / "out" / "common", manifest["parent_sha"])
+        if entry["project_id"] == 178:
+            seconds = rx72n_observation_seconds(repo, manifest)
+            print(f"178 observation budget for all BENCH phases: {seconds} seconds", flush=True)
+            set_rx72n_observation_timeout(repo, seconds)
         subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
         subprocess.run([str(python), "-m", "pip", "install", "--quiet", "-r",
                         str(parent / "tools/ci/requirements.txt")], check=True)
