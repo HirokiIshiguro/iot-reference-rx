@@ -555,13 +555,52 @@ class BenchmarkTests(unittest.TestCase):
             for seconds in (300, 360):
                 with self.subTest(seconds=seconds):
                     (repo / ".gitlab-ci.yml").write_text(
-                        f'variables:\n  RX671_BENCHMARK_TIMEOUT_SECONDS: "{seconds}"\n', encoding="utf-8",
+                        f'variables:\n  RX671_BENCHMARK_TIMEOUT_SECONDS: "{seconds}"\n'
+                        '  RX671_TSIP_PROVISION_TIMEOUT_SECONDS: "30"\n'
+                        '  RX671_TSIP_PROVISION_CHUNK_SIZE: "128"\n', encoding="utf-8",
                     )
                     with patch.object(rxci_benchmark_profiles, "invoke") as invoke:
                         rxci_benchmark_profiles.measure_rx671(repo, repo, board, 221, "tcp", {}, 9)
                     observer = invoke.call_args.args[1]
                     self.assertEqual(str(seconds), observer[observer.index("--timeout") + 1])
                     self.assertEqual(seconds + 30, invoke.call_args.kwargs["timeout"])
+                    provision = invoke.call_args_list[0].args[1]
+                    self.assertEqual("30", provision[provision.index("--timeout") + 1])
+                    self.assertEqual("128", provision[provision.index("--chunk-size") + 1])
+
+    def test_178_budget_counts_all_phases_and_updates_both_observer_timeouts(self):
+        import tempfile
+
+        from rxci_benchmark_profiles import rx72n_observation_seconds, set_rx72n_observation_timeout
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            firmware = repo / ("Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/"
+                               "src/application_code/network_benchmark.c")
+            firmware.parent.mkdir(parents=True)
+            firmware.write_text(
+                "#define LANBENCH_START_DELAY_MS ( 5000U )\n"
+                "#define LANBENCH_SOCKET_TIMEOUT_MS ( 30000U )\n"
+                "#define LANBENCH_CPU_QUIET_WINDOW_MS ( 1000U )\n", encoding="utf-8")
+            summary = repo / "tools/ci/summarize_lanbench.py"
+            summary.parent.mkdir(parents=True)
+            conditions = {str(n): str(n) for n in range(6)}
+            summary.write_text(f"SINGLE_CONDITIONS = {conditions!r}\nDUAL_CONDITIONS = {conditions!r}\n",
+                               encoding="utf-8")
+            measure = repo / "tools/measure.py"
+            measure.write_text(
+                'arguments = ["--timeout", "1200", "--log", str(uart_log)]\n'
+                'monitor.wait(timeout=1210)\n', encoding="utf-8")
+            manifest = {"measurement_settings": {"NETWORK_BENCH_WARMUP_RUNS": 1,
+                                                 "NETWORK_BENCH_MEASURED_RUNS": 5}}
+            seconds = rx72n_observation_seconds(repo, manifest)
+            self.assertEqual(3437, seconds)
+            set_rx72n_observation_timeout(repo, seconds)
+            script = measure.read_text(encoding="utf-8")
+            self.assertIn('"--timeout", "3437"', script)
+            self.assertIn("monitor.wait(timeout=3447)", script)
+            manifest["measurement_settings"]["NETWORK_BENCH_MEASURED_RUNS"] = 6
+            self.assertEqual(3989, rx72n_observation_seconds(repo, manifest))
 
     def test_selection_keeps_build_and_mr_without_measurements(self):
         registry = rxci.load_registry()

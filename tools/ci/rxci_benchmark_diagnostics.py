@@ -1,4 +1,5 @@
 """Publish safe benchmark diagnostics and protect the original captures."""
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -18,44 +19,83 @@ LOGS = (
     "artifacts/hw_provision/lanbench_summary.json",
 )
 TAIL_LINES = 25
-REDACTED = "[restricted details omitted]"
-# Only copy known messages and numeric measurement fields. UART and free-form
-# errors can contain a peer address, device identity, Wi-Fi or provisioning data.
-PUBLIC_MESSAGE = re.compile(
-    r"\[LANBENCH(?:-SUMMARY)?\]\s+(?:PASS|FAIL|TCP (?:SINK|SOURCE)|TLS(?:13)? (?:SINK|SOURCE)|DUAL (?:SUMMARY|RESOURCES))"
-    r"|missing (?:DUAL SUMMARY|DUAL RESOURCES|firmware PASS marker|(?:TCP|TLS) (?:SINK|SOURCE) result)"
-    r"|(?:TCP|TLS) (?:SINK|SOURCE) (?:kbps|bytes)=[0-9]+ (?:below floor|expected)=[0-9]+"
-    r"|dual (?:aggregate_kbps|fairness|mode)=[0-9]+ (?:below floor|expected)=[0-9]+"
-    r"|(?:aggregate_kbps|fairness_permille|fairness_x10000|kbps|elapsed_ms)=[0-9]{1,12}(?![A-Za-z0-9_.:-])"
-    r"|(?:HardFault|assertion failed|timed out|timeout|SerialException|PermissionError|ModuleNotFoundError|"
-    r"RuntimeError|ValueError|ConnectionError|TimeoutError|unrecognized arguments|"
-    r"Firmware manifest disagrees|A firmware artifact differs from the build manifest|LAN benchmark did not pass|"
-    r"FreeRTOS|Wi-Fi join failed|DHCP lease acquired)"
-    r"|(?:check|phase)\s*[:=]\s*(?:TCP|TLS|TLS13|DUAL)[_-](?:SINK|SOURCE)"
-    r"|\bBENCH-[0-9]{2}\b",
-    re.IGNORECASE,
+REDACTED = "[redacted]"
+SECRET_FIELD = (
+    r"(?:ssid|passphrase|password|psk|token|api[-_ ]?key|secret|private[-_ ]?key|"
+    r"certificate|cert|endpoint|peer(?:[-_ ]?(?:host|address))?|server(?:[-_ ]?(?:host|address))?|"
+    r"host(?:name)?|ip(?:[-_ ]?(?:address|identifier))?|ipv[46]|mac(?:[-_ ]?address)?|"
+    r"serial(?:[-_ ]?(?:number|no))?|s/n|(?:device|emulator|debugger)[-_ ]?(?:id|serial)|"
+    r"thing[-_ ]?name|imei|imsi|iccid)"
+)
+ASSIGNMENT = re.compile(
+    rf"""(?im)(\b{SECRET_FIELD}\b[\t ]*[:=][\t ]*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)"""
+)
+UNQUOTED_WIFI = re.compile(
+    r"""(?im)(\b(?:ssid|passphrase|password)\b[\t ]*[:=][\t ]*)(?!["'\[])([^\r\n]+?)"""
+    r"(?=[\t ]+(?:[A-Za-z_][\w-]*=|PASS\b|FAIL\b|connected\b|failed\b)|[,;]|$)"
+)
+SECRET_KEY = re.compile(rf"^{SECRET_FIELD}$", re.I)
+IPV6_CANDIDATE = re.compile(r"(?<![\w:])(?:[0-9a-f]*:){2,}[0-9a-f:]+(?:%[\w.-]+)?(?![\w:])", re.I)
+SENSITIVE_PATTERNS = (
+    (r"-----BEGIN [A-Z0-9 ]+-----.*?(?:-----END [A-Z0-9 ]+-----|\Z)", REDACTED, re.S),
+    (r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/-]+=*", rf"\1{REDACTED}", 0),
+    (r"(?i)\b(e2l:|e2lite:|e2ob:)[A-Za-z0-9_-]+", rf"\1{REDACTED}", 0),
+    (r"(?i)(-auth\s+id\s+)\S+", rf"\1{REDACTED}", 0),
+    (r"""(?i)(/dev/serial/by-(?:id|path)/)[^\s"']+""", rf"\1{REDACTED}", 0),
+    (r"(?im)(\b(?:SSID|IP identifier|device serial|emulator serial|debugger serial|S/N|IMEI|IMSI|ICCID)\s+)"
+     r"""(?:"[^"\r\n]*"|'[^'\r\n]*'|[A-Za-z0-9_-]+)""", rf"\1{REDACTED}", 0),
+    (r"""(?i)\bhttps?://[^\s"'<>]+""", REDACTED, 0),
+    (r"(?i)\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b|\b(?:[0-9a-f]{4}\.){2}[0-9a-f]{4}\b", REDACTED, 0),
+    (r"(?<![\w.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![\w.])", REDACTED, 0),
+    (r"(?i)\b(?:[a-z0-9-]+\.)+(?:amazonaws\.com|local|internal|lan|com|net|org|io|jp)\b", REDACTED, 0),
+    (r"""(?i)\barn:[^\s"',;]+|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b""", REDACTED, 0),
+    (r"(?i)\b(?:0x)?[0-9a-f]{32,}\b|(?<![\w/])[A-Za-z0-9+/]{64,}={0,2}(?![\w/])", REDACTED, 0),
+)
+SECRET_ENV = re.compile(
+    r"(?:SSID|PASSPHRASE|PASSWORD|PRIVATE_KEY|(?:^|_)TOKEN(?:$|_)|ENDPOINT|BROKER|THING_NAME|"
+    r"PROVISION_BLOB|(?:^|_)CERT(?:$|_))", re.I,
 )
 
 
-def public_line(line):
-    if not line.strip():
-        return ""
-    return " | ".join(match.group() for match in PUBLIC_MESSAGE.finditer(line)) or REDACTED
+def redact_text(text, device_identifiers=()):
+    """Replace sensitive values while retaining diagnostic lines and timestamps."""
+    values = {value for key, value in os.environ.items()
+              if len(value) >= 4 and SECRET_ENV.search(key)}
+    values.update(value for value in device_identifiers if value)
+    for value in sorted(values, key=len, reverse=True):
+        text = text.replace(value, REDACTED)
+    for pattern, replacement, flags in SENSITIVE_PATTERNS:
+        text = re.sub(pattern, replacement, text, flags=flags)
+
+    def redact_ipv6(match):
+        try:
+            ipaddress.IPv6Address(match[0])
+        except ValueError:
+            return match[0]  # e.g. an hours:minutes:seconds timestamp
+        return REDACTED
+
+    text = IPV6_CANDIDATE.sub(redact_ipv6, text)
+    text = UNQUOTED_WIFI.sub(lambda match: match[1] + REDACTED, text)
+    return ASSIGNMENT.sub(lambda match: match[1] + REDACTED, text)
 
 
-def public_summary(text):
+def public_summary(text, device_identifiers=()):
     try:
         data = json.loads(text)
     except ValueError:
         return {"invalid_json": True}
     if not isinstance(data, dict):
         return {"invalid_json": True}
-    summary = {name: data[name] for name in ("pass", "passed", "firmware_pass_marker")
-               if isinstance(data.get(name), bool)}
-    for name in ("errors", "failures"):
-        if isinstance(data.get(name), list):
-            summary[name] = [public_line(json.dumps(item)) for item in data[name]]
-    return summary
+
+    def clean(value):
+        if isinstance(value, dict):
+            return {redact_text(key, device_identifiers): REDACTED if SECRET_KEY.fullmatch(key) else clean(item)
+                    for key, item in value.items()}
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        return redact_text(value, device_identifiers) if isinstance(value, str) else value
+
+    return clean(data)
 
 
 def protect_logs(repo, output, inputs, board):
@@ -88,18 +128,34 @@ def protect_logs(repo, output, inputs, board):
 def publish_diagnostics(repo, output, board, *, failed):
     """Preserve all shareable diagnostics, even when the subprocess failed."""
     output.mkdir(parents=True, exist_ok=True)
-    inputs = []
+    target_name = board.get("target")
+    device_identifiers = ()
+    if target_name:
+        targets = Path(__file__).resolve().parents[1] / "idt/targets.json"
+        target = json.loads(targets.read_text(encoding="utf-8"))["targets"][target_name]
+        device_identifiers = (target["e2lite"], target["hostname"])
     private_root = repo.resolve()
+    captures = {}
     for name in LOGS:
         source = repo / name
-        if not source.is_file() or not source.resolve().is_relative_to(private_root):
-            continue
-        inputs.append(name)
-        text = source.read_text(encoding="utf-8", errors="replace")
-        if source.suffix == ".json":
-            lines = json.dumps(public_summary(text), indent=2).splitlines()
+        if source.is_file() and source.resolve().is_relative_to(private_root):
+            captures[name] = source.read_text(encoding="utf-8", errors="replace")
+    inputs = list(captures)
+    # A value identified in a labelled line can reappear elsewhere, for
+    # example as part of an otherwise unstructured error message.
+    private_values = set(device_identifiers)
+    for text in captures.values():
+        for pattern in (ASSIGNMENT, UNQUOTED_WIFI):
+            for match in pattern.finditer(text):
+                if SECRET_ENV.search(match[1].strip(" :=\t")):
+                    value = match[2].strip("\"'")
+                    if len(value) >= 4 and value != REDACTED:
+                        private_values.add(value)
+    for name, text in captures.items():
+        if name.endswith(".json"):
+            lines = json.dumps(public_summary(text, private_values), indent=2).splitlines()
         else:
-            lines = [public_line(line) for line in text.splitlines()]
+            lines = redact_text(text, private_values).splitlines()
         target = output / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("\n".join(lines) + "\n", encoding="utf-8")
