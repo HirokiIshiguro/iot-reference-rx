@@ -66,11 +66,22 @@ def workspace(registry: dict, name: str) -> Path:
     return path
 
 
-def init_nested_dependencies() -> None:
-    """Fetch the submodules of the submodules, as the headless build scripts do at their start."""
-    run(["pwsh", "-NoProfile", "-Command",
-         f". '{ROOT / 'tools' / 'rx_e2studio_cli.ps1'}'; Initialize-RxBuildDependencies -ProjectRoot '{ROOT}'"],
-        timeout=900)
+def dependency_include():
+    # The runner keeps access settings in a file that new checkouts do not inherit.
+    return subprocess.run(["git", "config", "--get", "include.path"], cwd=ROOT,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def init_nested_dependencies(root: Path = ROOT, *, verify: bool = False) -> None:
+    """Fetch nested sources with the same helper that starts the headless builds."""
+    env = {**os.environ, "RXCI_DEPENDENCY_ROOT": str(root), "RXCI_DEPENDENCY_INCLUDE": dependency_include()}
+    command = (
+        "$helper = Join-Path $env:RXCI_DEPENDENCY_ROOT 'tools/rx_e2studio_cli.ps1'; . $helper; "
+        "Initialize-RxBuildDependencies -ProjectRoot $env:RXCI_DEPENDENCY_ROOT "
+        "-GitConfigInclude $env:RXCI_DEPENDENCY_INCLUDE"
+    )
+    run(["pwsh", "-NoProfile", "-Command", command + (" -VerifyPins" if verify else "")],
+        timeout=900, env=env)
 
 
 def keep_logs(folder: Path, out: Path) -> None:
@@ -451,11 +462,15 @@ def fetch_dependencies() -> None:
     """Clone the pinned dependencies. The job checked out only this repository."""
     if not os.environ.get("CI") or os.environ.get("RXCI_BENCHMARK_COMMON"):
         return          # local and benchmark checkouts already have their dependencies
-    include = subprocess.run(["git", "config", "--get", "include.path"], cwd=ROOT, capture_output=True,
-                             text=True).stdout.strip()
-    # The runner keeps its access settings for this GitLab in a file that clones do not inherit.
+    fetch_source_dependencies(ROOT, depth=20)
+
+
+def fetch_source_dependencies(root: Path, *, depth: int) -> None:
+    """Fetch the parent's top-level gitlinks without recursing into them."""
+    include = dependency_include()
     access = ["-c", f"include.path={include}"] if include else []
-    run(["git", *access, "submodule", "update", "--init", "--depth", "20", "--jobs", "8"], timeout=1500)
+    run(["git", "-C", root, *access, "submodule", "update", "--init",
+         "--depth", depth, "--jobs", "8"], timeout=1500)
 
 
 def build(registry: dict, variant: str, out: Path) -> None:

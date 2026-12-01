@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 
+import rxci_build
 from rxci import enter_venv, load_registry
 from rxci_benchmark_profiles import build_firmware, invoke, measure_firmware, peer_action, read_json
 
@@ -56,8 +57,7 @@ def check_parent(repo):
 
 
 def update_submodules(repo, *paths, recursive=False):
-    include = subprocess.run(["git", "-C", str(ROOT), "config", "--get", "include.path"],
-                             text=True, capture_output=True, check=False).stdout.strip()
+    include = rxci_build.dependency_include()
     config = ["-c", f"include.path={include}"] if include else []
     git(repo, *config, "submodule", "update", "--init", "--depth=1", "--jobs=8",
         *(["--recursive"] if recursive else []), "--", *paths)
@@ -74,10 +74,8 @@ def prepare(registry):
         shutil.rmtree(destination)
     fetch_source(destination, commit, str(ROOT))
     git(destination, "remote", "set-url", "origin", server_url(os.environ["CI_PROJECT_PATH"]))
-    update_submodules(destination, recursive=True)
-    status = git(destination, "submodule", "status", "--recursive", capture=True)
-    if not status or any(not line.startswith(" ") for line in status.splitlines()):
-        raise ValueError("The parent source cache has missing or mismatched dependencies")
+    rxci_build.fetch_source_dependencies(destination, depth=1)
+    rxci_build.init_nested_dependencies(destination, verify=True)
     ready.write_text(commit, encoding="ascii")
 
 

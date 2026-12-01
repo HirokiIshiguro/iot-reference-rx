@@ -477,6 +477,71 @@ class RunVariableTests(unittest.TestCase):
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_prepare_uses_parent_dependency_scope_and_only_marks_success_ready(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+
+        import rxci_benchmark
+
+        with tempfile.TemporaryDirectory() as workspace:
+            root = Path(workspace)
+            commit = "a" * 40
+            seed = root / "rxci-bench-src-42"
+            ready = seed / ".git/rxci-benchmark-source.ready"
+
+            def checkout(destination, *_args):
+                (destination / ".git").mkdir(parents=True)
+
+            with (patch.dict(os.environ, {"CI_PIPELINE_ID": "42", "CI_PROJECT_PATH": "test/project",
+                                         "CI_SERVER_URL": "https://example.invalid"}),
+                  patch.object(rxci_benchmark, "check_parent", return_value=commit),
+                  patch.object(rxci_benchmark, "fetch_source", side_effect=checkout),
+                  patch.object(rxci_benchmark, "git"),
+                  patch.object(rxci_benchmark.rxci_build, "fetch_source_dependencies") as fetch,
+                  patch.object(rxci_benchmark.rxci_build, "init_nested_dependencies") as nested):
+                nested.side_effect = RuntimeError("submodule pins failed")
+                with self.assertRaisesRegex(RuntimeError, "submodule pins failed"):
+                    rxci_benchmark.prepare({"workspace_root": str(root)})
+                self.assertFalse(ready.exists())
+                nested.side_effect = None
+                rxci_benchmark.prepare({"workspace_root": str(root)})
+                fetch.assert_called_with(seed, depth=1)
+                nested.assert_called_with(seed, verify=True)
+                self.assertEqual(commit, ready.read_text(encoding="ascii"))
+
+    def test_recursive_git_status_logs_missing_required_submodule(self):
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+
+        pwsh = shutil.which("pwsh")
+        if not pwsh:
+            self.skipTest("PowerShell is required for the dependency helper")
+        helper = Path(__file__).resolve().parents[2] / "tools/rx_e2studio_cli.ps1"
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args):
+                subprocess.run(["git", *args], cwd=directory, check=True, capture_output=True)
+
+            git("init", "-q")
+            (Path(directory) / ".gitmodules").write_text(
+                '[submodule "checked"]\n path = expected\n url = https://example.invalid/expected\n',
+                encoding="utf-8",
+            )
+            git("add", ".gitmodules")
+            git("update-index", "--add", "--cacheinfo", f"160000,{'a' * 40},expected")
+            env = {**os.environ, "RXCI_TEST_REPO": directory, "RXCI_TEST_HELPER": str(helper)}
+            command = [pwsh, "-NoProfile", "-Command",
+                       ". $env:RXCI_TEST_HELPER; Assert-RxSubmodulePins "
+                       "-Repository $env:RXCI_TEST_REPO -Recursive"]
+            missing = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertNotEqual(0, missing.returncode)
+            self.assertIn(f"-{'a' * 40} expected", missing.stderr)
+            git("config", "submodule.checked.update", "none")
+            allowed = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertEqual(0, allowed.returncode, allowed.stderr)
+
     def test_selection_keeps_build_and_mr_without_measurements(self):
         registry = rxci.load_registry()
         self.assertEqual(["rx72n", "rx65n", "rx671"], rxci.benchmark_boards(registry, "full", "all", True, True))
