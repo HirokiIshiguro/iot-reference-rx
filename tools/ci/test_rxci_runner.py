@@ -47,8 +47,8 @@ class RunnerDiskTests(unittest.TestCase):
         junction.rmdir()
 
     def test_sweep_requires_allowlisted_name_and_old_contents(self):
-        now = time.time()
-        old = now - runner.STALE_SECONDS - 60
+        now = time.time() + runner.STALE_SECONDS + 60
+        old = now - runner.STALE_SECONDS - 1
         names = (
             "rxci-101-rx72n-common",
             "rx671-benchmark-normal-801-105",
@@ -64,9 +64,28 @@ class RunnerDiskTests(unittest.TestCase):
             os.utime(self.root / name, (old, old))
         data = self.root / "rxci-103-temp" / "updated.txt"
         data.write_text("test")
+        os.utime(data, (now, now))
         os.utime(data.parent, (old, old))
+        os.utime(self.root / "rxci-102-temp", (now, now))
         self.assertEqual(runner.sweep([("ws", self.root)], now=now), 2)
         self.assertEqual({path.name for path in self.root.iterdir()}, set(names[2:]))
+
+    def test_sweep_preserves_new_copy_with_old_mtimes(self):
+        now = time.time()
+        old = now - runner.STALE_SECONDS - 60
+        source = self.root / "source"
+        source.mkdir()
+        data = source / "data"
+        data.write_text("test")
+        os.utime(data, (old, old))
+        os.utime(source, (old, old))
+        work = self.root / "rxci-101-test"
+        shutil.copytree(source, work)
+        self.assertLessEqual(work.stat().st_mtime, old)
+        self.assertLessEqual((work / "data").stat().st_mtime, old)
+
+        self.assertEqual(runner.sweep([("ws", self.root)], now=now), 0)
+        self.assertTrue((work / "data").is_file())
 
     @unittest.skipUnless(os.name == "nt", "Windows cache lock")
     def test_cache_lock_retries_until_released(self):

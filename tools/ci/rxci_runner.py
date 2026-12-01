@@ -61,8 +61,13 @@ def plain_directory(path: Path) -> os.stat_result:
     return info
 
 
+def last_update(info: os.stat_result) -> float:
+    # Windows copy tools can preserve mtime even when creating a new tree.
+    return max(info.st_mtime, getattr(info, "st_birthtime", info.st_ctime))
+
+
 def tree_metadata(path: Path) -> tuple[int, float]:
-    newest = plain_directory(path).st_mtime
+    newest = last_update(plain_directory(path))
     pending = [path]
     total = 0
     while pending:
@@ -71,7 +76,7 @@ def tree_metadata(path: Path) -> tuple[int, float]:
                 info = entry.stat(follow_symlinks=False)
                 if is_link(info):
                     raise OSError("The directory contains a link or junction")
-                newest = max(newest, info.st_mtime)
+                newest = max(newest, last_update(info))
                 if stat.S_ISDIR(info.st_mode):
                     pending.append(entry.path)
                 else:
@@ -97,7 +102,7 @@ def remove_directory(path: Path, *, older_than: float | None = None) -> bool:
     """Remove a verified CI directory, including read-only files on Windows."""
     path = Path(os.path.abspath(path))
     try:
-        if older_than is not None and plain_directory(path).st_mtime > older_than:
+        if older_than is not None and last_update(plain_directory(path)) > older_than:
             return False
         _, newest = tree_metadata(path)
         if older_than is not None and newest > older_than:
