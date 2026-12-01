@@ -14,6 +14,7 @@ import time
 
 import rxci_build
 from rxci import enter_venv, load_registry
+from rxci_benchmark_diagnostics import publish_diagnostics
 from rxci_benchmark_profiles import build_firmware, invoke, measure_firmware, peer_action, read_json
 
 
@@ -369,11 +370,27 @@ def main():
     if args.action == "build":
         build(registry, entry)
     elif args.action in ("measure", "finish"):
-        if entry["project_id"] in (178, 142):
-            measure(entry, finish=args.action == "finish")
-        else:
+        legacy = entry["project_id"] in (178, 142)
+        if not legacy:
             enter_venv()
-            newer_measure(registry, entry, finish=args.action == "finish")
+        finish = args.action == "finish"
+        failed = True
+        try:
+            if legacy:
+                measure(entry, finish=finish)
+            else:
+                newer_measure(registry, entry, finish=finish)
+            failed = False
+        finally:
+            if not finish:
+                repo, output = paths(entry)
+                try:
+                    publish_diagnostics(repo, output / "measurement/diagnostics",
+                                        registry["boards"][entry["board"]], failed=failed)
+                except OSError:
+                    print("Could not save benchmark diagnostics.", file=sys.stderr)
+                    if not failed:
+                        raise
     elif args.action in ("peer-up", "peer-down"):
         enter_venv()
         repo, _ = paths(entry)
