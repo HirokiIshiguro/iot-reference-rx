@@ -865,23 +865,24 @@ def _copy_bootloader_outputs(repo_root: Path, output_root: Path) -> list[Path]:
     return copied
 
 
-def _copy_failed_build_diagnostics(project_dir: Path, artifact_dir: Path) -> None:
-    """Preserve linker/make diagnostics before the outer cleanup removes them."""
+def _copy_failed_build_diagnostics(project_dir: Path, artifact_dir: Path, workspace: Path) -> None:
+    """Preserve e2 studio and linker/make diagnostics before cleanup removes them."""
     hardware_debug = project_dir / "HardwareDebug"
     diagnostic_dir = artifact_dir / "failed-build-diagnostics"
-    copied = False
-    for name in (
-        f"{project_dir.parent.name}.map",
-        "LinkerSubCommand.tmp",
-        f"Linker{project_dir.parent.name}.tmp",
-        "makefile",
-    ):
-        source = hardware_debug / name
+    sources = (
+        artifact_dir / "e2studio-build.log",
+        workspace / ".metadata" / ".log",
+        hardware_debug / f"{project_dir.parent.name}.map",
+        hardware_debug / "LinkerSubCommand.tmp",
+        hardware_debug / f"Linker{project_dir.parent.name}.tmp",
+        hardware_debug / "makefile",
+    )
+    for source in sources:
+        name = "workspace.log" if source.name == ".log" else source.name
         if source.is_file():
             diagnostic_dir.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, diagnostic_dir / name)
-            copied = True
-    if copied:
+    if diagnostic_dir.is_dir():
         print(f"RX671 OTA failed-build diagnostics: {diagnostic_dir}")
 
 
@@ -1083,7 +1084,7 @@ def _build_one(
                     env=build_environment,
                 )
             except subprocess.CalledProcessError:
-                _copy_failed_build_diagnostics(project_dir, artifact_dir)
+                _copy_failed_build_diagnostics(project_dir, artifact_dir, workspace)
                 raise
     if validate_formal_input_submodules(repo_root) != input_gitlinks:
         raise RuntimeError("formal OTA input submodule state changed during build")
