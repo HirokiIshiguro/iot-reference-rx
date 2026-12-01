@@ -53,7 +53,9 @@ def build_firmware(repo, parent, firmware, entry, registry, peer):
     profile = entry["variant"]
     cli = os.environ.get("E2STUDIO_CLI") or registry["e2studio_cli"]
     env = {**os.environ, "CI_PROJECT_DIR": str(repo)}
-    with tempfile.TemporaryDirectory(prefix="rxbench-", dir=registry["workspace_root"]) as work:
+    job = os.environ.get("CI_JOB_ID")
+    prefix = f"rxbench-{job}-" if job else "rxbench-"
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=registry["workspace_root"]) as work:
         work = Path(work)
         workspace = work / "e2"
         if project == 190:
