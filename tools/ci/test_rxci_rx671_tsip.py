@@ -27,12 +27,13 @@ class Rx671GroupWifiTests(unittest.TestCase):
             self.assertEqual(bash, jobs[f"rx671:tsip:tls12:{feature}"].get("before_script"))
             self.assertNotIn("before_script", jobs[f"rx72n:tsip:tls12:{feature}"])
 
-        bridges = [job for job in jobs.values() if isinstance(job, dict) and "trigger" in job]
-        self.assertTrue(bridges)
-        for bridge in bridges:
-            self.assertFalse(bridge["trigger"]["forward"]["pipeline_variables"])
-            self.assertNotIn("WIFI_SSID", str(bridge["variables"]))
-            self.assertNotIn("WIFI_PASS", str(bridge["variables"]))
+        self.assertFalse(any("trigger" in job for job in jobs.values() if isinstance(job, dict)))
+        for name, job in jobs.items():
+            if name.startswith(("build benchmark ", "measure benchmark ", "record benchmark ")):
+                variables = job.get("variables", {})
+                self.assertNotIn("WIFI_SSID", str(variables))
+                self.assertNotIn("WIFI_PASS", str(variables))
+
 
 
 class Rx671TsipFleetTests(unittest.TestCase):

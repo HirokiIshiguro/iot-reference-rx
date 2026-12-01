@@ -7,7 +7,8 @@ param(
     [int]$E2StudioTimeoutSeconds = 1200,
     [string]$TlsBackend = $(if ($env:RX72N_TLS_BACKEND) { $env:RX72N_TLS_BACKEND } else { "software" }),
     [string]$RequireTlsVersion = $(if ($env:RX72N_REQUIRE_TLS_VERSION) { $env:RX72N_REQUIRE_TLS_VERSION } else { "" }),
-    [switch]$Tls13ZeroRtt
+    [switch]$Tls13ZeroRtt,
+    [switch]$ApplicationOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -19,7 +20,7 @@ if (-not (Test-Path $E2Studio)) {
 }
 
 $projectRoot = (Resolve-Path $ProjectRoot).Path
-Initialize-RxBuildDependencies -ProjectRoot $projectRoot
+if (-not $ApplicationOnly) { Initialize-RxBuildDependencies -ProjectRoot $projectRoot }
 Assert-RxCommonKernel -ProjectRoot $projectRoot
 $workspace = $Workspace
 $projectsPath = $ProjectsPath -replace "/", "\"
@@ -40,10 +41,10 @@ $useTsipTls13ZeroRttConfig = $Tls13ZeroRtt.IsPresent
 if ($useTsipTls13ZeroRttConfig -and (-not $useTsipTls13Config)) {
     throw "RX72N TLS 1.3 0-RTT smoke requires -TlsBackend tsip and -RequireTlsVersion TLSv1.3."
 }
-$projectNames = @(
-    "boot_loader_rx72n_envision_kit",
-    $appProjectName
-)
+$projectNames = @($appProjectName)
+if (-not $ApplicationOnly) {
+    $projectNames = @("boot_loader_rx72n_envision_kit") + $projectNames
+}
 $metadataSnapshots = @{}
 
 if (-not (Test-Path (Join-Path $projectRoot "Middleware\FreeRTOS\FreeRTOS-Kernel\include\FreeRTOS.h"))) {
@@ -150,12 +151,14 @@ try {
     $projectDirs = @($projectNames | ForEach-Object { Join-Path $projectRoot "$projectsPath\$_\e2studio_ccrx" })
     $buildTargets = @($projectNames | ForEach-Object { "$_/HardwareDebug" })
     $expectedOutputs = @(
-        (Join-Path $projectDirs[0] 'HardwareDebug/boot_loader_rx72n_envision_kit.mot'),
-        (Join-Path $projectDirs[1] "HardwareDebug/$appProjectName.mot"),
-        (Join-Path $projectDirs[1] "HardwareDebug/$appProjectName.abs"),
-        (Join-Path $projectDirs[1] "HardwareDebug/$appProjectName.x"),
-        (Join-Path $projectDirs[1] "HardwareDebug/$appProjectName.map")
+        (Join-Path $projectDirs[-1] "HardwareDebug/$appProjectName.mot"),
+        (Join-Path $projectDirs[-1] "HardwareDebug/$appProjectName.abs"),
+        (Join-Path $projectDirs[-1] "HardwareDebug/$appProjectName.x"),
+        (Join-Path $projectDirs[-1] "HardwareDebug/$appProjectName.map")
     )
+    if (-not $ApplicationOnly) {
+        $expectedOutputs += Join-Path $projectDirs[0] 'HardwareDebug/boot_loader_rx72n_envision_kit.mot'
+    }
     $e2exit = Invoke-RxE2StudioBuild -Executable $E2Studio -WorkspacePath $workspace `
         -ProjectPaths $projectDirs -BuildTargets $buildTargets -OutputLog $logFile `
         -TimeoutSeconds $E2StudioTimeoutSeconds -ExpectedOutputs $expectedOutputs
@@ -181,7 +184,7 @@ try {
     Write-Host "  $appProjectName   .x: $(if ($appX) { $appX.FullName } else { 'NOT FOUND' })"
 
     $missing = @()
-    if (-not $bootMot) { $missing += "boot_loader_rx72n_envision_kit .mot" }
+    if (-not $ApplicationOnly -and -not $bootMot) { $missing += "boot_loader_rx72n_envision_kit .mot" }
     if (-not $appMot) { $missing += "$appProjectName .mot" }
     if (-not $appAbs) { $missing += "$appProjectName .abs" }
     if (-not $appX) { $missing += "$appProjectName .x" }

@@ -129,6 +129,9 @@ def build_rx671_bootloader(registry: dict, work: Path) -> Path:
 
 def build_common(registry: dict, board: str, out: Path) -> None:
     """Provisioner that stores the signer's public key, plus the signer certificate."""
+    if shared := os.environ.get("RXCI_BENCHMARK_COMMON"):
+        shutil.copytree(shared, out, dirs_exist_ok=True)
+        return
     target = registry["boards"][board]["target"]
     work = workspace(registry, f"{board}-common")
     public = work / "public"
@@ -351,16 +354,22 @@ def build_rx72n_app(registry: dict, backend: str, tls: str, kind: str, out: Path
     boot = boot_dir / "boot_loader_rx72n_envision_kit.mot"
     boot_bank1 = boot_dir / "boot_loader_rx72n_envision_kit_bank1.mot"
     rsu = ROOT / "rx72n_app.rsu"
+    shared_boot = os.environ.get("RXCI_BENCHMARK_BOOT")
     cli = os.environ.get("E2STUDIO_CLI") or registry["e2studio_cli"]
     try:
         script = "tools/build_headless_rx72n_fleet.ps1" if kind == "fleet" else "tools/build_headless_rx72n.ps1"
         extra = ["-FleetDemoId", registry["boards"]["rx72n"]["thing"] + "-fp"] if kind == "fleet" else []
         run(["pwsh", "-NoProfile", "-File", script, "-ProjectRoot", ROOT,
              "-E2Studio", cli, "-Workspace", work, "-LogFile", log, "-E2StudioTimeoutSeconds", "1200",
-             "-TlsBackend", backend, *tls_arguments(backend, tls, "-RequireTlsVersion"), *extra], timeout=1500)
-        run([sys.executable, "tools/shift_srec_addresses.py", "--input", boot, "--output", boot_bank1,
-             "--range-start", "0xFFE00000", "--range-end", "0xFFFFFFFF", "--shift=-0x200000",
-             "--drop-out-of-range"], timeout=120)
+             "-TlsBackend", backend, *tls_arguments(backend, tls, "-RequireTlsVersion"), *extra,
+             *(["-ApplicationOnly"] if shared_boot else [])], timeout=1500)
+        if shared_boot:
+            boot = Path(shared_boot) / "bootloader.mot"
+            boot_bank1 = boot.with_name("bootloader_bank1.mot")
+        else:
+            run([sys.executable, "tools/shift_srec_addresses.py", "--input", boot, "--output", boot_bank1,
+                 "--range-start", "0xFFE00000", "--range-end", "0xFFFFFFFF", "--shift=-0x200000",
+                 "--drop-out-of-range"], timeout=120)
         run([sys.executable, "tools/build_fwup_v2_rsu.py", "--mot", app_mot,
              "--prm", "tools/fwup/rx72n_envision_kit_dual_bank.prm.csv", "--key", SIGNING_KEY,
              "--output", rsu], timeout=120)
@@ -440,8 +449,8 @@ def stored_builds(folder: Path) -> list[Path]:
 
 def fetch_dependencies() -> None:
     """Clone the pinned dependencies. The job checked out only this repository."""
-    if not os.environ.get("CI"):
-        return          # a developer's checkout keeps its dependencies as they are
+    if not os.environ.get("CI") or os.environ.get("RXCI_BENCHMARK_COMMON"):
+        return          # local and benchmark checkouts already have their dependencies
     include = subprocess.run(["git", "config", "--get", "include.path"], cwd=ROOT, capture_output=True,
                              text=True).stdout.strip()
     # The runner keeps its access settings for this GitLab in a file that clones do not inherit.
@@ -452,7 +461,7 @@ def fetch_dependencies() -> None:
 def build(registry: dict, variant: str, out: Path) -> None:
     if variant.partition("/")[0] not in registry["boards"]:
         raise SystemExit(f"Unknown board in build variant: {variant}")
-    key = cache_key(registry, variant)
+    key = "" if os.environ.get("RXCI_BENCHMARK_COMMON") else cache_key(registry, variant)
     entry = Path(registry["workspace_root"]) / "rxci-build-cache" / key if key else None
     if entry and os.environ.get("RXCI_REBUILD") != "1" and restore(entry, out):
         return

@@ -155,60 +155,208 @@
     {
       "name": "rx72n:sw:speed",
       "board": "rx72n",
+      "backend": "sw",
+      "variant": "speed",
+      "project_id": 178,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/mbedtls",
-      "measures": "TCP and TLS 1.2 throughput (sink, source) and CPU load, Mbed TLS in software",
-      "variables": {
-        "RUN_HW_TESTS": "true"
-      }
+      "commit": "3d0655902cba20f87aff120426dd2d7339b996c5",
+      "conditions": [
+        "BENCH-01",
+        "BENCH-02",
+        "BENCH-03",
+        "BENCH-04",
+        "BENCH-05",
+        "BENCH-06",
+        "BENCH-07",
+        "BENCH-08",
+        "BENCH-09",
+        "BENCH-10",
+        "BENCH-11",
+        "BENCH-12"
+      ]
     },
     {
-      "name": "rx72n:tsip:speed",
+      "name": "rx72n:tsip:tls12:speed",
       "board": "rx72n",
+      "backend": "tsip",
+      "tls": "tls12",
+      "variant": "speed",
+      "project_id": 142,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls",
-      "measures": "TCP and TLS 1.2 throughput (sink, source) and CPU load, TSIP",
-      "variables": {
-        "RUN_HW_TESTS": "true"
-      }
+      "commit": "1d23c56d97ccd5e78a62a4edc3df3a882e1272dc",
+      "conditions": [
+        "BENCH-01",
+        "BENCH-03",
+        "BENCH-05",
+        "BENCH-07"
+      ]
     },
     {
-      "name": "rx72n:sw:tls13-0rtt",
+      "name": "rx72n:sw:tls13:software-throughput",
       "board": "rx72n",
+      "backend": "sw",
+      "tls": "tls13",
+      "variant": "software-throughput",
+      "comparison_only": true,
+      "project_id": 190,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls13",
-      "measures": "TLS 1.3 session resumption and 0-RTT early data, Mbed TLS in software",
-      "variables": {
-        "MBEDTLS_BUILD_VARIANT": "software-0rtt",
-        "RUN_HW_TESTS": "true",
-        "RUN_LANBENCH_MBEDTLS_0RTT_SERVER": "true"
-      }
+      "commit": "3fe9502da2712d907a63fb0d852c5e054cfab0fa",
+      "conditions": [
+        "BENCH-09",
+        "BENCH-10",
+        "BENCH-11",
+        "BENCH-12"
+      ]
     },
     {
-      "name": "rx72n:tsip:tls13-0rtt",
+      "name": "rx72n:tsip:tls13:tsip",
       "board": "rx72n",
+      "backend": "tsip",
+      "tls": "tls13",
+      "variant": "tsip",
+      "project_id": 190,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls13",
-      "measures": "TLS 1.3 session resumption and 0-RTT early data, TSIP",
-      "variables": {
-        "MBEDTLS_BUILD_VARIANT": "tsip-0rtt",
-        "RUN_HW_TESTS": "true",
-        "RUN_LANBENCH_MBEDTLS_0RTT_SERVER": "true"
-      }
+      "commit": "3fe9502da2712d907a63fb0d852c5e054cfab0fa",
+      "conditions": [
+        "BENCH-09",
+        "BENCH-10",
+        "BENCH-11",
+        "BENCH-12"
+      ]
     },
     {
-      "name": "rx65n:r_cellular-test",
+      "name": "rx65n:sw:tls12:speed",
       "board": "rx65n",
-      "project": "oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test",
-      "measures": "tests of the r_cellular driver (tick rates and the API) on the CK-RX65N with BG96",
-      "variables": {}
-    },
-    {
-      "name": "rx65n:bg96-speed",
-      "board": "rx65n",
+      "backend": "sw",
+      "tls": "tls12",
+      "variant": "speed",
+      "project_id": 146,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
-      "measures": "TCP throughput (sink, source) over the BG96 cellular link on the CK-RX65N; the peer is an EC2 server made per pipeline",
-      "variables": {
-        "RX65N_BG96_RUN_HARDWARE": "true"
-      }
+      "commit": "c6ef25af7aafc28a6cca6fd87a1f49ed8a609e64",
+      "conditions": [
+        "BENCH-13",
+        "BENCH-15"
+      ]
+    },
+    {
+      "name": "rx671:sw:tls12:software-all",
+      "board": "rx671",
+      "backend": "sw",
+      "tls": "tls12",
+      "variant": "software-all",
+      "project_id": 212,
+      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/mbedtls",
+      "commit": "3762271c173ba4667ee4b192a90cc04ce2ac4d1f",
+      "conditions": [
+        "BENCH-25",
+        "BENCH-27",
+        "BENCH-29",
+        "BENCH-31"
+      ]
+    },
+    {
+      "name": "rx671:tsip:tls12:tcp",
+      "board": "rx671",
+      "backend": "tsip",
+      "tls": "tls12",
+      "variant": "tcp",
+      "project_id": 221,
+      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
+      "commit": "733e38e8835f92cb79b9c6c566757b2439e6712b",
+      "conditions": [
+        "BENCH-25",
+        "BENCH-27"
+      ]
+    },
+    {
+      "name": "rx671:tsip:tls12:tls-sink",
+      "board": "rx671",
+      "backend": "tsip",
+      "tls": "tls12",
+      "variant": "tls-sink",
+      "project_id": 221,
+      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
+      "commit": "733e38e8835f92cb79b9c6c566757b2439e6712b",
+      "conditions": [
+        "BENCH-29"
+      ]
+    },
+    {
+      "name": "rx671:tsip:tls12:dual-sink-sink",
+      "board": "rx671",
+      "backend": "tsip",
+      "tls": "tls12",
+      "variant": "dual-sink-sink",
+      "project_id": 221,
+      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
+      "commit": "733e38e8835f92cb79b9c6c566757b2439e6712b",
+      "conditions": [
+        "BENCH-30"
+      ]
+    },
+    {
+      "name": "rx671:tsip:tls12:tls-source",
+      "board": "rx671",
+      "backend": "tsip",
+      "tls": "tls12",
+      "variant": "tls-source",
+      "project_id": 221,
+      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
+      "commit": "733e38e8835f92cb79b9c6c566757b2439e6712b",
+      "conditions": [
+        "BENCH-31"
+      ]
+    },
+    {
+      "name": "rx671:tsip:tls12:dual-source-source",
+      "board": "rx671",
+      "backend": "tsip",
+      "tls": "tls12",
+      "variant": "dual-source-source",
+      "project_id": 221,
+      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
+      "commit": "733e38e8835f92cb79b9c6c566757b2439e6712b",
+      "conditions": [
+        "BENCH-32"
+      ]
     }
   ],
+  "benchmark_unavailable": {
+    "rx65n:tsip:tls12": [
+      "BENCH-13",
+      "BENCH-14",
+      "BENCH-15",
+      "BENCH-16",
+      "BENCH-17",
+      "BENCH-18",
+      "BENCH-19",
+      "BENCH-20"
+    ],
+    "rx65n:sw:tls13": [
+      "BENCH-21",
+      "BENCH-22",
+      "BENCH-23",
+      "BENCH-24"
+    ],
+    "rx65n:tsip:tls13": [
+      "BENCH-21",
+      "BENCH-22",
+      "BENCH-23",
+      "BENCH-24"
+    ],
+    "rx671:sw:tls13": [
+      "BENCH-33",
+      "BENCH-34",
+      "BENCH-35",
+      "BENCH-36"
+    ],
+    "rx671:tsip:tls13": [
+      "BENCH-33",
+      "BENCH-34",
+      "BENCH-35",
+      "BENCH-36"
+    ]
+  },
   "ready": [
     "rx72n:sw:tls12:mqtt",
     "rx72n:sw:tls13:mqtt",
