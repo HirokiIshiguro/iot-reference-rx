@@ -91,6 +91,16 @@ class RunnerDiskTests(unittest.TestCase):
         self.assertEqual({p.name for p in self.root.iterdir()},
                          {".lock", incomplete.name, f"{2:040x}", f"{3:040x}"})
 
+    def test_sweep_token_cannot_be_sent_to_an_overridden_api(self):
+        with (
+            patch.dict(os.environ, {"RXCI_RUNNER_SWEEP_READ_TOKEN": "test",
+                                    "CI_API_V4_URL": "https://invalid.example/api/v4"}),
+            patch.object(runner, "get_job") as lookup,
+        ):
+            with self.assertRaisesRegex(SystemExit, "requires the OSS GitLab API"):
+                runner.sweep_runner(self.root)
+            lookup.assert_not_called()
+
     def test_low_disk_guard(self):
         with patch.object(shutil, "disk_usage",
                           return_value=SimpleNamespace(free=10)):

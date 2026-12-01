@@ -15,6 +15,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+SWEEP_API = "https://gitlab.saffti.jp/api/v4"
 MIN_FREE_BYTES = 50_000_000_000
 CACHE_MAX_BYTES = 2_000_000_000
 STALE_SECONDS = 6 * 60 * 60
@@ -176,8 +177,8 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def get_job(api: str, token: str, project: int, job: int) -> dict:
-    url = f"{api}/projects/{project}/jobs/{job}"
+def get_job(token: str, project: int, job: int) -> dict:
+    url = f"{SWEEP_API}/projects/{project}/jobs/{job}"
     opener = build_opener(NoRedirect())
     try:
         with opener.open(Request(url, headers={"PRIVATE-TOKEN": token}), timeout=5) as response:
@@ -223,9 +224,8 @@ def sweep_runner(root: Path) -> None:
     if not token:
         print("Windows runner sweep skipped: RXCI_RUNNER_SWEEP_READ_TOKEN is not configured. Job cleanup is still enabled.")
         return
-    api = os.environ["CI_API_V4_URL"].rstrip("/")
-    if not api.startswith("https://") or api != os.environ["CI_SERVER_URL"].rstrip("/") + "/api/v4":
-        raise SystemExit("Windows runner sweep requires the HTTPS API of this pipeline's GitLab server.")
+    if os.environ.get("CI_API_V4_URL", "").rstrip("/") != SWEEP_API:
+        raise SystemExit("Windows runner sweep requires the OSS GitLab API.")
     roots = [("ws", root), ("tmp", TEMP_ROOT), ("cache", root / "rxci-build-cache"),
              ("cellular_temp", CELLULAR_TEMP_ROOT)]
     if runner_temp := os.environ.get("TEMP"):
@@ -235,7 +235,7 @@ def sweep_runner(root: Path) -> None:
                 and not excluded.intersection((temporary, *temporary.parents))):
             roots.append(("runner_temp", temporary))
     try:
-        removed = sweep(roots, project_id(), lambda project, job: get_job(api, token, project, job), now=time.time())
+        removed = sweep(roots, project_id(), lambda project, job: get_job(token, project, job), now=time.time())
     except (URLError, TimeoutError, ValueError, OSError) as error:
         print(f"Windows runner sweep stopped before verifying more jobs: {type(error).__name__}.")
     else:
