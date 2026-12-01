@@ -245,7 +245,19 @@ def normalized_speeds(entry, summary):
     def speed(value, unit="kbps", **extra):
         return {"value": value, "unit": unit, **extra}
 
-    if project in (178, 142):
+    if project == 178:
+        # The pinned software summarizer supplies BENCH IDs for both session counts.
+        # Match by ID because the firmware may group all single runs before dual runs.
+        rows = [(row["condition"], speed(row["metrics"]["mcu_kbps"]["median"]))
+                for row in summary["phases"].values()]
+        rows.extend((row["condition"], speed(row["aggregate_kbps"]["median"],
+                                             fairness=row["fairness_x10000"]["median"] / 10000))
+                    for row in summary["dual_phases"].values())
+        by_condition = dict(rows)
+        if len(by_condition) != len(rows) or by_condition.keys() != set(entry["conditions"]):
+            raise ValueError("Software benchmark summary does not match the BENCH conditions")
+        return [by_condition[number] for number in entry["conditions"]]
+    if project == 142:
         return [speed(summary["phases"][p]["metrics"]["mcu_kbps"]["median"]) for p in SINGLE_STREAM_PHASES]
     if project == 190:
         result = []
@@ -280,7 +292,8 @@ def records(entry, summary, parent_commit, pipeline):
             raise ValueError(f"Invalid fairness for {condition}")
         result.append({
             "condition": condition, "backend": entry["backend"], **speed,
-            "build": entry["name"], "benchmark_commit": entry["commit"],
+            "build": entry["name"], "benchmark_project_id": entry["project_id"],
+            "comparison_only": entry.get("comparison_only", False), "benchmark_commit": entry["commit"],
             "parent_commit": parent_commit, "pipeline": pipeline,
         })
     return result

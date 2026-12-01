@@ -554,23 +554,60 @@ class BenchmarkTests(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "PROFILE=benchmark runs the benchmarks of whole boards"):
                     RunVariableTests.plan(self, "--profile", "benchmark", *selection)
 
-    def test_every_speed_condition_has_a_unique_implementation_and_fixed_source(self):
+    def test_speed_conditions_are_unique_apart_from_the_190_comparison(self):
+        from rxci_benchmark import records
+
         registry = rxci.load_registry()
-        conditions = []
+        primary, comparisons = [], []
         for entry in registry["benchmarks"]:
             self.assertIn(entry["board"], registry["axes"]["board"])
             self.assertRegex(entry["commit"], r"^[0-9a-f]{40}$")
-            conditions.extend((number, entry["backend"]) for number in entry["conditions"])
-        self.assertGreaterEqual(len(set(conditions)), 24)
-        self.assertEqual(len(conditions), len(set(conditions)))
+            if entry.get("comparison_only"):
+                self.assertEqual((190, "software-throughput"), (entry["project_id"], entry["variant"]))
+                self.assertEqual([f"BENCH-{i:02d}" for i in range(9, 13)], entry["conditions"])
+                summary = {"parent_sha": "a" * 40, "benchmark_sha": entry["commit"],
+                           "speeds": [{"value": 10, "unit": "kbps"}] * len(entry["conditions"])}
+                for row in records(entry, summary, "a" * 40, "12"):
+                    self.assertTrue(row["comparison_only"])
+                    comparisons.append((row["condition"], row["backend"], row["benchmark_project_id"]))
+            else:
+                primary.extend((number, entry["backend"], entry["project_id"]) for number in entry["conditions"])
+        self.assertEqual(32, len({row[:2] for row in primary}))
+        self.assertEqual(32, len(primary))
+        self.assertEqual(len(primary) + len(comparisons), len(set(primary + comparisons)))
+        self.assertTrue({row[:2] for row in comparisons} <= {row[:2] for row in primary})
         self.assertEqual(5, len(registry["benchmark_unavailable"]))
 
-    def test_record_rejects_wrong_source_and_publishes_one_entry_per_condition(self):
-        from rxci_benchmark import SINGLE_STREAM_PHASES, records
+    def test_178_records_all_twelve_conditions_in_bench_order(self):
+        from rxci_benchmark import normalized_speeds, records
 
-        entry = rxci.load_registry()["benchmarks"][0]
+        entry = next(e for e in rxci.load_registry()["benchmarks"] if e["project_id"] == 178)
+        expected = [f"BENCH-{i:02d}" for i in range(1, 13)]
+        self.assertEqual(expected, entry["conditions"])
+        measured = {"pass": True, "phases": {}, "dual_phases": {}}
+        for i, condition in reversed(list(enumerate(expected, 1))):
+            if i % 2:
+                measured["phases"][f"single-{i}"] = {"condition": condition, "metrics": {"mcu_kbps": {"median": i}}}
+            else:
+                measured["dual_phases"][f"dual-{i}"] = {
+                    "condition": condition, "aggregate_kbps": {"median": i}, "fairness_x10000": {"median": 9750},
+                }
         parent = "a" * 40
-        from rxci_benchmark import normalized_speeds
+        result = records(entry, {"parent_sha": parent, "benchmark_sha": entry["commit"],
+                                 "speeds": normalized_speeds(entry, measured)}, parent, "12")
+        self.assertEqual(expected, [row["condition"] for row in result])
+        self.assertEqual(list(range(1, 13)), [row["value"] for row in result])
+        self.assertTrue(all(row["benchmark_project_id"] == 178 and not row["comparison_only"] for row in result))
+        self.assertEqual([None, 0.975] * 6, [row.get("fairness") for row in result])
+        measured["dual_phases"]["dual-12"]["condition"] = "BENCH-11"
+        with self.assertRaisesRegex(ValueError, "does not match the BENCH conditions"):
+            normalized_speeds(entry, measured)
+
+    def test_record_rejects_wrong_source_and_publishes_one_entry_per_condition(self):
+        from rxci_benchmark import SINGLE_STREAM_PHASES, normalized_speeds, records
+
+        entry = next(e for e in rxci.load_registry()["benchmarks"] if e["project_id"] == 142)
+        parent = "a" * 40
 
         measured = {"pass": True,
                     "phases": {phase: {"metrics": {"mcu_kbps": {"median": 10}}}

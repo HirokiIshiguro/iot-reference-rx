@@ -153,19 +153,26 @@
   },
   "benchmarks": [
     {
-      "name": "rx72n:sw:tls12:speed",
+      "name": "rx72n:sw:speed",
       "board": "rx72n",
       "backend": "sw",
-      "tls": "tls12",
       "variant": "speed",
       "project_id": 178,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/mbedtls",
-      "commit": "4a40bae60b752e805e1b927e82998d164bbea304",
+      "commit": "3d0655902cba20f87aff120426dd2d7339b996c5",
       "conditions": [
         "BENCH-01",
+        "BENCH-02",
         "BENCH-03",
+        "BENCH-04",
         "BENCH-05",
-        "BENCH-07"
+        "BENCH-06",
+        "BENCH-07",
+        "BENCH-08",
+        "BENCH-09",
+        "BENCH-10",
+        "BENCH-11",
+        "BENCH-12"
       ]
     },
     {
@@ -190,6 +197,7 @@
       "backend": "sw",
       "tls": "tls13",
       "variant": "software-throughput",
+      "comparison_only": true,
       "project_id": 190,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls13",
       "commit": "3fe9502da2712d907a63fb0d852c5e054cfab0fa",
