@@ -47,7 +47,7 @@ STS_WAIT_SECONDS = 20
 # --------------------------------------------------------------------------
 
 def enter_venv() -> None:
-    """Re-run this tool inside a virtualenv that has tools/ci/requirements.txt.
+    """Re-run the calling CLI inside a virtualenv that has tools/ci/requirements.txt.
 
     The virtualenv is kept per runner user and rebuilt only when the requirements
     change. Windows runners use their own Python and are left alone.
@@ -71,7 +71,7 @@ def enter_venv() -> None:
                             "-r", str(requirements)], check=True)
             (venv / "ready").write_text(digest)
     os.environ["RXCI_VENV"] = "1"
-    os.execv(str(python), [str(python), str(Path(__file__).resolve()), *sys.argv[1:]])
+    os.execv(str(python), [str(python), str(Path(sys.argv[0]).resolve()), *sys.argv[1:]])
 
 
 # --------------------------------------------------------------------------

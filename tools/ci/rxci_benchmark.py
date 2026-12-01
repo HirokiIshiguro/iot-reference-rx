@@ -7,9 +7,12 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import time
 
+import rxci_build
 from rxci import enter_venv, load_registry
 from rxci_benchmark_profiles import build_firmware, invoke, measure_firmware, peer_action, read_json
 
@@ -32,6 +35,53 @@ def source_path(registry):
         raise ValueError("Expected a numeric child pipeline ID")
     return Path(registry["workspace_root"]) / f"rxci-bench-src-{pipeline}"
 
+
+
+# This retry is limited to benchmark caches whose retire job attempted removal.
+# General Runner cleanup also handles caches that never reached that job.
+RETIRED_SOURCE_AGE = 60 * 60
+
+
+def remove_source(destination):
+    def remove_readonly(operation, path, failure):
+        error = failure[1]
+        if os.name != "nt" or not isinstance(error, PermissionError):
+            raise error
+        info = os.lstat(path)
+        if (info.st_mode & stat.S_IWRITE or
+                info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise error
+        os.chmod(path, stat.S_IWRITE)
+        operation(path)
+
+    if destination.is_symlink():
+        raise ValueError(f"Refusing to remove a linked benchmark source: {destination.name}")
+    if destination.exists():
+        shutil.rmtree(destination, onerror=remove_readonly)
+
+
+def retire_source(destination):
+    marker = destination.with_suffix(".retired")
+    if destination.exists() or destination.is_symlink():
+        marker.touch()
+        remove_source(destination)
+    marker.unlink(missing_ok=True)
+
+
+def retry_retired_sources(destination):
+    cutoff = time.time() - RETIRED_SOURCE_AGE
+    for marker in destination.parent.glob("rxci-bench-src-*.retired"):
+        candidate = marker.with_suffix("")
+        if (candidate == destination or not re.fullmatch(r"rxci-bench-src-[0-9]+", candidate.name)
+                or marker.is_symlink()):
+            continue
+        try:
+            if not marker.is_file() or marker.stat().st_mtime > cutoff:
+                continue
+            remove_source(candidate)
+            marker.unlink(missing_ok=True)
+        except (OSError, ValueError) as error:
+            print(f"Could not remove retired benchmark source {candidate.name}: {error}", file=sys.stderr)
 
 def server_url(project):
     # Sources are public. Do not put a job token in a fetch URL or a copied Git config.
@@ -56,8 +106,7 @@ def check_parent(repo):
 
 
 def update_submodules(repo, *paths, recursive=False):
-    include = subprocess.run(["git", "-C", str(ROOT), "config", "--get", "include.path"],
-                             text=True, capture_output=True, check=False).stdout.strip()
+    include = rxci_build.dependency_include()
     config = ["-c", f"include.path={include}"] if include else []
     git(repo, *config, "submodule", "update", "--init", "--depth=1", "--jobs=8",
         *(["--recursive"] if recursive else []), "--", *paths)
@@ -65,19 +114,20 @@ def update_submodules(repo, *paths, recursive=False):
 
 def prepare(registry):
     destination = source_path(registry)
+    retry_retired_sources(destination)
     ready = destination / ".git" / "rxci-benchmark-source.ready"
+    retired = destination.with_suffix(".retired")
     commit = check_parent(ROOT)
     if ready.is_file() and ready.read_text(encoding="ascii") == commit:
         check_parent(destination)
+        retired.unlink(missing_ok=True)
         return
-    if destination.exists():
-        shutil.rmtree(destination)
+    remove_source(destination)
+    retired.unlink(missing_ok=True)
     fetch_source(destination, commit, str(ROOT))
     git(destination, "remote", "set-url", "origin", server_url(os.environ["CI_PROJECT_PATH"]))
-    update_submodules(destination, recursive=True)
-    status = git(destination, "submodule", "status", "--recursive", capture=True)
-    if not status or any(not line.startswith(" ") for line in status.splitlines()):
-        raise ValueError("The parent source cache has missing or mismatched dependencies")
+    rxci_build.fetch_source_dependencies(destination, depth=1)
+    rxci_build.init_nested_dependencies(destination, verify=True)
     ready.write_text(commit, encoding="ascii")
 
 
@@ -309,9 +359,7 @@ def main():
         prepare(registry)
         return
     if args.action == "retire":
-        destination = source_path(registry)
-        if destination.exists():
-            shutil.rmtree(destination)
+        retire_source(source_path(registry))
         return
     if len(args.names) != 1:
         parser.error("Choose one benchmark")
