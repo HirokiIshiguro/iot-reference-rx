@@ -542,6 +542,27 @@ class BenchmarkTests(unittest.TestCase):
             allowed = subprocess.run(command, env=env, text=True, capture_output=True)
             self.assertEqual(0, allowed.returncode, allowed.stderr)
 
+    def test_221_observer_uses_the_pinned_yaml_timeout(self):
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            board = SimpleNamespace(uart="fixture", baud=115200, reset_command=lambda: "fixture reset")
+            for seconds in (300, 360):
+                with self.subTest(seconds=seconds):
+                    (repo / ".gitlab-ci.yml").write_text(
+                        f'variables:\n  RX671_BENCHMARK_TIMEOUT_SECONDS: "{seconds}"\n', encoding="utf-8",
+                    )
+                    with patch.object(rxci_benchmark_profiles, "invoke") as invoke:
+                        rxci_benchmark_profiles.measure_rx671(repo, repo, board, 221, "tcp", {}, 9)
+                    observer = invoke.call_args.args[1]
+                    self.assertEqual(str(seconds), observer[observer.index("--timeout") + 1])
+                    self.assertEqual(seconds + 30, invoke.call_args.kwargs["timeout"])
+
     def test_selection_keeps_build_and_mr_without_measurements(self):
         registry = rxci.load_registry()
         self.assertEqual(["rx72n", "rx65n", "rx671"], rxci.benchmark_boards(registry, "full", "all", True, True))

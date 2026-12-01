@@ -243,7 +243,14 @@ def measure_firmware(repo, parent, firmware, logs, entry, registry, peer, finish
 
 def measure_rx671(repo, logs, board, project, variant, env, fd):
     uart = ["--port", board.uart, "--baud", str(board.baud)]
+    options = []
+    process_timeout = 450
     if project == 221:
+        observe_seconds = int(yaml_string(repo, "RX671_BENCHMARK_TIMEOUT_SECONDS"))
+        if observe_seconds <= 0:
+            raise ValueError("RX671_BENCHMARK_TIMEOUT_SECONDS must be positive")
+        options = ["--profile", variant, "--timeout", str(observe_seconds)]
+        process_timeout = observe_seconds + 30  # Let the observer write its summary and exit.
         if variant != "tcp":
             invoke(repo, [sys.executable, "tools/provision.py", *uart, "--thing-name", "lanbenchd",
                           "--endpoint", "lanbenchd.local", "--cert", os.environ[CERTIFICATE],
@@ -254,10 +261,9 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
                       "--root-ca", "lanbenchd", *uart, "--chunk-size", "128", "--timeout", "180",
                       *reset, "--reset-after"], env=env, log=repo / "provision.log", timeout=400, pass_fds=(fd,))
     script = ("tools/ci/rx671_software_lanbench_uart.py" if project == 212 else "tools/ci/rx671_lanbench_uart.py")
-    profile = [] if project == 212 else ["--profile", variant]
-    invoke(repo, [sys.executable, script, *uart, *profile, "--output-log", repo / "lanbench.log",
+    invoke(repo, [sys.executable, script, *uart, *options, "--output-log", repo / "lanbench.log",
                   "--summary-json", logs / "summary.json", "--junit-output", logs / "junit.xml"],
-           env=env, timeout=450, log=repo / "observe.log")
+           env=env, timeout=process_timeout, log=repo / "observe.log")
 
 
 def peer_action(repo, action, path, pipeline):
