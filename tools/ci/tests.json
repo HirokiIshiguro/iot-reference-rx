@@ -166,8 +166,7 @@
         "BENCH-03",
         "BENCH-05",
         "BENCH-07"
-      ],
-      "integrated": true
+      ]
     },
     {
       "name": "rx72n:tsip:tls12:speed",
@@ -183,8 +182,7 @@
         "BENCH-03",
         "BENCH-05",
         "BENCH-07"
-      ],
-      "integrated": true
+      ]
     },
     {
       "name": "rx72n:sw:tls13:software-throughput",
@@ -200,8 +198,7 @@
         "BENCH-10",
         "BENCH-11",
         "BENCH-12"
-      ],
-      "integrated": false
+      ]
     },
     {
       "name": "rx72n:tsip:tls13:tsip",
@@ -217,8 +214,7 @@
         "BENCH-10",
         "BENCH-11",
         "BENCH-12"
-      ],
-      "integrated": false
+      ]
     },
     {
       "name": "rx65n:sw:tls12:speed",
@@ -232,8 +228,7 @@
       "conditions": [
         "BENCH-13",
         "BENCH-15"
-      ],
-      "integrated": false
+      ]
     },
     {
       "name": "rx671:sw:tls12:software-all",
@@ -249,8 +244,7 @@
         "BENCH-27",
         "BENCH-29",
         "BENCH-31"
-      ],
-      "integrated": false
+      ]
     },
     {
       "name": "rx671:tsip:tls12:tcp",
@@ -264,8 +258,7 @@
       "conditions": [
         "BENCH-25",
         "BENCH-27"
-      ],
-      "integrated": false
+      ]
     },
     {
       "name": "rx671:tsip:tls12:tls-sink",
@@ -278,8 +271,7 @@
       "commit": "733e38e8835f92cb79b9c6c566757b2439e6712b",
       "conditions": [
         "BENCH-29"
-      ],
-      "integrated": false
+      ]
     },
     {
       "name": "rx671:tsip:tls12:dual-sink-sink",
@@ -292,8 +284,7 @@
       "commit": "733e38e8835f92cb79b9c6c566757b2439e6712b",
       "conditions": [
         "BENCH-30"
-      ],
-      "integrated": false
+      ]
     },
     {
       "name": "rx671:tsip:tls12:tls-source",
@@ -306,8 +297,7 @@
       "commit": "733e38e8835f92cb79b9c6c566757b2439e6712b",
       "conditions": [
         "BENCH-31"
-      ],
-      "integrated": false
+      ]
     },
     {
       "name": "rx671:tsip:tls12:dual-source-source",
@@ -320,8 +310,7 @@
       "commit": "733e38e8835f92cb79b9c6c566757b2439e6712b",
       "conditions": [
         "BENCH-32"
-      ],
-      "integrated": false
+      ]
     }
   ],
   "benchmark_unavailable": {

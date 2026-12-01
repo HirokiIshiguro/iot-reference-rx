@@ -259,6 +259,7 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
     if not entries:
         return []
     source_job = "prepare benchmark sources"
+    parent_builds = {name: job["resource_group"] for name, job in jobs.items() if name.startswith("build ")}
     shallow = {"GIT_STRATEGY": "fetch", "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"}
     windows = {
         "tags": registry["runners"]["build"], "timeout": "50 minutes",
@@ -273,6 +274,8 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
     }
     builds = []
     measurements = []
+    tsip_tail = {}
+    tsip_index = 0
     for index, entry in enumerate(entries):
         name, board = entry["name"], entry["board"]
         build = f"build benchmark {name}"
@@ -283,20 +286,50 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
         dependencies = [{"job": source_job, "artifacts": False}]
         dependencies.extend({"job": f"build {variant}", "artifacts": True}
                             for variant in benchmark_parent_builds(board))
+        build_lane = lane(index)
+        if entry["project_id"] == 221:
+            build_lane = lane(3 + tsip_index % 2)
+            tsip_index += 1
+            if previous := tsip_tail.get(build_lane):
+                dependencies.append({"job": previous, "artifacts": False})
+            else:
+                already_needed = {need["job"] for need in dependencies}
+                dependencies.extend({"job": job, "artifacts": False} for job, group in parent_builds.items()
+                                    if group == build_lane and job not in already_needed)
+            tsip_tail[build_lane] = build
+        measure_dependencies = [{"job": build, "artifacts": True}]
+        if entry["project_id"] == 146:
+            peer_path = "out/benchmarks/peer.json"
+            jobs["start benchmark peer"] = {
+                "stage": "build", "tags": registry["runners"]["check"], "variables": shallow,
+                "id_tokens": OIDC,
+                "needs": [{"job": need["job"], "artifacts": False} for need in dependencies],
+                "script": [f"python3 {BENCHMARK_TOOL} peer-up {name}"],
+                "artifacts": {"access": "none", "paths": [peer_path], "expire_in": "6 hours"},
+            }
+            needs_peer = {"job": "start benchmark peer", "artifacts": True}
+            dependencies.append(needs_peer)
+            measure_dependencies.append(needs_peer)
+            jobs["stop benchmark peer"] = {
+                "stage": "cleanup", "tags": registry["runners"]["check"], "variables": shallow,
+                "id_tokens": OIDC, "when": "always", "interruptible": False,
+                "needs": [{"job": job, "artifacts": False} for job in ("start benchmark peer", measure)],
+                "script": [f"python3 {BENCHMARK_TOOL} peer-down {name}"],
+            }
         jobs[build] = {
-            **windows, "stage": "build", "resource_group": lane(index),
+            **windows, "stage": "build", "resource_group": build_lane,
             "needs": dependencies,
             "script": [f"python {BENCHMARK_TOOL} build {name}"],
-            "artifacts": {"paths": [f"{output}/firmware/"], "expire_in": "3 days"},
+            "artifacts": {"access": "none", "paths": [f"{output}/firmware/"], "expire_in": "3 days"},
         }
         jobs[measure] = {
             "stage": "test", "tags": registry["boards"][board]["runner_tags"],
             "resource_group": registry["boards"][board]["resource_group"],
-            "needs": [{"job": build, "artifacts": True}],
+            "needs": measure_dependencies,
             "variables": {**shallow, "RUNNER_SCRIPT_TIMEOUT": "135m", "RUNNER_AFTER_SCRIPT_TIMEOUT": "20m"},
             "script": [f"python3 {BENCHMARK_TOOL} measure {name}"],
             "after_script": [f"python3 {BENCHMARK_TOOL} finish {name}"],
-            "artifacts": {"when": "always", "paths": [f"{output}/measurement/"], "expire_in": "30 days"},
+            "artifacts": {"when": "always", "access": "maintainer", "paths": [f"{output}/measurement/"], "expire_in": "30 days"},
             "timeout": "155 minutes", "interruptible": False,
         }
         jobs[f"record benchmark {name}"] = {
@@ -352,9 +385,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             variants.extend(build_variant(test, registry) for test in registry.get("experimental_tests", []))
 
     bench_entries = [entry for entry in registry.get("benchmarks", []) if entry["board"] in (benchmarks or [])]
-    integrated = [entry for entry in bench_entries if entry["integrated"]]
-    pending_benchmarks = [entry["name"] for entry in bench_entries if not entry["integrated"]]
-    shared_builds = {variant for entry in integrated for variant in benchmark_parent_builds(entry["board"])}
+    shared_builds = {variant for entry in bench_entries for variant in benchmark_parent_builds(entry["board"])}
     variants = sorted(set(variants) | shared_builds)
 
     jobs: dict = {
@@ -370,11 +401,6 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             "script": ["python3 -B -m unittest discover -s tools/ci -p 'test_rxci*.py' -v"],
         },
     }
-    if pending_benchmarks:
-        jobs["check"]["script"].append(
-            f"python3 -B {BENCHMARK_TOOL} check {' '.join(pending_benchmarks)}"
-        )
-
     lanes = int(registry.get("build_lanes", 1))
 
     def lane(index):
@@ -444,7 +470,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             "interruptible": False,
         }
 
-    bench = add_benchmark_jobs(jobs, registry, integrated, lane)
+    bench = add_benchmark_jobs(jobs, registry, bench_entries, lane)
 
     if profile == "doctor":
         runners = {"check runner": registry["runners"]["check"], "build runner": registry["runners"]["build"]}
@@ -477,7 +503,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         "builds": variants,
         "tests": [test["name"] for test in run],
         "benchmarks": bench,
-        "benchmarks_pending": pending_benchmarks,
+        "benchmarks_pending": [],
         "not_implemented": [test["name"] for test in pending],
     }
     return jobs, summary

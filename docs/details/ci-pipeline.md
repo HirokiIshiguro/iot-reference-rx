@@ -179,9 +179,25 @@ CI の定義と道具は、次の file に分かれています。何を流す�
 
 `PROFILE=full` で流すベンチマークは通信速度です。190 の再開と 0-RTT、234 の Cellular ドライバの試験はそれぞれの project で続けます。
 
-子パイプラインに接続したのは RX72N の TLS 1.2（178、142）です。190、146、212、221 の計 9 ビルドは接続作業中で、`plan.json` の `benchmarks_pending` に出ます。計測対象に未接続のビルドがある場合は `check` が失敗します。全件を接続するまで夜の定期実行は停止します。
+今ある速度用の 11 ビルドで 28 通りを測ります。190 の `software-throughput` は、178 の TLS 1.3 が使えるようになった時に `benchmarks` の当該 1 項目を取り除きます。
 
-夜間と MR のビルドは同じ枠を使います。11 月 29 日の親のビルドは、同じ枠の先行パイプラインのため 35 分 08 秒待ちました。[親の build](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/101936)
+ビルド 5 枠は一台の Windows Runner 上の実行枠です。共用ソースは子パイプライン番号ごとに同じディスクに置き、枠 2〜5 のビルドからも読み出します。取得と片付けは枠 1 に置き、依存の取得や削除を含めて同時に動く Windows ジョブを 5 本以内にします。各ジョブは共用ソースの写しを編集します。別の Windows 機でビルドする構成を採る場合は、先にソースの渡し方を決めます。
+
+221 は枠 4・5 に分けます。それぞれの列の先頭は、その枠の親のビルドを待ちます。後続は、同じ枠の一つ前の 221 のビルドの後に動きます。実機ジョブはビルドがそろい次第、親と同じ `board-rx671` に入ります。
+
+146 の EC2 対向は親と同じ /oss 共通の OIDC ロールで起動し、子パイプライン番号で追跡して終了処理で破棄します。対向の接続情報と計測用ファームウェアの成果物はジョブ間で渡します。計測結果として公開するのは BENCH 番号・数値・単位・ビルドと実行の識別情報です。RX671 の計測用ファームウェアは、親と同じ仕組みで暗号化して渡します。
+
+| 対象 | 変数名 | 定義元と親のジョブでの利用 |
+|---|---|---|
+| 178 | — | 固定したベンチマークと親の設定を使用 |
+| 142 | `AWS_IOT_CLIENT_CERT_PEM_RX72N_EK2_FILE` | /oss の台帳にある File 変数。親も同じ名前を参照 |
+| 142・190 | `RENESAS_RX72N_SECURITY_IP_PROVISION_BLOB_TLS_ROOT_SIGNER_RSA2048_PUBLIC_HEX`、`RENESAS_RX72N_SECURITY_IP_PROVISION_BLOB_TLS_CLIENT_RSA2048_PUBLIC_HEX`、`RENESAS_RX72N_SECURITY_IP_PROVISION_BLOB_TLS_CLIENT_RSA2048_PRIVATE_HEX` | TSIP の実行時の入力。親の TSIP 試験も同じ名前を参照 |
+| 146 | `AWS_ROLE_ARN`、`GITLAB_OIDC_TOKEN` | 前者は /oss の保護変数。後者はジョブが発行。ロールの EC2・SSM 権限は実行時に確認 |
+| 212・221 | `SAFFTI_001_WIFI_SSID`、`SAFFTI_001_WIFI_PASSPHRASE`、`RX671_EK_AWS_IOT_PRIVATE_KEY_PEM` | Wi-Fi は /oss 共用。File 変数は親がファームウェア暗号化に既に使う |
+| 221 | `RENESAS_RX671_SECURITY_IP_PROVISION_BLOB_TLS_ROOT_SIGNER_RSA2048_PUBLIC_HEX`、`RENESAS_RX671_SECURITY_IP_PROVISION_BLOB_TLS_CLIENT_RSA2048_PUBLIC_HEX`、`RENESAS_RX671_SECURITY_IP_PROVISION_BLOB_TLS_CLIENT_RSA2048_PRIVATE_HEX` | TSIP の実行時の入力。親の TSIP 試験で参照する名前と同じ |
+| 221 の TLS | `RX671_TSIP_LANBENCH_CLIENT_CERT_PEM` | 221 の File 変数として台帳に記載。project 38 の実機ジョブからの利用可否は要確認 |
+
+[変数台帳](https://gitlab.saffti.jp/oss/infra/hardware-config/-/blob/main/docs/ci-variables.md)
 
 ## build
 

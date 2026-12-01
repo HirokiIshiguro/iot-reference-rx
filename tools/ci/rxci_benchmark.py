@@ -1,5 +1,6 @@
 """Run a pinned communications benchmark inside the parent's child pipeline."""
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -9,7 +10,8 @@ import shutil
 import subprocess
 import sys
 
-from rxci import load_registry
+from rxci import enter_venv, load_registry
+from rxci_benchmark_profiles import build_firmware, invoke, measure_firmware, peer_action, read_json
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -85,10 +87,12 @@ def paths(entry):
     return ROOT / f"bench-{os.environ['CI_JOB_ID']}", output
 
 
-def benchmark_checkout(repo, entry):
+def benchmark_checkout(repo, entry, *, building=False):
     fetch_source(repo, entry["commit"], server_url(entry["project"]))
     if entry["project_id"] == 142:
         update_submodules(repo, "external/mbedtls-benchmark")
+    if building and entry["project_id"] in (190, 221):
+        update_submodules(repo, "external/mbedtls_with_TSIP", "external/mbedtls_tsip_tls13", recursive=True)
     return repo / "external" / "iot-reference-rx"
 
 
@@ -99,7 +103,7 @@ def artifact_commit(directory, expected):
 
 def build(registry, entry):
     repo, output = paths(entry)
-    parent = benchmark_checkout(repo, entry)
+    parent = benchmark_checkout(repo, entry, building=True)
     seed = source_path(registry)
     commit = check_parent(seed)
     if (seed / ".git" / "rxci-benchmark-source.ready").read_text(encoding="ascii") != commit:
@@ -109,7 +113,34 @@ def build(registry, entry):
     board = ROOT / "out" / entry["board"]
     common, boot = board / "common", board / "software" / "app"
     artifact_commit(common, commit)
-    artifact_commit(boot, commit)
+    if entry["board"] != "rx671":
+        artifact_commit(boot, commit)
+    if entry["project_id"] not in (178, 142):
+        firmware = output / "firmware"
+        firmware.mkdir(parents=True, exist_ok=True)
+        if entry["project_id"] == 221:
+            overlays = repo / "overlays/iot-reference-rx"
+            if not overlays.is_dir():
+                raise ValueError("Pinned benchmark overlay is missing")
+            shutil.copytree(overlays, parent, dirs_exist_ok=True)
+        build_firmware(repo, parent, firmware, entry, registry, benchmark_peer(entry))
+        keep = ("build.json", "public_signer_provisioner.mot", "signer.crt.pem", "signer.pub.pem")
+        (firmware / "common").mkdir()
+        for name in keep:
+            shutil.copyfile(common / name, firmware / "common" / name)
+        boot_dir = firmware / "common" if entry["board"] == "rx671" else firmware
+        shutil.copyfile((common if entry["board"] == "rx671" else boot) / "bootloader.mot",
+                        boot_dir / "bootloader.mot")
+        if entry["board"] != "rx671":
+            shutil.copyfile(boot / "bootloader_bank1.mot", firmware / "bootloader_bank1.mot")
+        if entry["project_id"] == 190:
+            shutil.copyfile(boot / "app.rsu", firmware / "restore.rsu")
+        write_json(firmware / "source.json", {
+            "parent_sha": commit, "benchmark_sha": entry["commit"], "variant": entry["variant"],
+            "files": {p.relative_to(firmware).as_posix(): digest(p)
+                      for p in sorted(firmware.rglob("*")) if p.is_file()},
+        })
+        return
     env = {**os.environ, "RXCI_BENCHMARK_COMMON": str(common), "RXCI_BENCHMARK_BOOT": str(boot),
            "CI_COMMIT_BRANCH": ""}
     subprocess.run([sys.executable, "-B", "tools/build.py"], cwd=repo, env=env, check=True)
@@ -125,6 +156,51 @@ def build(registry, entry):
         for filename in files:
             shutil.copyfile(repo / "out" / name / filename, target / filename)
     shutil.copyfile(repo / "out" / "benchmark_build_manifest.json", output / "firmware" / "benchmark_build_manifest.json")
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+PEER = ROOT / "out/benchmarks/peer.json"
+
+
+def benchmark_peer(entry):
+    return read_json(PEER) if entry["project_id"] == 146 else None
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def newer_measure(registry, entry, finish):
+    repo, output = paths(entry)
+    firmware = output / "firmware"
+    parent = repo / "external/iot-reference-rx"
+    if not finish:
+        parent = benchmark_checkout(repo, entry)
+        commit = check_parent(ROOT)
+        fetch_source(parent, commit, str(ROOT))
+        git(parent, "remote", "set-url", "origin", server_url(os.environ["CI_PROJECT_PATH"]))
+        update_submodules(parent, "tools/provisioning")
+        evidence = read_json(firmware / "source.json")
+        if (evidence["parent_sha"], evidence["benchmark_sha"], evidence["variant"]) != (
+                commit, entry["commit"], entry["variant"]):
+            raise ValueError("Firmware does not match the selected source and benchmark profile")
+        for name, expected in evidence["files"].items():
+            if digest(firmware / name) != expected:
+                raise ValueError("Firmware file differs from the build manifest")
+        artifact_commit(firmware / "common", commit)
+    logs = repo / "results"
+    logs.mkdir(parents=True, exist_ok=True)
+    measure_firmware(repo, parent, firmware, logs, entry, registry, benchmark_peer(entry), finish=finish)
+    if not finish:
+        speeds = normalized_speeds(entry, read_json(logs / "summary.json"))
+        write_json(output / "measurement/results.json", {
+            "parent_sha": check_parent(ROOT), "benchmark_sha": entry["commit"], "speeds": speeds,
+        })
 
 
 def measure(entry, finish=False):
@@ -147,25 +223,63 @@ def measure(entry, finish=False):
     if not python.is_file():
         return
     args = ["--park-if-needed"] if finish else []
-    try:
-        subprocess.run([str(python), "-B", "tools/measure.py", *args], cwd=repo, check=True)
-    finally:
-        for folder in (repo / "artifacts").glob("hw_*"):
-            shutil.copytree(folder, output / "measurement", dirs_exist_ok=True)
+    invoke(repo, [str(python), "-B", "tools/measure.py", *args], log=repo / "measure.log",
+           timeout=135 * 60 if not finish else 20 * 60)
+    if not finish:
+        folder = "hw_smoke" if entry["project_id"] == 178 else "hw_provision"
+        data = read_json(repo / "artifacts" / folder / "lanbench_summary.json")
+        manifest = data["manifest"]
+        if (manifest["parent_sha"], manifest["benchmark_sha"]) != (check_parent(ROOT), entry["commit"]):
+            raise ValueError("Measurement source mismatch")
+        write_json(output / "measurement/results.json", {
+            "parent_sha": manifest["parent_sha"], "benchmark_sha": manifest["benchmark_sha"],
+            "speeds": normalized_speeds(entry, data),
+        })
+
+
+def normalized_speeds(entry, summary):
+    project = entry["project_id"]
+    if not (summary.get("pass") if project in (178, 142, 190) else summary.get("passed")):
+        raise ValueError("Benchmark did not pass")
+
+    def speed(value, unit="kbps", **extra):
+        return {"value": value, "unit": unit, **extra}
+
+    if project in (178, 142):
+        return [speed(summary["phases"][p]["metrics"]["mcu_kbps"]["median"]) for p in SINGLE_STREAM_PHASES]
+    if project == 190:
+        result = []
+        for direction in ("SINK", "SOURCE"):
+            single = summary["phases"]["TLS_" + direction]["mcu_kbps"]
+            dual = summary["dual_phases"]["DUAL_" + direction]
+            result.extend((speed(single["median"]),
+                           speed(dual["aggregate_kbps"]["median"],
+                                 fairness=dual["fairness_x10000"]["median"] / 10000)))
+        return result
+    if project == 146:
+        rates = {item["direction"]: item["device_payload_bps"] for item in summary["measurements"]}
+        return [speed(rates[direction], "bps") for direction in ("SINK", "SOURCE")]
+    if entry["variant"].startswith("dual-"):
+        dual = summary["dual"]
+        return [speed(dual["aggregate_kbps"], fairness=dual["fairness_permille"] / 1000)]
+    rates = {(item["transport"] + "_" + item["direction"]): item["kbps"] for item in summary["measurements"]}
+    phases = {"tcp": SINGLE_STREAM_PHASES[:2], "tls-sink": ("TLS_SINK",),
+              "tls-source": ("TLS_SOURCE",), "software-all": SINGLE_STREAM_PHASES}[entry["variant"]]
+    return [speed(rates[p]) for p in phases]
 
 
 def records(entry, summary, parent_commit, pipeline):
-    manifest = summary["manifest"]
-    if not summary["pass"] or (manifest["parent_sha"], manifest["benchmark_sha"]) != (parent_commit, entry["commit"]):
-        raise ValueError("Benchmark summary failed or does not match the source commits")
+    if (summary["parent_sha"], summary["benchmark_sha"]) != (parent_commit, entry["commit"]):
+        raise ValueError("Benchmark summary does not match the source commits")
     result = []
-    for condition, phase in zip(entry["conditions"], SINGLE_STREAM_PHASES, strict=True):
-        speed = summary["phases"][phase]["metrics"]["mcu_kbps"]
-        value, unit = speed["median"], speed["unit"]
-        if not math.isfinite(value) or value <= 0 or unit != "kbps":
+    for condition, speed in zip(entry["conditions"], summary["speeds"], strict=True):
+        value = speed["value"]
+        if not math.isfinite(value) or value <= 0 or speed["unit"] not in ("bps", "kbps"):
             raise ValueError(f"Invalid measurement for {condition}")
+        if "fairness" in speed and not 0 < speed["fairness"] <= 1:
+            raise ValueError(f"Invalid fairness for {condition}")
         result.append({
-            "condition": condition, "backend": entry["backend"], "value": value, "unit": unit,
+            "condition": condition, "backend": entry["backend"], **speed,
             "build": entry["name"], "benchmark_commit": entry["commit"],
             "parent_commit": parent_commit, "pipeline": pipeline,
         })
@@ -174,11 +288,9 @@ def records(entry, summary, parent_commit, pipeline):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("check", "prepare", "retire", "build", "measure", "finish", "record"))
+    parser.add_argument("action", choices=("prepare", "retire", "build", "measure", "finish", "record", "peer-up", "peer-down"))
     parser.add_argument("names", nargs="*")
     args = parser.parse_args()
-    if args.action == "check":
-        raise SystemExit("Benchmark integration pending: " + ", ".join(args.names))
     registry = load_registry()
     if args.action == "prepare":
         prepare(registry)
@@ -190,18 +302,27 @@ def main():
         return
     if len(args.names) != 1:
         parser.error("Choose one benchmark")
-    entry = next((e for e in registry["benchmarks"] if e["name"] == args.names[0] and e["integrated"]), None)
+    entry = next((e for e in registry["benchmarks"] if e["name"] == args.names[0]), None)
     if entry is None:
         parser.error("Choose an integrated benchmark from tests.json")
     if args.action == "build":
         build(registry, entry)
     elif args.action in ("measure", "finish"):
-        measure(entry, finish=args.action == "finish")
+        if entry["project_id"] in (178, 142):
+            measure(entry, finish=args.action == "finish")
+        else:
+            enter_venv()
+            newer_measure(registry, entry, finish=args.action == "finish")
+    elif args.action in ("peer-up", "peer-down"):
+        enter_venv()
+        repo, _ = paths(entry)
+        benchmark_checkout(repo, entry)
+        peer_action(repo, args.action, PEER, os.environ["CI_PIPELINE_ID"])
     else:
         _, output = paths(entry)
-        summary = json.loads((output / "measurement" / "lanbench_summary.json").read_text(encoding="utf-8"))
+        summary = read_json(output / "measurement/results.json")
         result = records(entry, summary, check_parent(ROOT), os.environ["CI_PIPELINE_ID"])
-        (output / "records.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        write_json(output / "records.json", result)
 
 
 if __name__ == "__main__":

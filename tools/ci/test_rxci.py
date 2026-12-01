@@ -488,7 +488,8 @@ class BenchmarkTests(unittest.TestCase):
     def test_full_adds_build_measure_and_record_in_the_parent_pipeline(self):
         registry = rxci.load_registry()
         jobs, summary = rxci.child_pipeline(registry, "full", "", 1, benchmarks=["rx72n", "rx65n", "rx671"])
-        self.assertEqual(11, len(summary["benchmarks"]) + len(summary["benchmarks_pending"]))
+        self.assertEqual(len(registry["benchmarks"]), len(summary["benchmarks"]))
+        self.assertEqual([], summary["benchmarks_pending"])
         self.assertFalse(any("trigger" in job for job in jobs.values() if isinstance(job, dict)))
         for name in summary["benchmarks"]:
             suffix = name.removeprefix("measure ")
@@ -502,7 +503,7 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual("1", jobs[f"build {board}/common"]["variables"]["RXCI_REBUILD"])
             self.assertEqual(f"board-{board}", measure["resource_group"])
             self.assertFalse(measure["interruptible"])
-            self.assertEqual([{"job": f"build {suffix}", "artifacts": True}], measure["needs"])
+            self.assertEqual({"job": f"build {suffix}", "artifacts": True}, measure["needs"][0])
             self.assertEqual([{"job": name, "artifacts": True}], record["needs"])
             self.assertNotIn("resource_group", record)
 
@@ -511,7 +512,41 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(["rx72n/common", "rx72n/software/app"], summary["builds"])
         self.assertEqual([], summary["tests"])
         self.assertNotIn("sweep", jobs)
-        self.assertEqual(2, len(summary["benchmarks"]))
+        self.assertEqual(
+            sum(entry["board"] == "rx72n" for entry in rxci.load_registry()["benchmarks"]),
+            len(summary["benchmarks"]),
+        )
+
+    def test_tsip_profiles_leave_three_lanes_and_peer_reuses_parent_oidc(self):
+        jobs, summary = rxci.child_pipeline(rxci.load_registry(), "full", "", 1,
+                                            benchmarks=["rx72n", "rx65n", "rx671"])
+        profiles = [job for name, job in jobs.items() if name.startswith("build benchmark rx671:tsip")]
+        self.assertEqual(5, len(profiles))
+        self.assertEqual({"windows-ccrx-build-4", "windows-ccrx-build-5"},
+                         {job["resource_group"] for job in profiles})
+        for index, job in enumerate(profiles):
+            same_lane = {name for name, other in jobs.items() if name.startswith("build rx")
+                         and other["resource_group"] == job["resource_group"]}
+            needs = {need["job"] for need in job["needs"]}
+            if index < 2:
+                self.assertLessEqual(same_lane, needs)
+            else:
+                self.assertEqual(1, sum(name.startswith("build benchmark rx671:tsip") for name in needs))
+        for name in ("start benchmark peer", "stop benchmark peer"):
+            self.assertEqual(rxci.OIDC, jobs[name]["id_tokens"])
+        self.assertEqual("none", jobs["start benchmark peer"]["artifacts"]["access"])
+
+    def test_dual_tls_records_contain_aggregate_and_fairness(self):
+        from rxci_benchmark import normalized_speeds, records
+
+        registry = rxci.load_registry()
+        entry = next(e for e in registry["benchmarks"] if e["variant"] == "dual-source-source")
+        measured = {"passed": True, "dual": {"aggregate_kbps": 31000, "fairness_permille": 970}}
+        parent = "a" * 40
+        data = {"parent_sha": parent, "benchmark_sha": entry["commit"],
+                "speeds": normalized_speeds(entry, measured)}
+        [row] = records(entry, data, parent, "123")
+        self.assertEqual(("BENCH-32", 31000, 0.97), (row["condition"], row["value"], row["fairness"]))
 
     def test_profile_benchmark_disallows_partial_board(self):
         for selection in (["--backend", "sw"], ["--feature", "ota"], ["--test", "^rx72n:"]):
@@ -526,7 +561,7 @@ class BenchmarkTests(unittest.TestCase):
             self.assertIn(entry["board"], registry["axes"]["board"])
             self.assertRegex(entry["commit"], r"^[0-9a-f]{40}$")
             conditions.extend((number, entry["backend"]) for number in entry["conditions"])
-        self.assertEqual(28, len(set(conditions)))
+        self.assertGreaterEqual(len(set(conditions)), 24)
         self.assertEqual(len(conditions), len(set(conditions)))
         self.assertEqual(5, len(registry["benchmark_unavailable"]))
 
@@ -535,10 +570,13 @@ class BenchmarkTests(unittest.TestCase):
 
         entry = rxci.load_registry()["benchmarks"][0]
         parent = "a" * 40
-        summary = {"pass": True,
-                   "manifest": {"parent_sha": parent, "benchmark_sha": entry["commit"]},
-                   "phases": {phase: {"metrics": {"mcu_kbps": {"median": 10, "unit": "kbps"}}}
-                              for phase in SINGLE_STREAM_PHASES}}
+        from rxci_benchmark import normalized_speeds
+
+        measured = {"pass": True,
+                    "phases": {phase: {"metrics": {"mcu_kbps": {"median": 10}}}
+                               for phase in SINGLE_STREAM_PHASES}}
+        summary = {"parent_sha": parent, "benchmark_sha": entry["commit"],
+                   "speeds": normalized_speeds(entry, measured)}
         result = records(entry, summary, parent, "12")
         self.assertEqual(entry["conditions"], [row["condition"] for row in result])
         self.assertTrue(all(row["parent_commit"] == parent and row["pipeline"] == "12" for row in result))
