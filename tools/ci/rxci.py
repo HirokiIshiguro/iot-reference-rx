@@ -428,7 +428,6 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         jobs[RUNNER_SWEEP] = {
             "stage": "build", "tags": registry["runners"]["build"], "resource_group": lane(0),
             "needs": [], "timeout": "10 minutes",
-            "environment": {"name": "runner-disk-maintenance", "action": "access"},
             "variables": {**RUNNER_CLEAN_CHECKOUT, "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"},
             "script": [f"python {RUNNER_TOOL} sweep"],
         }
@@ -514,7 +513,8 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
                 "tags": tags,
                 "needs": [],
                 "id_tokens": OIDC,
-                "variables": {"GIT_STRATEGY": "fetch", "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"},
+                "variables": {"GIT_STRATEGY": "fetch", "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1",
+                              **(RUNNER_CLEAN_CHECKOUT if role == "build" else {})},
                 "script": [f"{python} {TOOL} doctor --role {role}"],
             }
 

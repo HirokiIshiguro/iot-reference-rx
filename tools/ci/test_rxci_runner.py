@@ -1,5 +1,4 @@
-"""Exercise cleanup with disposable directories and synthetic job records."""
-from datetime import datetime, timezone
+"""Exercise cleanup with disposable directories and controlled timestamps."""
 import os
 from pathlib import Path
 import shutil
@@ -47,35 +46,27 @@ class RunnerDiskTests(unittest.TestCase):
         self.assertEqual(data.read_bytes(), b"test")
         junction.rmdir()
 
-    def test_sweep_requires_allowlisted_name_age_and_completed_owner(self):
-        now = time.time() + 24 * 3600
-        old = datetime.fromtimestamp(now - 24 * 3600, tz=timezone.utc).isoformat()
-        recent = datetime.fromtimestamp(now - 10, tz=timezone.utc).isoformat()
-        names = {
-            "rxci-101-rx72n-common": {"id": 101, "status": "success", "finished_at": old},
-            "rxci-102-temp": {"id": 102, "status": "running"},
-            "rxci-103-temp": {"id": 103, "status": "canceled", "finished_at": recent},
-            "rx671-benchmark-normal-801-104": {
-                "id": 104, "status": "failed", "finished_at": old, "pipeline": {"id": 802}
-            },
-            "rx671-benchmark-normal-801-105": {
-                "id": 105, "status": "canceled", "finished_at": old, "pipeline": {"id": 801}
-            },
-            "rxci-106-temp": {},
-            "rxci-bench-src-888": {},
-            "manual-801-107": {},
-        }
+    def test_sweep_requires_allowlisted_name_and_old_contents(self):
+        now = time.time()
+        old = now - runner.STALE_SECONDS - 60
+        names = (
+            "rxci-101-rx72n-common",
+            "rx671-benchmark-normal-801-105",
+            "rxci-102-temp",
+            "rxci-103-temp",
+            "rxci-bench-src-888",
+            "manual-801-107",
+        )
         for name in names:
             (self.root / name).mkdir()
-        records = {(38 if name.startswith("rxci-") else 221, result["id"]): result
-                   for name, result in names.items() if result}
-        with patch.object(runner, "cleanup", wraps=runner.cleanup) as cleanup:
-            self.assertEqual(runner.sweep([("ws", self.root)], 38,
-                                          lambda project, job: records.get((project, job), {}), now=now), 2)
-            self.assertEqual({call.args[0].name for call in cleanup.call_args_list},
-                             {"rxci-101-rx72n-common", "rx671-benchmark-normal-801-105"})
-        self.assertEqual(runner.sweep([("ws", self.root)], 38,
-                                      lambda *_: self.fail("a fresh directory reached the API"), now=time.time()), 0)
+        for name in ("rxci-101-rx72n-common", "rx671-benchmark-normal-801-105",
+                     "rxci-103-temp", "rxci-bench-src-888", "manual-801-107"):
+            os.utime(self.root / name, (old, old))
+        data = self.root / "rxci-103-temp" / "updated.txt"
+        data.write_text("test")
+        os.utime(data.parent, (old, old))
+        self.assertEqual(runner.sweep([("ws", self.root)], now=now), 2)
+        self.assertEqual({path.name for path in self.root.iterdir()}, set(names[2:]))
 
     @unittest.skipUnless(os.name == "nt", "Windows cache lock")
     def test_cache_lock_retries_until_released(self):
@@ -110,16 +101,6 @@ class RunnerDiskTests(unittest.TestCase):
         self.assertEqual({p.name for p in self.root.iterdir()},
                          {".lock", incomplete.name, f"{2:040x}", f"{3:040x}"})
 
-    def test_sweep_token_cannot_be_sent_to_an_overridden_api(self):
-        with (
-            patch.dict(os.environ, {"RXCI_RUNNER_SWEEP_READ_TOKEN": "test",
-                                    "CI_API_V4_URL": "https://invalid.example/api/v4"}),
-            patch.object(runner, "get_job") as lookup,
-        ):
-            with self.assertRaisesRegex(SystemExit, "requires the OSS GitLab API"):
-                runner.sweep_runner(self.root)
-            lookup.assert_not_called()
-
     def test_low_disk_guard(self):
         with patch.object(shutil, "disk_usage",
                           return_value=SimpleNamespace(free=10)):
@@ -131,6 +112,7 @@ class RunnerDiskTests(unittest.TestCase):
         jobs, _ = rxci.child_pipeline(registry, "benchmark", "", 1, benchmarks=["rx72n"])
         sweep = rxci.RUNNER_SWEEP
         self.assertIn(sweep, jobs)
+        self.assertNotIn("environment", jobs[sweep])
         self.assertNotIn("after_script", jobs["retire benchmark sources"])
         build_jobs = [job for name, job in jobs.items() if name.startswith("build ")]
         self.assertTrue(build_jobs)
@@ -142,6 +124,13 @@ class RunnerDiskTests(unittest.TestCase):
         for name, job in jobs.items():
             if name.startswith("build ") and not name.startswith("build benchmark"):
                 self.assertIn({"job": sweep, "artifacts": False}, job["needs"])
+
+
+    def test_windows_doctor_cleans_its_checkout(self):
+        jobs, _ = rxci.child_pipeline(rxci.load_registry(), "doctor", "", 1)
+        self.assertEqual(jobs["doctor: build runner"]["variables"]["FF_ENABLE_JOB_CLEANUP"], "true")
+        self.assertEqual(jobs["doctor: build runner"]["variables"]["GIT_STRATEGY"], "clone")
+        self.assertNotIn("FF_ENABLE_JOB_CLEANUP", jobs["doctor: check runner"]["variables"])
 
 
 if __name__ == "__main__":
