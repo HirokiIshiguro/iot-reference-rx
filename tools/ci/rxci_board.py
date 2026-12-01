@@ -145,7 +145,8 @@ class Board:
             self.park()
 
     # -- firmware ------------------------------------------------------------
-    def install(self, common: Path, app: Path, logs: Path, rsu: Path | None = None) -> None:
+    def install(self, common: Path, app: Path, logs: Path, rsu: Path | None = None, *,
+                fleet_observer: list | None = None) -> None:
         """Erase the chip and install public boot trust, the boot loader and the signed application."""
         import provision_rx671_ota as provisioner
 
@@ -177,9 +178,9 @@ class Board:
             raise RuntimeError("Storing the signer's public key did not complete.")
         if bank1.is_file():
             self.run(self.rfp.program_command(bank1, leave_reset=True), label="boot loader, bank 1")
-        self.download(rsu or app / "app.rsu", logs)
+        self.download(rsu or app / "app.rsu", logs, fleet_observer=fleet_observer)
 
-    def download(self, rsu: Path, logs: Path) -> None:
+    def download(self, rsu: Path, logs: Path, *, fleet_observer: list | None = None) -> None:
         """Send a signed application to the boot loader, which waits for it on the UART."""
         command = [sys.executable, TOOLS / "test_uart_download_rx72n.py", "--rsu", rsu,
                    "--port", self.uart, "--baud", self.baud, "--timeout", 420, "--post-tx-wait", 120,
@@ -188,7 +189,11 @@ class Board:
                    "--success-message", "jump to user program", "--success-timeout", 90, "--strict-success"]
         if self.name in ("rx65n", "rx671"):
             command += ["--ack-each-chunk", "--send-chunk-size", 32768, "--ack-prefix", "installing firmware..."]
-        self.run(command, timeout=700, label="send the signed application over UART", log=logs / "uart-download.log")
+        if fleet_observer is None:
+            self.run(command, timeout=700, label="send the signed application over UART", log=logs / "uart-download.log")
+        else:
+            self.run([*fleet_observer, "--", *command[2:]], timeout=2200,
+                     label="install and observe Fleet Provisioning on the UART", log=logs / "observe.log")
 
 
 def endpoint(registry: dict, tls: str) -> str:
@@ -509,7 +514,8 @@ def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
         rxci_aws.sweep(session, prefix=rxci_aws.owner())
 
 
-def install_rx671(registry: dict, board: Board, kind: str, common: Path, app: Path, logs: Path) -> None:
+def install_rx671(registry: dict, board: Board, kind: str, common: Path, app: Path, logs: Path,
+                  *, fleet_observer: list | None = None) -> None:
     """Decrypt the application (it carries credentials) just for the install."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -519,7 +525,7 @@ def install_rx671(registry: dict, board: Board, kind: str, common: Path, app: Pa
     with tempfile.TemporaryDirectory(prefix="rxci-") as folder:
         rsu = Path(folder) / "app.rsu"
         rsu.write_bytes(AESGCM(key).decrypt(blob[:12], blob[12:], b"rxci"))
-        board.install(common, app, logs, rsu=rsu)
+        board.install(common, app, logs, rsu=rsu, fleet_observer=fleet_observer)
 
 
 def erase_application(board: Board) -> None:
@@ -533,7 +539,6 @@ def fleet_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Pa
     import rxci_aws
 
     common, app = builds
-    install_rx671(registry, board, "fleet", common, app, logs)
     observe = [sys.executable, TOOLS / "test_fleet_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
                "--timeout", 900, "--reset-cmd", board.reset_command(), "--app-reset-retries", 2,
                "--label", f"RX671/Type 1YN {('TSIP' if test['backend'] == 'tsip' else 'software')}",
@@ -541,7 +546,7 @@ def fleet_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Pa
                "--junit-output", logs / "fleet-junit.xml"]
     observe += [*require_tls(test), "--minimum-tls-handshakes", 2]
     try:
-        board.run(observe, timeout=1500, label="observe Fleet Provisioning on the UART", log=logs / "observe.log")
+        install_rx671(registry, board, "fleet", common, app, logs, fleet_observer=observe)
     finally:
         try:
             erase_application(board)
