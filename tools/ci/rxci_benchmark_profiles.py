@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 import rxci_build
+from rxci_benchmark_diagnostics import redact_text
 
 
 CERTIFICATE = "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM"
@@ -40,7 +41,7 @@ def yaml_string(repo, name):
     return matches[0]
 
 
-def invoke(repo, argv, *, env=None, log=None, timeout=1500, pass_fds=()):
+def invoke(repo, argv, *, env=None, log=None, timeout=1500, pass_fds=(), accepted_exit_codes=(0,)):
     # Upstream tools write peer addresses, UART messages or command arguments.
     # Keep these files in the unexported job checkout.
     if log is None:
@@ -52,7 +53,7 @@ def invoke(repo, argv, *, env=None, log=None, timeout=1500, pass_fds=()):
                                     stdout=stream, stderr=subprocess.STDOUT, pass_fds=pass_fds)
         except subprocess.TimeoutExpired:
             raise RuntimeError(f"{log.stem} timed out") from None
-    if result.returncode:
+    if result.returncode not in accepted_exit_codes:
         raise RuntimeError(f"{log.name.removesuffix('.log')} failed (exit {result.returncode})")
 
 
@@ -94,6 +95,34 @@ def set_rx72n_observation_timeout(repo, seconds):
               + str(seconds + grace) + script[wait.end(2):])
     path.write_text(script, encoding="utf-8")
 
+
+def rx671_compiler_timeout(parent):
+    script = (parent / "tools/build_headless_rx671_wifi.ps1").read_text(encoding="utf-8")
+    seconds, = re.findall(r"(?m)^\s*\[int\]\$E2StudioTimeoutSeconds\s*=\s*([0-9]+)\s*,", script)
+    return seconds
+
+
+def invoke_compile(repo, argv, *, env):
+    """Show the headless wrapper and compiler output regardless of the exit status."""
+    console = repo / "compile.log"
+    try:
+        invoke(repo, argv, env=env, log=console)
+    finally:
+        # Local generated C headers escape the Wi-Fi passphrase as a string.
+        passphrase = env.get(WIFI[1], "")
+        escaped = passphrase.replace("\\", "\\\\").replace('"', '\\"')
+        for path in (console, repo / "rx671_wifi_e2studio_build.log", repo / "e2studio_build.log"):
+            if not path.is_file():
+                continue
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                print(f"Could not read {path.name}", flush=True)
+                continue
+            print(f"--- {path.name} ---", flush=True)
+            print(redact_text(text, (passphrase, escaped)), flush=True)
+
+
 def build_firmware(repo, parent, firmware, entry, registry, peer):
     project = entry["project_id"]
     profile = entry["variant"]
@@ -114,10 +143,10 @@ def build_firmware(repo, parent, firmware, entry, registry, peer):
                     raise ValueError("TLS 1.3 throughput compiler configuration anchor is ambiguous")
                 define = b'<listOptionValue builtIn="false" value="LANBENCH_TLS13_SOFTWARE_THROUGHPUT=1"/>'
                 metadata.write_bytes(text.replace(anchor, anchor + define))
-            invoke(repo, ["pwsh", "-NoProfile", "-File", parent / "tools/build_rx_e2studio_project.ps1",
+            invoke_compile(repo, ["pwsh", "-NoProfile", "-File", parent / "tools/build_rx_e2studio_project.ps1",
                           "-Executable", cli, "-Workspace", workspace, "-ProjectPath", repo,
                           "-OutputLog", repo / "e2studio_build.log", "-TimeoutSeconds", "1200",
-                          "-ExpectedOutputs", mot], env=env, log=repo / "compile.log")
+                          "-ExpectedOutputs", mot], env=env)
             env["MBEDTLS_BUILD_VARIANT"] = profile
             invoke(repo, ["pwsh", "-NoProfile", "-File", "tools/ci/write_benchmark_manifest.ps1",
                           "-ProjectRoot", repo, "-OutputPath", firmware / "upstream.json"],
@@ -128,13 +157,12 @@ def build_firmware(repo, parent, firmware, entry, registry, peer):
                 raise ValueError("Missing the pipeline's BG96 peer")
             env.update(RX65N_BG96_PEER_HOST=peer["host"], RX65N_BG96_PEER_PORT=str(peer["port"]))
             # PowerShell -File cannot pass a Boolean parameter as a native string.
-            invoke(repo, ["pwsh", "-NoProfile", "-Command",
+            invoke_compile(repo, ["pwsh", "-NoProfile", "-Command",
                           "& ./tools/ci/build_bg96_benchmark.ps1 -Executable $env:E2STUDIO_CLI "
                           "-Workspace $env:RXCI_BENCH_WORKSPACE -OutputLog ./e2studio_build.log "
                           "-ServerHost $env:RX65N_BG96_PEER_HOST -ServerPort $env:RX65N_BG96_PEER_PORT "
                           "-HardwareRequested $true"],
-                   env={**env, "E2STUDIO_CLI": cli, "RXCI_BENCH_WORKSPACE": str(workspace)},
-                   log=repo / "compile.log")
+                   env={**env, "E2STUDIO_CLI": cli, "RXCI_BENCH_WORKSPACE": str(workspace)})
         else:
             software = project == 212
             if not all(os.environ.get(name) for name in WIFI):
@@ -150,12 +178,13 @@ def build_firmware(repo, parent, firmware, entry, registry, peer):
                       else "tools/build_rx671_benchmark_profile.ps1")
             project_path = yaml_string(repo, "PROJECT_REL_PATH")
             mot = repo / project_path / "HardwareDebug" / (yaml_string(repo, "PROJECT_NAME") + ".mot")
-            invoke(repo, ["pwsh", "-NoProfile", "-File", script, "-ProjectRoot", repo,
-                          "-Profile", profile, "-E2Studio", cli, "-Workspace", workspace,
+            timeout = ["-E2StudioTimeoutSeconds", rx671_compiler_timeout(parent)] if project == 221 else []
+            invoke_compile(repo, ["pwsh", "-NoProfile", "-File", script, "-ProjectRoot", repo,
+                          "-Profile", profile, "-E2Studio", cli, "-Workspace", workspace, *timeout,
                           "-LanbenchHost", yaml_string(repo, prefix + "_HOST"),
                           "-LanbenchBytes", yaml_string(repo, prefix + "_BYTES"),
                           "-StartDelayMs", yaml_string(repo, prefix + "_START_DELAY_MS")],
-                   env=env, log=repo / "compile.log")
+                   env=env)
         sign(parent, mot, firmware, entry, registry, work)
 
 
@@ -326,7 +355,8 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
     script = ("tools/ci/rx671_software_lanbench_uart.py" if project == 212 else "tools/ci/rx671_lanbench_uart.py")
     invoke(repo, [*interpreter, script, *uart, *options, "--output-log", repo / "lanbench.log",
                   "--summary-json", logs / "summary.json", "--junit-output", logs / "junit.xml"],
-           env=env, timeout=process_timeout, log=repo / "observe.log")
+           env=env, timeout=process_timeout, log=repo / "observe.log",
+           accepted_exit_codes=(0, 1) if project == 221 else (0,))
 
 
 def peer_action(repo, action, path, pipeline):

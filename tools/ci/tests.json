@@ -151,6 +151,7 @@
     "rx671:tsip:tls12:fleet": "IREF-FLEET-011",
     "rx671:tsip:tls13:fleet": "IREF-FLEET-012"
   },
+  "benchmark_thresholds": {"rx671:tsip:single_kbps": 22000},
   "benchmarks": [
     {
       "name": "rx72n:sw:speed",
