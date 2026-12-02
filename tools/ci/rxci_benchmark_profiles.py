@@ -1,4 +1,5 @@
 """Build and measure the existing non-TLS-1.2 RX72N, BG96 and RX671 profiles."""
+import ast
 import contextlib
 import hashlib
 import importlib.util
@@ -17,6 +18,13 @@ import rxci_build
 
 CERTIFICATE = "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM"
 WIFI = ("SAFFTI_001_WIFI_SSID", "SAFFTI_001_WIFI_PASSPHRASE")
+
+# The pinned TSIP builder enables AWS_IOT_MQTT_ENABLE whenever any of these
+# certificate inputs are present. A LAN-only build must inherit none of them.
+RX671_MQTT_BUILD_SELECTORS = (
+    "RX671_EK_AWS_IOT_CERT_PEM", "RX671_EK_AWS_IOT_CERT_PEM_FILE",
+    "AWS_IOT_CERT_PEM", "AWS_IOT_CERT_FILE",
+)
 
 
 def read_json(path):
@@ -48,12 +56,52 @@ def invoke(repo, argv, *, env=None, log=None, timeout=1500, pass_fds=()):
         raise RuntimeError(f"{log.name.removesuffix('.log')} failed (exit {result.returncode})")
 
 
+
+def rx72n_observation_seconds(repo, manifest):
+    """Budget 178's full single- and dual-stream matrix from its pinned sources."""
+    source = repo / ("Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/"
+                     "src/application_code/network_benchmark.c")
+    defines = dict(re.findall(r"(?m)^#define[ 	]+(LANBENCH_[A-Z_]+)[ 	]+\([ 	]*([0-9]+)U[ 	]*\)",
+                              source.read_text(encoding="utf-8")))
+    summary = ast.parse((repo / "tools/ci/summarize_lanbench.py").read_text(encoding="utf-8"))
+    expected = {"SINGLE_CONDITIONS", "DUAL_CONDITIONS"}
+    phases = {target.id: len(ast.literal_eval(statement.value))
+              for statement in summary.body if isinstance(statement, ast.Assign)
+              for target in statement.targets if isinstance(target, ast.Name) and target.id in expected}
+    workload = manifest["measurement_settings"]
+    runs = workload["NETWORK_BENCH_WARMUP_RUNS"] + workload["NETWORK_BENCH_MEASURED_RUNS"]
+    single, dual = phases["SINGLE_CONDITIONS"], phases["DUAL_CONDITIONS"]
+    io_budget = int(defines["LANBENCH_SOCKET_TIMEOUT_MS"])
+    quiet = int(defines["LANBENCH_CPU_QUIET_WINDOW_MS"])
+    # Allow one I/O interval per stream, including the second-worker wait,
+    # and a quiet window per run. The extra two minutes cover reset/network startup
+    # and small protocol/processing delays. This is a budget, not a throughput floor.
+    budget = (int(defines["LANBENCH_START_DELAY_MS"]) + 120_000
+              + runs * (io_budget * (single + 2 * dual) + quiet * (single + dual)))
+    return (budget + 999) // 1000
+
+
+def set_rx72n_observation_timeout(repo, seconds):
+    """Adapt the monitor and its wait in the disposable pinned 178 checkout."""
+    path = repo / "tools/measure.py"
+    script = path.read_text(encoding="utf-8")
+    monitor, = re.finditer(r'("--timeout", )"([0-9]+)"(, "--log", str\(uart_log\))', script)
+    wait, = re.finditer(r"(monitor\.wait\(timeout=)([0-9]+)(\))", script)
+    grace = int(wait[2]) - int(monitor[2])
+    if grace <= 0:
+        raise ValueError("178 monitor wait must allow the observer to exit")
+    script = (script[:monitor.start(2)] + str(seconds) + script[monitor.end(2):wait.start(2)]
+              + str(seconds + grace) + script[wait.end(2):])
+    path.write_text(script, encoding="utf-8")
+
 def build_firmware(repo, parent, firmware, entry, registry, peer):
     project = entry["project_id"]
     profile = entry["variant"]
     cli = os.environ.get("E2STUDIO_CLI") or registry["e2studio_cli"]
     env = {**os.environ, "CI_PROJECT_DIR": str(repo)}
-    with tempfile.TemporaryDirectory(prefix="rxbench-", dir=registry["workspace_root"]) as work:
+    job = os.environ.get("CI_JOB_ID")
+    prefix = f"rxbench-{job}-" if job else "rxbench-"
+    with tempfile.TemporaryDirectory(prefix=prefix, dir=registry["workspace_root"]) as work:
         work = Path(work)
         workspace = work / "e2"
         if project == 190:
@@ -95,6 +143,9 @@ def build_firmware(repo, parent, firmware, entry, registry, peer):
             for suffix, source in zip(("SSID", "PASSPHRASE"), WIFI, strict=True):
                 env[f"{prefix}_WIFI_{suffix}"] = os.environ[source]
                 env[f"RX671_EK_WIFI_{suffix}"] = os.environ[source]
+            if project == 221:
+                for name in RX671_MQTT_BUILD_SELECTORS:
+                    env.pop(name, None)
             script = ("tools/build_rx671_software_benchmark.ps1" if software
                       else "tools/build_rx671_benchmark_profile.ps1")
             project_path = yaml_string(repo, "PROJECT_REL_PATH")
@@ -174,15 +225,8 @@ def measure_firmware(repo, parent, firmware, logs, entry, registry, peer, finish
         certificate = Path(os.environ.get(CERTIFICATE, ""))
         if not certificate.is_file():
             raise ValueError(f"{CERTIFICATE} must be a GitLab file variable")
-    if project in (212, 221):
-        prefix = "RX671_SOFTWARE_BENCHMARK" if project == 212 else "RX671_BENCHMARK"
-        host = yaml_string(repo, prefix + "_HOST")
-        for port in ((5001, 5443) if project == 212 else (5001,) if variant == "tcp" else (5443,)):
-            try:
-                with socket.create_connection((host, port), timeout=5):
-                    pass
-            except OSError:
-                raise RuntimeError("LAN benchmark peer is unavailable") from None
+    if project == 212:
+        check_lanbench_peer(repo, "RX671_SOFTWARE_BENCHMARK_HOST")
 
     from install_normal_boot import check_bench_lease, check_ci_identity, check_devices
 
@@ -191,6 +235,8 @@ def measure_firmware(repo, parent, firmware, logs, entry, registry, peer, finish
     check_bench_lease(board.target, fd)
     check_ci_identity(board.target)
     check_devices(board.target)
+    if project == 221:
+        check_lanbench_peer(repo, "RX671_BENCHMARK_HOST")
     env = {**os.environ, "DEVICE_LOCK_ALREADY_HELD": "true", "DEVICE_LOCK_HELD_FD": str(fd),
            "TSIP_DEVICE_LOCK_HELD": "true", "CI_PROJECT_DIR": str(repo)}
     def stop(_number, _frame):
@@ -241,23 +287,46 @@ def measure_firmware(repo, parent, firmware, logs, entry, registry, peer, finish
             state.unlink()
 
 
+def check_lanbench_peer(repo, variable):
+    host = yaml_string(repo, variable)
+    for port in (5001, 5443):
+        try:
+            with socket.create_connection((host, port), timeout=5):
+                pass
+        except OSError:
+            raise RuntimeError("LAN benchmark peer is unavailable") from None
+
+
 def measure_rx671(repo, logs, board, project, variant, env, fd):
     uart = ["--port", board.uart, "--baud", str(board.baud)]
+    interpreter = [sys.executable]
+    options = []
+    process_timeout = 450
     if project == 221:
+        interpreter.append("-u")
+        observe_seconds = int(yaml_string(repo, "RX671_BENCHMARK_TIMEOUT_SECONDS"))
+        if observe_seconds <= 0:
+            raise ValueError("RX671_BENCHMARK_TIMEOUT_SECONDS must be positive")
+        options = ["--profile", variant, "--timeout", str(observe_seconds)]
+        provision_seconds = int(yaml_string(repo, "RX671_TSIP_PROVISION_TIMEOUT_SECONDS"))
+        chunk_size = yaml_string(repo, "RX671_TSIP_PROVISION_CHUNK_SIZE")
+        process_timeout = observe_seconds + 30  # Let the observer write its summary and exit.
         if variant != "tcp":
-            invoke(repo, [sys.executable, "tools/provision.py", *uart, "--thing-name", "lanbenchd",
+            invoke(repo, [*interpreter, "tools/provision.py", *uart, "--thing-name", "lanbenchd",
                           "--endpoint", "lanbenchd.local", "--cert", os.environ[CERTIFICATE],
                           "--cert-only", "--reset-cmd", board.reset_command(), "--no-reset", "--quiet"],
                    env=env, log=repo / "certificate.log", timeout=300, pass_fds=(fd,))
         reset = (["--reset-cmd", board.reset_command(), "--provision-if-prepare-fails"] if variant == "tcp" else [])
-        invoke(repo, [sys.executable, "tools/provision_tsip_over_uart.py", "--target", "rx671",
-                      "--root-ca", "lanbenchd", *uart, "--chunk-size", "128", "--timeout", "180",
+        invoke(repo, [*interpreter, "tools/provision_tsip_over_uart.py", "--target", "rx671",
+                      "--root-ca", "lanbenchd", *uart, "--chunk-size", chunk_size, "--timeout", str(provision_seconds),
                       *reset, "--reset-after"], env=env, log=repo / "provision.log", timeout=400, pass_fds=(fd,))
+    if project == 212:
+        # Like standalone CI, open the UART before releasing/resetting the MCU.
+        options = ["--reset-command", board.reset_command()]
     script = ("tools/ci/rx671_software_lanbench_uart.py" if project == 212 else "tools/ci/rx671_lanbench_uart.py")
-    profile = [] if project == 212 else ["--profile", variant]
-    invoke(repo, [sys.executable, script, *uart, *profile, "--output-log", repo / "lanbench.log",
+    invoke(repo, [*interpreter, script, *uart, *options, "--output-log", repo / "lanbench.log",
                   "--summary-json", logs / "summary.json", "--junit-output", logs / "junit.xml"],
-           env=env, timeout=450, log=repo / "observe.log")
+           env=env, timeout=process_timeout, log=repo / "observe.log")
 
 
 def peer_action(repo, action, path, pipeline):

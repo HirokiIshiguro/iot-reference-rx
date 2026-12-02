@@ -159,7 +159,7 @@
       "variant": "speed",
       "project_id": 178,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/mbedtls",
-      "commit": "3d0655902cba20f87aff120426dd2d7339b996c5",
+      "commit": "1f5fda6e787f6c8c4c780659acefbf0da7a6df14",
       "conditions": [
         "BENCH-01",
         "BENCH-02",

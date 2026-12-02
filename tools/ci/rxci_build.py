@@ -37,6 +37,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from rxci_runner import CACHE_KEY, CACHE_MAX_BYTES, cache_lock, cleanup, is_link, job_workspace, remove_directory, tree_bytes
+
 ROOT = Path(__file__).resolve().parents[2]
 SIGNING_KEY = ROOT / "sample_keys" / "secp256r1.privatekey"
 
@@ -60,17 +62,27 @@ def run(command: list, *, timeout: int, env: dict | None = None) -> None:
 
 def workspace(registry: dict, name: str) -> Path:
     """Short, job-local e2 studio workspace (long paths break CC-RX builds)."""
-    job = os.environ.get("CI_JOB_ID", "local")
-    path = Path(registry["workspace_root"]) / f"rxci-{job}-{name}"
-    shutil.rmtree(path, ignore_errors=True)
+    path = job_workspace(registry, name)
+    remove_directory(path)
     return path
 
 
-def init_nested_dependencies() -> None:
-    """Fetch the submodules of the submodules, as the headless build scripts do at their start."""
-    run(["pwsh", "-NoProfile", "-Command",
-         f". '{ROOT / 'tools' / 'rx_e2studio_cli.ps1'}'; Initialize-RxBuildDependencies -ProjectRoot '{ROOT}'"],
-        timeout=900)
+def dependency_include():
+    # The runner keeps access settings in a file that new checkouts do not inherit.
+    return subprocess.run(["git", "config", "--get", "include.path"], cwd=ROOT,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def init_nested_dependencies(root: Path = ROOT, *, verify: bool = False) -> None:
+    """Fetch nested sources with the same helper that starts the headless builds."""
+    env = {**os.environ, "RXCI_DEPENDENCY_ROOT": str(root), "RXCI_DEPENDENCY_INCLUDE": dependency_include()}
+    command = (
+        "$helper = Join-Path $env:RXCI_DEPENDENCY_ROOT 'tools/rx_e2studio_cli.ps1'; . $helper; "
+        "Initialize-RxBuildDependencies -ProjectRoot $env:RXCI_DEPENDENCY_ROOT "
+        "-GitConfigInclude $env:RXCI_DEPENDENCY_INCLUDE"
+    )
+    run(["pwsh", "-NoProfile", "-Command", command + (" -VerifyPins" if verify else "")],
+        timeout=900, env=env)
 
 
 def keep_logs(folder: Path, out: Path) -> None:
@@ -144,7 +156,7 @@ def build_common(registry: dict, board: str, out: Path) -> None:
         if board == "rx671":
             publish(out, {"bootloader.mot": build_rx671_bootloader(registry, work)})
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        cleanup(work)
 
 
 def tls_arguments(backend: str, tls: str, flag: str) -> list[str]:
@@ -166,7 +178,7 @@ def build_rx72n_ota(registry: dict, backend: str, tls: str, out: Path) -> None:
              "--code-sign-cert-out", work / "codesign_cert.pem"], timeout=1800)
         publish(out, {"candidate.rsu": work / "candidate.rsu", "codesign_cert.pem": work / "codesign_cert.pem"})
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        cleanup(work)
 
 
 def build_rx65n_app(registry: dict, backend: str, tls: str, kind: str, out: Path) -> None:
@@ -196,7 +208,7 @@ def build_rx65n_app(registry: dict, backend: str, tls: str, kind: str, out: Path
         if log.is_file():
             out.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(log, out / "e2studio_build.log")
-        shutil.rmtree(work, ignore_errors=True)
+        cleanup(work)
 
 
 def build_rx671_ota(registry: dict, tls: str, out: Path, backend: str = "software") -> None:
@@ -235,7 +247,7 @@ def build_rx671_ota(registry: dict, tls: str, out: Path, backend: str = "softwar
     finally:
         keep_logs(work, out)
         shutil.rmtree(bundle, ignore_errors=True)
-        shutil.rmtree(work, ignore_errors=True)
+        cleanup(work)
 
 
 def image_key(registry: dict, board: str, kind: str) -> bytes:
@@ -274,7 +286,7 @@ def build_rx65n_ota(registry: dict, backend: str, tls: str, out: Path) -> None:
                       "codesign_cert.pem": work / "out" / "bg96_ota_codesign_cert.pem"})
     finally:
         keep_logs(work / "out", out)
-        shutil.rmtree(work, ignore_errors=True)
+        cleanup(work)
 
 
 def build_rx671_app(registry: dict, backend: str, tls: str, kind: str, out: Path) -> None:
@@ -338,7 +350,7 @@ def build_rx671_app(registry: dict, backend: str, tls: str, kind: str, out: Path
         keep_map(mot.with_suffix(".map"), out)
         subprocess.run(["git", "clean", "-fdxq", "--", str(sources)], cwd=ROOT, check=False)
         shutil.rmtree(mot.parent, ignore_errors=True)
-        shutil.rmtree(work, ignore_errors=True)
+        cleanup(work)
 
 
 def build_rx72n_app(registry: dict, backend: str, tls: str, kind: str, out: Path) -> None:
@@ -378,7 +390,7 @@ def build_rx72n_app(registry: dict, backend: str, tls: str, kind: str, out: Path
         if log.is_file():
             out.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(log, out / "e2studio_build.log")
-        shutil.rmtree(work, ignore_errors=True)
+        cleanup(work)
 
 
 def cache_key(registry: dict, variant: str) -> str:
@@ -415,47 +427,50 @@ def store(entry: Path, out: Path) -> None:
     (out / "build.json").write_text(json.dumps({
         "job": os.environ.get("CI_JOB_ID", "local"), "pipeline": os.environ.get("CI_PIPELINE_ID", "local"),
         "commit": os.environ.get("CI_COMMIT_SHA", "local"), "inputs": entry.name}, indent=2) + "\n", encoding="utf-8")
-    entry.parent.mkdir(parents=True, exist_ok=True)
     temporary = entry.with_name(f"{entry.name}.{os.environ.get('CI_JOB_ID', os.getpid())}.tmp")
-    shutil.rmtree(temporary, ignore_errors=True)
-    shutil.copytree(out, temporary)
-    shutil.rmtree(entry, ignore_errors=True)
-    try:
-        temporary.rename(entry)
-    except OSError:
-        # Another job stored a build of the same inputs at this moment; that one serves just as well.
-        shutil.rmtree(temporary, ignore_errors=True)
-    for old in stored_builds(entry.parent)[CACHE_ENTRIES:]:
-        shutil.rmtree(old, ignore_errors=True)
-
-
-def stored_builds(folder: Path) -> list[Path]:
-    """Finished builds in the cache folder, newest first.
-
-    Several build jobs use the folder at the same time, so an entry can appear or disappear
-    between listing and looking at it.
-    """
-    found = []
-    for path in folder.iterdir():
-        if path.name.endswith(".tmp"):
-            continue          # a build that another job is storing right now
+    if tree_bytes(out) <= CACHE_MAX_BYTES:
+        remove_directory(temporary)
         try:
-            if path.is_dir():
-                found.append((path.stat().st_mtime, path))
-        except OSError:
-            continue          # removed by another job in the meantime
-    return [path for _, path in sorted(found, key=lambda item: item[0], reverse=True)]
+            shutil.copytree(out, temporary)
+            remove_directory(entry)
+            temporary.rename(entry)
+        finally:
+            cleanup(temporary)
+    trim_cache(entry.parent)
+
+
+def trim_cache(folder: Path) -> None:
+    """Keep the newest complete entries within both retention limits."""
+    entries = []
+    for path in folder.iterdir():
+        if re.fullmatch(CACHE_KEY, path.name):
+            info = path.lstat()
+            if path.is_dir() and not is_link(info):
+                entries.append((info.st_mtime, path))
+    remaining_bytes = CACHE_MAX_BYTES
+    retained = 0
+    for _, path in sorted(entries, reverse=True):
+        size = tree_bytes(path)
+        if retained >= CACHE_ENTRIES or size > remaining_bytes:
+            remove_directory(path)
+        else:
+            remaining_bytes -= size
+            retained += 1
 
 
 def fetch_dependencies() -> None:
     """Clone the pinned dependencies. The job checked out only this repository."""
     if not os.environ.get("CI") or os.environ.get("RXCI_BENCHMARK_COMMON"):
         return          # local and benchmark checkouts already have their dependencies
-    include = subprocess.run(["git", "config", "--get", "include.path"], cwd=ROOT, capture_output=True,
-                             text=True).stdout.strip()
-    # The runner keeps its access settings for this GitLab in a file that clones do not inherit.
+    fetch_source_dependencies(ROOT, depth=20)
+
+
+def fetch_source_dependencies(root: Path, *, depth: int) -> None:
+    """Fetch the parent's top-level gitlinks without recursing into them."""
+    include = dependency_include()
     access = ["-c", f"include.path={include}"] if include else []
-    run(["git", *access, "submodule", "update", "--init", "--depth", "20", "--jobs", "8"], timeout=1500)
+    run(["git", "-C", root, *access, "submodule", "update", "--init",
+         "--depth", depth, "--jobs", "8"], timeout=1500)
 
 
 def build(registry: dict, variant: str, out: Path) -> None:
@@ -463,12 +478,16 @@ def build(registry: dict, variant: str, out: Path) -> None:
         raise SystemExit(f"Unknown board in build variant: {variant}")
     key = "" if os.environ.get("RXCI_BENCHMARK_COMMON") else cache_key(registry, variant)
     entry = Path(registry["workspace_root"]) / "rxci-build-cache" / key if key else None
-    if entry and os.environ.get("RXCI_REBUILD") != "1" and restore(entry, out):
-        return
+    if entry:
+        with cache_lock(entry.parent):
+            if entry.is_dir() and not is_link(entry.lstat()) and os.environ.get("RXCI_REBUILD") != "1":
+                if restore(entry, out):
+                    return
     fetch_dependencies()
     build_from_source(registry, variant, out)
     if entry:
-        store(entry, out)
+        with cache_lock(entry.parent):
+            store(entry, out)
 
 
 def build_from_source(registry: dict, variant: str, out: Path) -> None:

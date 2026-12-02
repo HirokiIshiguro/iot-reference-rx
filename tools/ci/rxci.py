@@ -47,7 +47,7 @@ STS_WAIT_SECONDS = 20
 # --------------------------------------------------------------------------
 
 def enter_venv() -> None:
-    """Re-run this tool inside a virtualenv that has tools/ci/requirements.txt.
+    """Re-run the calling CLI inside a virtualenv that has tools/ci/requirements.txt.
 
     The virtualenv is kept per runner user and rebuilt only when the requirements
     change. Windows runners use their own Python and are left alone.
@@ -71,7 +71,7 @@ def enter_venv() -> None:
                             "-r", str(requirements)], check=True)
             (venv / "ready").write_text(digest)
     os.environ["RXCI_VENV"] = "1"
-    os.execv(str(python), [str(python), str(Path(__file__).resolve()), *sys.argv[1:]])
+    os.execv(str(python), [str(python), str(Path(sys.argv[0]).resolve()), *sys.argv[1:]])
 
 
 # --------------------------------------------------------------------------
@@ -251,6 +251,21 @@ def benchmark_boards(registry: dict, profile: str, board: str, whole_boards: boo
     return [name for name in boards if any(entry["board"] == name for entry in registry.get("benchmarks", []))]
 
 
+RUNNER_TOOL = "tools/ci/rxci_runner.py"
+RUNNER_SWEEP = "sweep Windows build directories"
+RUNNER_CLEANUP = [f"python {RUNNER_TOOL} cleanup"]
+# Keep the runner's original TEMP in after_script. Point compiler children in the
+# main script at a short directory owned by this job.
+RUNNER_PREPARE = [
+    f"$rxTemp = python {RUNNER_TOOL} prepare",
+    "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+    "$env:TEMP = $rxTemp",
+    "$env:TMP = $rxTemp",
+    "$env:TMPDIR = $rxTemp",
+]
+RUNNER_CLEAN_CHECKOUT = {"FF_ENABLE_JOB_CLEANUP": "true", "GIT_STRATEGY": "clone"}
+
+
 BENCHMARK_TOOL = "tools/ci/rxci_benchmark.py"
 
 
@@ -263,14 +278,16 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
     shallow = {"GIT_STRATEGY": "fetch", "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"}
     windows = {
         "tags": registry["runners"]["build"], "timeout": "50 minutes",
-        "variables": {**shallow, "GIT_CLONE_PATH": "$CI_BUILDS_DIR/rx-$CI_PROJECT_ID/$CI_RUNNER_ID-$CI_CONCURRENT_ID",
+        "variables": {**shallow, **RUNNER_CLEAN_CHECKOUT,
+                      "GIT_CLONE_PATH": "$CI_BUILDS_DIR/rx-$CI_PROJECT_ID/$CI_RUNNER_ID-$CI_CONCURRENT_ID",
                       "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
                       "GIT_CONFIG_KEY_1": "core.autocrlf", "GIT_CONFIG_VALUE_1": "false"},
     }
     jobs[source_job] = {
         **windows, "stage": "build", "resource_group": lane(0),
-        "needs": [{"job": "check", "artifacts": False}],
-        "script": [f"python {BENCHMARK_TOOL} prepare"],
+        "needs": [{"job": "check", "artifacts": False}, {"job": RUNNER_SWEEP, "artifacts": False}],
+        "script": [*RUNNER_PREPARE, f"python {BENCHMARK_TOOL} prepare"],
+        "after_script": RUNNER_CLEANUP,
     }
     builds = []
     measurements = []
@@ -319,7 +336,8 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
         jobs[build] = {
             **windows, "stage": "build", "resource_group": build_lane,
             "needs": dependencies,
-            "script": [f"python {BENCHMARK_TOOL} build {name}"],
+            "script": [*RUNNER_PREPARE, f"python {BENCHMARK_TOOL} build {name}"],
+            "after_script": RUNNER_CLEANUP,
             "artifacts": {"access": "none", "paths": [f"{output}/firmware/"], "expire_in": "3 days"},
         }
         jobs[measure] = {
@@ -406,6 +424,14 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
     def lane(index):
         return f"{registry['build_resource_group']}-{index % lanes + 1}"
 
+    if variants or bench_entries:
+        jobs[RUNNER_SWEEP] = {
+            "stage": "build", "tags": registry["runners"]["build"], "resource_group": lane(0),
+            "needs": [], "timeout": "10 minutes",
+            "variables": {**RUNNER_CLEAN_CHECKOUT, "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"},
+            "script": [f"python {RUNNER_TOOL} sweep"],
+        }
+
     for index, variant in enumerate(variants):
         jobs[f"build {variant}"] = {
             "stage": "build",
@@ -413,17 +439,18 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             # The build machine takes a few builds at a time. A lane is a resource group, so the
             # limit also holds across pipelines.
             "resource_group": lane(index),
-            "needs": [],
+            "needs": [{"job": RUNNER_SWEEP, "artifacts": False}],
             # A fresh clone keeps the line endings as committed (CC-RX needs them). The job checks out
             # only this repository: the build clones the dependencies itself, and only when it cannot
             # reuse an earlier build with the same inputs (rxci_build.py).
-            "variables": {"GIT_STRATEGY": "clone", "GIT_SUBMODULE_STRATEGY": "none",
+            "variables": {**RUNNER_CLEAN_CHECKOUT, "GIT_SUBMODULE_STRATEGY": "none",
                           "RXCI_REBUILD": "1" if rebuild or variant in shared_builds else "0",
                           "GIT_CONFIG_COUNT": "3",
                           "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
                           "GIT_CONFIG_KEY_1": "core.autocrlf", "GIT_CONFIG_VALUE_1": "false",
                           "GIT_CONFIG_KEY_2": "core.eol", "GIT_CONFIG_VALUE_2": "lf"},
-            "script": [f"python {TOOL} build {variant} --out out/{variant}"],
+            "script": [*RUNNER_PREPARE, f"python {TOOL} build {variant} --out out/{variant}"],
+            "after_script": RUNNER_CLEANUP,
             "artifacts": {"when": "always", "paths": [f"out/{variant}/"], "expire_in": "3 days"},
             "timeout": "50 minutes",
         }
@@ -486,7 +513,8 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
                 "tags": tags,
                 "needs": [],
                 "id_tokens": OIDC,
-                "variables": {"GIT_STRATEGY": "fetch", "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"},
+                "variables": {"GIT_STRATEGY": "fetch", "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1",
+                              **(RUNNER_CLEAN_CHECKOUT if role == "build" else {})},
                 "script": [f"{python} {TOOL} doctor --role {role}"],
             }
 

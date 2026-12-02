@@ -477,6 +477,182 @@ class RunVariableTests(unittest.TestCase):
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_prepare_uses_parent_dependency_scope_and_only_marks_success_ready(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+
+        import rxci_benchmark
+
+        with tempfile.TemporaryDirectory() as workspace:
+            root = Path(workspace)
+            commit = "a" * 40
+            seed = root / "rxci-bench-src-42"
+            ready = seed / ".git/rxci-benchmark-source.ready"
+
+            def checkout(destination, *_args):
+                (destination / ".git").mkdir(parents=True)
+
+            with (patch.dict(os.environ, {"CI_PIPELINE_ID": "42", "CI_PROJECT_PATH": "test/project",
+                                         "CI_SERVER_URL": "https://example.invalid"}),
+                  patch.object(rxci_benchmark, "check_parent", return_value=commit),
+                  patch.object(rxci_benchmark, "fetch_source", side_effect=checkout),
+                  patch.object(rxci_benchmark, "git"),
+                  patch.object(rxci_benchmark.rxci_build, "fetch_source_dependencies") as fetch,
+                  patch.object(rxci_benchmark.rxci_build, "init_nested_dependencies") as nested):
+                nested.side_effect = RuntimeError("submodule pins failed")
+                with self.assertRaisesRegex(RuntimeError, "submodule pins failed"):
+                    rxci_benchmark.prepare({"workspace_root": str(root)})
+                self.assertFalse(ready.exists())
+                nested.side_effect = None
+                rxci_benchmark.prepare({"workspace_root": str(root)})
+                fetch.assert_called_with(seed, depth=1)
+                nested.assert_called_with(seed, verify=True)
+                self.assertEqual(commit, ready.read_text(encoding="ascii"))
+
+    def test_recursive_git_status_logs_missing_required_submodule(self):
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+
+        pwsh = shutil.which("pwsh")
+        if not pwsh:
+            self.skipTest("PowerShell is required for the dependency helper")
+        helper = Path(__file__).resolve().parents[2] / "tools/rx_e2studio_cli.ps1"
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*args):
+                subprocess.run(["git", *args], cwd=directory, check=True, capture_output=True)
+
+            git("init", "-q")
+            (Path(directory) / ".gitmodules").write_text(
+                '[submodule "checked"]\n path = expected\n url = https://example.invalid/expected\n',
+                encoding="utf-8",
+            )
+            git("add", ".gitmodules")
+            git("update-index", "--add", "--cacheinfo", f"160000,{'a' * 40},expected")
+            env = {**os.environ, "RXCI_TEST_REPO": directory, "RXCI_TEST_HELPER": str(helper)}
+            command = [pwsh, "-NoProfile", "-Command",
+                       ". $env:RXCI_TEST_HELPER; Assert-RxSubmodulePins "
+                       "-Repository $env:RXCI_TEST_REPO -Recursive"]
+            missing = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertNotEqual(0, missing.returncode)
+            self.assertIn(f"-{'a' * 40} expected", missing.stderr)
+            git("config", "submodule.checked.update", "none")
+            allowed = subprocess.run(command, env=env, text=True, capture_output=True)
+            self.assertEqual(0, allowed.returncode, allowed.stderr)
+
+    def test_221_observer_uses_the_pinned_yaml_timeout(self):
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            board = SimpleNamespace(uart="fixture", baud=115200, reset_command=lambda: "fixture reset")
+            for seconds in (300, 360):
+                with self.subTest(seconds=seconds):
+                    (repo / ".gitlab-ci.yml").write_text(
+                        f'variables:\n  RX671_BENCHMARK_TIMEOUT_SECONDS: "{seconds}"\n'
+                        '  RX671_TSIP_PROVISION_TIMEOUT_SECONDS: "30"\n'
+                        '  RX671_TSIP_PROVISION_CHUNK_SIZE: "128"\n', encoding="utf-8",
+                    )
+                    with patch.object(rxci_benchmark_profiles, "invoke") as invoke:
+                        rxci_benchmark_profiles.measure_rx671(repo, repo, board, 221, "tcp", {}, 9)
+                    observer = invoke.call_args.args[1]
+                    self.assertEqual(str(seconds), observer[observer.index("--timeout") + 1])
+                    self.assertEqual(seconds + 30, invoke.call_args.kwargs["timeout"])
+                    provision = invoke.call_args_list[0].args[1]
+                    self.assertEqual("30", provision[provision.index("--timeout") + 1])
+                    self.assertEqual("128", provision[provision.index("--chunk-size") + 1])
+
+    def test_178_budget_counts_all_phases_and_updates_both_observer_timeouts(self):
+        import tempfile
+
+        from rxci_benchmark_profiles import rx72n_observation_seconds, set_rx72n_observation_timeout
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            firmware = repo / ("Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/"
+                               "src/application_code/network_benchmark.c")
+            firmware.parent.mkdir(parents=True)
+            firmware.write_text(
+                "#define LANBENCH_START_DELAY_MS ( 5000U )\n"
+                "#define LANBENCH_SOCKET_TIMEOUT_MS ( 30000U )\n"
+                "#define LANBENCH_CPU_QUIET_WINDOW_MS ( 1000U )\n", encoding="utf-8")
+            summary = repo / "tools/ci/summarize_lanbench.py"
+            summary.parent.mkdir(parents=True)
+            conditions = {str(n): str(n) for n in range(6)}
+            summary.write_text(f"SINGLE_CONDITIONS = {conditions!r}\nDUAL_CONDITIONS = {conditions!r}\n",
+                               encoding="utf-8")
+            measure = repo / "tools/measure.py"
+            measure.write_text(
+                'arguments = ["--timeout", "1200", "--log", str(uart_log)]\n'
+                'monitor.wait(timeout=1210)\n', encoding="utf-8")
+            manifest = {"measurement_settings": {"NETWORK_BENCH_WARMUP_RUNS": 1,
+                                                 "NETWORK_BENCH_MEASURED_RUNS": 5}}
+            seconds = rx72n_observation_seconds(repo, manifest)
+            self.assertEqual(3437, seconds)
+            set_rx72n_observation_timeout(repo, seconds)
+            script = measure.read_text(encoding="utf-8")
+            self.assertIn('"--timeout", "3437"', script)
+            self.assertIn("monitor.wait(timeout=3447)", script)
+            manifest["measurement_settings"]["NETWORK_BENCH_MEASURED_RUNS"] = 6
+            self.assertEqual(3989, rx72n_observation_seconds(repo, manifest))
+
+    def test_221_lan_build_omits_only_the_child_mqtt_configuration_selectors(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles as profiles
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            (repo / ".gitlab-ci.yml").write_text(
+                'variables:\n'
+                '  PROJECT_REL_PATH: "application"\n'
+                '  PROJECT_NAME: "fixture"\n'
+                '  RX671_BENCHMARK_HOST: "fixture.invalid"\n'
+                '  RX671_BENCHMARK_BYTES: "4096"\n'
+                '  RX671_BENCHMARK_START_DELAY_MS: "1000"\n', encoding="utf-8",
+            )
+            selectors = {name: "fixture" for name in (
+                "RX671_EK_AWS_IOT_CERT_PEM", "RX671_EK_AWS_IOT_CERT_PEM_FILE",
+                "AWS_IOT_CERT_PEM", "AWS_IOT_CERT_FILE",
+            )}
+            settings = {**selectors, **dict.fromkeys(profiles.WIFI, "fixture"),
+                        "RX671_EK_AWS_IOT_PRIVATE_KEY_PEM": "fixture-key-file"}
+            with (patch.dict(os.environ, settings),
+                  patch.object(profiles, "invoke") as invoke,
+                  patch.object(profiles, "sign") as sign):
+                profiles.build_firmware(repo, repo / "parent", repo / "firmware",
+                                        {"project_id": 221, "variant": "tcp", "board": "rx671"},
+                                        {"workspace_root": temporary, "e2studio_cli": "fixture"}, None)
+                env = invoke.call_args.kwargs["env"]
+                self.assertTrue(selectors.keys().isdisjoint(env))
+                self.assertTrue(selectors.keys() <= os.environ.keys())
+                self.assertEqual("fixture-key-file", os.environ["RX671_EK_AWS_IOT_PRIVATE_KEY_PEM"])
+                self.assertEqual("fixture", env["RX671_EK_WIFI_SSID"])
+                command = invoke.call_args.args[1]
+                self.assertEqual("tcp", command[command.index("-Profile") + 1])
+                self.assertEqual(repo / "application/HardwareDebug/fixture.mot", sign.call_args.args[1])
+
+    def test_212_uart_observer_opens_before_reset_as_in_standalone_ci(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles as profiles
+
+        board = SimpleNamespace(uart="fixture", baud=115200, reset_command=lambda: "fixture reset")
+        with patch.object(profiles, "invoke") as invoke:
+            profiles.measure_rx671(Path("."), Path("."), board, 212, "software-all", {}, 9)
+        command = invoke.call_args.args[1]
+        self.assertIn("tools/ci/rx671_software_lanbench_uart.py", command)
+        self.assertEqual("fixture reset", command[command.index("--reset-command") + 1])
+
     def test_selection_keeps_build_and_mr_without_measurements(self):
         registry = rxci.load_registry()
         self.assertEqual(["rx72n", "rx65n", "rx671"], rxci.benchmark_boards(registry, "full", "all", True, True))
