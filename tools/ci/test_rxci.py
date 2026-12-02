@@ -602,6 +602,57 @@ class BenchmarkTests(unittest.TestCase):
             manifest["measurement_settings"]["NETWORK_BENCH_MEASURED_RUNS"] = 6
             self.assertEqual(3989, rx72n_observation_seconds(repo, manifest))
 
+    def test_221_lan_build_omits_only_the_child_mqtt_configuration_selectors(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles as profiles
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            (repo / ".gitlab-ci.yml").write_text(
+                'variables:\n'
+                '  PROJECT_REL_PATH: "application"\n'
+                '  PROJECT_NAME: "fixture"\n'
+                '  RX671_BENCHMARK_HOST: "fixture.invalid"\n'
+                '  RX671_BENCHMARK_BYTES: "4096"\n'
+                '  RX671_BENCHMARK_START_DELAY_MS: "1000"\n', encoding="utf-8",
+            )
+            selectors = {name: "fixture" for name in (
+                "RX671_EK_AWS_IOT_CERT_PEM", "RX671_EK_AWS_IOT_CERT_PEM_FILE",
+                "AWS_IOT_CERT_PEM", "AWS_IOT_CERT_FILE",
+            )}
+            settings = {**selectors, **dict.fromkeys(profiles.WIFI, "fixture"),
+                        "RX671_EK_AWS_IOT_PRIVATE_KEY_PEM": "fixture-key-file"}
+            with (patch.dict(os.environ, settings),
+                  patch.object(profiles, "invoke") as invoke,
+                  patch.object(profiles, "sign") as sign):
+                profiles.build_firmware(repo, repo / "parent", repo / "firmware",
+                                        {"project_id": 221, "variant": "tcp", "board": "rx671"},
+                                        {"workspace_root": temporary, "e2studio_cli": "fixture"}, None)
+                env = invoke.call_args.kwargs["env"]
+                self.assertTrue(selectors.keys().isdisjoint(env))
+                self.assertTrue(selectors.keys() <= os.environ.keys())
+                self.assertEqual("fixture-key-file", os.environ["RX671_EK_AWS_IOT_PRIVATE_KEY_PEM"])
+                self.assertEqual("fixture", env["RX671_EK_WIFI_SSID"])
+                command = invoke.call_args.args[1]
+                self.assertEqual("tcp", command[command.index("-Profile") + 1])
+                self.assertEqual(repo / "application/HardwareDebug/fixture.mot", sign.call_args.args[1])
+
+    def test_212_uart_observer_opens_before_reset_as_in_standalone_ci(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles as profiles
+
+        board = SimpleNamespace(uart="fixture", baud=115200, reset_command=lambda: "fixture reset")
+        with patch.object(profiles, "invoke") as invoke:
+            profiles.measure_rx671(Path("."), Path("."), board, 212, "software-all", {}, 9)
+        command = invoke.call_args.args[1]
+        self.assertIn("tools/ci/rx671_software_lanbench_uart.py", command)
+        self.assertEqual("fixture reset", command[command.index("--reset-command") + 1])
+
     def test_selection_keeps_build_and_mr_without_measurements(self):
         registry = rxci.load_registry()
         self.assertEqual(["rx72n", "rx65n", "rx671"], rxci.benchmark_boards(registry, "full", "all", True, True))

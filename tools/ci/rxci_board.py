@@ -108,9 +108,7 @@ class Board:
         echo = " ".join(str(part) for part in command)
         for value in hide:
             echo = echo.replace(str(value), "<hidden>") if value else echo
-        target = getattr(self, "target", {})
-        identifiers = (target.get("e2lite"), target.get("hostname"))
-        echo = redact_text(echo, identifiers)
+        echo = redact_text(echo)
         print(f"+ {label or 'run'}: {echo}", flush=True)
         arguments = [str(part) for part in command]
         environment = {**os.environ, **env} if env else None
@@ -122,7 +120,7 @@ class Board:
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             encoding="utf-8", errors="replace")
                     if result.stdout:
-                        print(redact_text(result.stdout, identifiers), end="", flush=True)
+                        print(redact_text(result.stdout), end="", flush=True)
                     result.check_returncode()
                 else:
                     subprocess.run(arguments, cwd=ROOT, check=True, timeout=timeout, env=environment)
@@ -135,7 +133,7 @@ class Board:
                                    stdout=stream, stderr=subprocess.STDOUT)
             finally:
                 text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
-                lines = redact_text(text, identifiers).splitlines()
+                lines = redact_text(text).splitlines()
                 print(f"  {time.monotonic() - started:.0f} s, {len(lines)} lines in {log.name}; the last lines:",
                       flush=True)
                 for line in lines[-25:]:
