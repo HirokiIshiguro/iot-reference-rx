@@ -19,6 +19,13 @@ import rxci_build
 CERTIFICATE = "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM"
 WIFI = ("SAFFTI_001_WIFI_SSID", "SAFFTI_001_WIFI_PASSPHRASE")
 
+# The pinned TSIP builder enables AWS_IOT_MQTT_ENABLE whenever any of these
+# certificate inputs are present. A LAN-only build must inherit none of them.
+RX671_MQTT_BUILD_SELECTORS = (
+    "RX671_EK_AWS_IOT_CERT_PEM", "RX671_EK_AWS_IOT_CERT_PEM_FILE",
+    "AWS_IOT_CERT_PEM", "AWS_IOT_CERT_FILE",
+)
+
 
 def read_json(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
@@ -136,6 +143,9 @@ def build_firmware(repo, parent, firmware, entry, registry, peer):
             for suffix, source in zip(("SSID", "PASSPHRASE"), WIFI, strict=True):
                 env[f"{prefix}_WIFI_{suffix}"] = os.environ[source]
                 env[f"RX671_EK_WIFI_{suffix}"] = os.environ[source]
+            if project == 221:
+                for name in RX671_MQTT_BUILD_SELECTORS:
+                    env.pop(name, None)
             script = ("tools/build_rx671_software_benchmark.ps1" if software
                       else "tools/build_rx671_benchmark_profile.ps1")
             project_path = yaml_string(repo, "PROJECT_REL_PATH")
@@ -310,6 +320,9 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
         invoke(repo, [*interpreter, "tools/provision_tsip_over_uart.py", "--target", "rx671",
                       "--root-ca", "lanbenchd", *uart, "--chunk-size", chunk_size, "--timeout", str(provision_seconds),
                       *reset, "--reset-after"], env=env, log=repo / "provision.log", timeout=400, pass_fds=(fd,))
+    if project == 212:
+        # Like standalone CI, open the UART before releasing/resetting the MCU.
+        options = ["--reset-command", board.reset_command()]
     script = ("tools/ci/rx671_software_lanbench_uart.py" if project == 212 else "tools/ci/rx671_lanbench_uart.py")
     invoke(repo, [*interpreter, script, *uart, *options, "--output-log", repo / "lanbench.log",
                   "--summary-json", logs / "summary.json", "--junit-output", logs / "junit.xml"],

@@ -138,6 +138,21 @@ class BenchmarkDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("FIXTURE123", console.getvalue())
         self.assertNotIn("FIXTURE123", str(raised.exception))
 
+    def test_redaction_covers_freertos_ipv4_and_a_dotted_address_before_punctuation(self):
+        log = (
+            "DHCP offer C0000207ip accepted\n"
+            "FreeRTOS_connect: 0xc0000208ip succeeded\n"
+            "Established TCP connection with 192.0.2.9.\n"
+            "DNS answer: CB007106ip and 203.0.113.7.\n"
+        )
+        expected = (
+            "DHCP offer [redacted]ip accepted\n"
+            "FreeRTOS_connect: [redacted]ip succeeded\n"
+            "Established TCP connection with [redacted].\n"
+            "DNS answer: [redacted]ip and [redacted].\n"
+        )
+        self.assertEqual(expected, diagnostics.redact_text(log))
+
     def test_empty_capture_still_has_an_always_uploaded_artifact(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
