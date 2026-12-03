@@ -107,7 +107,7 @@ class Rx671TsipFleetTests(unittest.TestCase):
         erase.assert_called_once_with(board)
         provision.assert_not_called()
         cleanup.assert_called_once()
-        command = board.run.call_args.args[0]
+        command = install.call_args.kwargs["fleet_observer"]
         self.assertIn("RX671/Type 1YN TSIP", command)
         self.assertIn("--require-tls-version", command)
         self.assertIn("--minimum-tls-handshakes", command)

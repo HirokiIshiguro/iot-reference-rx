@@ -255,7 +255,7 @@ class UartDownloader:
                 self.send_complete = True
             self.pending_chunk_deadline = time.time() + self.ack_timeout
 
-    def download(self, rsu_path):
+    def download(self, rsu_path, on_boot=None):
         """
         Send .rsu file and monitor progress.
 
@@ -363,7 +363,7 @@ class UartDownloader:
 
             # Read UART output
             lines = self.read_uart()
-            for line in lines:
+            for index, line in enumerate(lines):
                 if bootloader_failed(line):
                     print(f"\nERROR: Boot loader reported failure: {line}")
                     self.close_port()
@@ -399,6 +399,17 @@ class UartDownloader:
                     post_reset_start = time.time()
                 elif self.success_message in line:
                     success_message_seen = True
+                    if on_boot is not None and not self.send_error:
+                        # Preserve application lines received in the same read as the jump.
+                        if self.strict_success and not (sw_reset and fw_completed and integrity_ok):
+                            print("ERROR: Missing software reset, firmware-install completion or integrity-check success")
+                            self.close_port()
+                            return 1
+                        buffered = "".join(f"{item}\n" for item in lines[index + 1:]) + self.rx_buffer
+                        try:
+                            return on_boot(self.ser, buffered)
+                        finally:
+                            self.close_port()
 
             if self.ack_each_chunk:
                 while not self.send_error and self.chunks_sent < self.total_chunks and self.write_ack_count >= self.chunks_sent:
@@ -518,7 +529,7 @@ class UartDownloader:
             time.sleep(0.05)
 
 
-def main():
+def main(argv=None, *, on_boot=None):
     parser = argparse.ArgumentParser(
         description="Download .rsu firmware via UART to RX72N boot loader",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -570,7 +581,7 @@ def main():
     parser.add_argument("--strict-success", action="store_true",
                         help="Return non-zero unless a post-reset success marker is observed")
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if not args.rsu.exists():
         print(f"ERROR: RSU file not found: {args.rsu}")
@@ -601,7 +612,7 @@ def main():
     )
 
     try:
-        return downloader.download(args.rsu)
+        return downloader.download(args.rsu, on_boot=on_boot)
     except KeyboardInterrupt:
         print("\nInterrupted by user")
         downloader.close_port()

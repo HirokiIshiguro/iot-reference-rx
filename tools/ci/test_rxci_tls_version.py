@@ -50,7 +50,8 @@ def commands_of(test: dict, registry: dict) -> list[list[str]]:
     with tempfile.TemporaryDirectory() as folder, \
          mock.patch.dict(os.environ, {"RXCI_TEST_VARIABLE": "value", GROUP_TLS12_ENDPOINT: "tls12.example.test"}), \
          mock.patch.object(rxci_board, "required_file", return_value="file"), \
-         mock.patch.object(rxci_board, "install_rx671"), mock.patch.object(rxci_board, "erase_application"), \
+         mock.patch.object(rxci_board, "install_rx671") as install, \
+         mock.patch.object(rxci_board, "erase_application"), \
          mock.patch.object(rxci_board, "cleanup_ota"), mock.patch.object(rxci_board, "provision_tsip_keys"), \
          mock.patch.object(rxci_board, "rx671_programmer", return_value=[]), \
          mock.patch.object(rxci, "aws_session", return_value=object()), \
@@ -59,7 +60,10 @@ def commands_of(test: dict, registry: dict) -> list[list[str]]:
          mock.patch.object(rxci_aws, "environment", return_value={}), \
          mock.patch("sys.stdout", new_callable=io.StringIO):
         recipe(registry, board, test, builds, Path(folder))
-    return [[str(part) for part in call.args[0]] for call in board.run.call_args_list]
+    commands = [call.args[0] for call in board.run.call_args_list]
+    if recipe is rxci_board.fleet_rx671:
+        commands.append(install.call_args.kwargs["fleet_observer"])
+    return [[str(part) for part in command] for command in commands]
 
 
 class ObservedVersionTests(unittest.TestCase):
