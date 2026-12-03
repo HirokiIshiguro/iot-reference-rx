@@ -66,6 +66,44 @@ class UartDownloadErrorTests(unittest.TestCase):
         self.assertEqual(downloader.read_uart(), ["R_FLASH_Write() returns error. 5."])
         self.assertEqual(downloader.write_ack_count, 1)
 
+    def test_first_boot_fleet_observer_keeps_the_open_port_and_pending_uart(self):
+        from tools import test_fleet_rx72n as fleet
+
+        with tempfile.TemporaryDirectory() as directory:
+            image = Path(directory) / "fixture.rsu"
+            image.write_bytes(b"fixture")
+            downloader = subject.UartDownloader("unused", 921600, 5, strict_success=True)
+            port = FakeSerial([
+                b"completed installing firmware.\r\n"
+                b"bank1(temporary area) on code flash integrity check...OK\r\n"
+                b"software reset...\r\njump to user program\r\n"
+                b"TLS handshake successful: version TLSv1.3\r\n"
+                b"Established connection with claim ",
+                b"credentials.\r\nReceived certificate with Id: fixture-cert\r\n"
+                b"Received AWS IoT Thing name: fixture-thing\r\n"
+                b"TLS handshake successful: version TLSv1.3\r\n"
+                b"Sucessfully established connection with provisioned credentials.\r\n"
+                b"Demo completed successfully.\r\n",
+            ], True)
+            downloader.open_port = lambda: setattr(downloader, "ser", port)
+            downloader.trigger_reset = lambda: None
+
+            def observe(open_port, buffered):
+                self.assertIs(port, open_port)
+                self.assertTrue(open_port.is_open)
+                return fleet.monitor_uart("unused", 921600, 1, "must not reset",
+                                          serial_port=open_port, initial_buffer=buffered)
+
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), patch.object(fleet, "reset_device_via_command") as reset:
+                results, errors, _, _, _, _, versions, handshakes = downloader.download(image, on_boot=observe)
+            reset.assert_not_called()
+            self.assertTrue(all(results.values()))
+            self.assertEqual([], errors)
+            self.assertEqual(["TLSv1.3"], versions)
+            self.assertEqual(2, len(handshakes))
+            self.assertFalse(port.is_open)
+
     def test_const_flash_failure_exits_even_without_strict_success(self):
         for strict in (False, True):
             with self.subTest(strict=strict), tempfile.TemporaryDirectory() as directory:

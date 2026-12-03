@@ -151,7 +151,8 @@ def reset_device_via_command(reset_cmd):
     return True
 
 
-def monitor_uart(port, baud, timeout, reset_cmd, progress_callback=None):
+def monitor_uart(port, baud, timeout, reset_cmd, progress_callback=None, *,
+                 serial_port=None, initial_buffer=""):
     results = {name: False for name, _ in MARKERS}
     errors = []
     certificate_id = None
@@ -160,11 +161,11 @@ def monitor_uart(port, baud, timeout, reset_cmd, progress_callback=None):
     tls_events = []
     total_bytes = 0
     total_lines = 0
-    buffer = ""
+    buffer = initial_buffer
     fatal_startup_error = False
     sensitive_log_block = None
 
-    ser = serial.Serial(
+    ser = serial_port if serial_port is not None else serial.Serial(
         port=port,
         baudrate=baud,
         bytesize=serial.EIGHTBITS,
@@ -175,16 +176,17 @@ def monitor_uart(port, baud, timeout, reset_cmd, progress_callback=None):
     print(f"Serial port {port} opened @ {baud}bps")
 
     try:
-        ser.reset_input_buffer()
-        if reset_cmd and not reset_device_via_command(reset_cmd):
-            errors.append("reset command failed")
+        if serial_port is None:
+            ser.reset_input_buffer()
+            if reset_cmd and not reset_device_via_command(reset_cmd):
+                errors.append("reset command failed")
 
         start = time.time()
         last_status = 0
 
         while time.time() - start < timeout:
             chunk = ser.read(ser.in_waiting or 1)
-            if chunk:
+            if chunk or "\n" in buffer:
                 text = chunk.decode("ascii", errors="replace")
                 total_bytes += len(chunk)
                 buffer += text
@@ -293,8 +295,9 @@ def monitor_uart(port, baud, timeout, reset_cmd, progress_callback=None):
                 detected = sum(1 for ok in results.values() if ok)
                 print(f"[STATUS] {elapsed:.0f}s elapsed: {detected}/{len(results)} markers, RX={total_bytes} bytes")
     finally:
-        ser.close()
-        print(f"Closed {port}")
+        if serial_port is None:
+            ser.close()
+            print(f"Closed {port}")
 
     return results, errors, total_bytes, total_lines, thing_name, certificate_id, tls_versions, tls_events
 
@@ -442,7 +445,14 @@ def main():
         type=int,
         default=int(os.environ.get("FLEET_MINIMUM_TLS_HANDSHAKES", "0")),
     )
-    args = parser.parse_args()
+    # CI passes the UART downloader arguments after '--' so it can hand
+    # the open port and unread bytes to the observer on the first app boot.
+    argv = sys.argv[1:]
+    download_args = None
+    if "--" in argv:
+        separator = argv.index("--")
+        argv, download_args = argv[:separator], argv[separator + 1:]
+    args = parser.parse_args(argv)
     require_tls_version = args.require_tls_version.strip()
     if args.minimum_tls_handshakes < 0:
         parser.error("--minimum-tls-handshakes must be zero or greater")
@@ -509,13 +519,22 @@ def main():
         if attempt > 1:
             print(f"[RETRY] restarting fleet test after pre-claim startup failure ({attempt}/{args.app_reset_retries + 1})")
         try:
-            results, errors, total_bytes, total_lines, thing_name, certificate_id, tls_versions, tls_events = monitor_uart(
-                args.log_port,
-                args.log_baud,
-                args.timeout,
-                args.reset_cmd,
-                progress_callback=persist_partial,
-            )
+            monitor_args = (args.log_port, args.log_baud, args.timeout, args.reset_cmd)
+            if attempt == 1 and download_args is not None:
+                from test_uart_download_rx72n import main as download
+
+                observed = download(
+                    download_args,
+                    on_boot=lambda port, buffered: monitor_uart(
+                        *monitor_args, progress_callback=persist_partial,
+                        serial_port=port, initial_buffer=buffered,
+                    ),
+                )
+                if isinstance(observed, int):
+                    raise RuntimeError("Firmware download failed before Fleet Provisioning observation")
+            else:
+                observed = monitor_uart(*monitor_args, progress_callback=persist_partial)
+            results, errors, total_bytes, total_lines, thing_name, certificate_id, tls_versions, tls_events = observed
         except Exception as exc:  # Keep cleanup evidence even when UART access fails.
             results = dict(last_progress_state["results"])
             errors = list(last_progress_state["errors"])
