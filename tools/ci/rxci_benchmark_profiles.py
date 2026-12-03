@@ -343,7 +343,7 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
         if variant != "tcp":
             invoke(repo, [*interpreter, "tools/provision.py", *uart, "--thing-name", "lanbenchd",
                           "--endpoint", "lanbenchd.local", "--cert", os.environ[CERTIFICATE],
-                          "--cert-only", "--reset-cmd", board.reset_command(), "--no-reset", "--quiet"],
+                          "--cert-only", "--reset-cmd", board.reset_command(), "--reset-after-open", "--no-reset", "--quiet"],
                    env=env, log=repo / "certificate.log", timeout=300, pass_fds=(fd,))
         reset = (["--reset-cmd", board.reset_command(), "--provision-if-prepare-fails"] if variant == "tcp" else [])
         invoke(repo, [*interpreter, "tools/provision_tsip_over_uart.py", "--target", "rx671",

@@ -733,6 +733,28 @@ class BenchmarkTests(unittest.TestCase):
                 self.assertEqual("900", command[command.index("-E2StudioTimeoutSeconds") + 1])
                 self.assertEqual(repo / "application/HardwareDebug/fixture.mot", sign.call_args.args[1])
 
+    def test_221_certificate_provisioning_monitors_uart_during_reset(self):
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles as profiles
+
+        board = SimpleNamespace(uart="fixture", baud=115200, reset_command=lambda: "fixture reset")
+        values = {"RX671_BENCHMARK_TIMEOUT_SECONDS": "300",
+                  "RX671_TSIP_PROVISION_TIMEOUT_SECONDS": "30",
+                  "RX671_TSIP_PROVISION_CHUNK_SIZE": "128"}
+        with (patch.dict(os.environ, {profiles.CERTIFICATE: "fixture-cert"}),
+              patch.object(profiles, "yaml_string", side_effect=lambda _repo, name: values[name]),
+              patch.object(profiles, "invoke") as invoke):
+            profiles.measure_rx671(Path("."), Path("."), board, 221, "tls-sink", {}, 9)
+
+        certificate, keys, _observer = [call.args[1] for call in invoke.call_args_list]
+        self.assertIn("--reset-after-open", certificate)
+        self.assertIn("--no-reset", certificate)
+        self.assertNotIn("--reset-cmd", keys)
+        self.assertIn("--reset-after", keys)
+
     def test_212_uart_observer_opens_before_reset_as_in_standalone_ci(self):
         from types import SimpleNamespace
         from unittest.mock import patch
