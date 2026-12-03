@@ -733,6 +733,31 @@ class BenchmarkTests(unittest.TestCase):
                 self.assertEqual("900", command[command.index("-E2StudioTimeoutSeconds") + 1])
                 self.assertEqual(repo / "application/HardwareDebug/fixture.mot", sign.call_args.args[1])
 
+    def test_212_build_uses_the_parent_rx671_compiler_timeout(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles as profiles
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            values = {"PROJECT_REL_PATH": "application", "PROJECT_NAME": "fixture",
+                      "RX671_SOFTWARE_BENCHMARK_HOST": "fixture.invalid",
+                      "RX671_SOFTWARE_BENCHMARK_BYTES": "4096",
+                      "RX671_SOFTWARE_BENCHMARK_START_DELAY_MS": "1000"}
+            with (patch.dict(os.environ, dict.fromkeys(profiles.WIFI, "fixture")),
+                  patch.object(profiles, "yaml_string", side_effect=lambda _repo, name: values[name]),
+                  patch.object(profiles, "rx671_compiler_timeout", return_value="900"),
+                  patch.object(profiles, "invoke") as invoke,
+                  patch.object(profiles, "sign")):
+                profiles.build_firmware(repo, repo / "parent", repo / "firmware",
+                                        {"project_id": 212, "variant": "software-all", "board": "rx671"},
+                                        {"workspace_root": temporary, "e2studio_cli": "fixture"}, None)
+            command = invoke.call_args.args[1]
+            self.assertIn("tools/build_rx671_software_benchmark.ps1", command)
+            self.assertEqual("900", command[command.index("-E2StudioTimeoutSeconds") + 1])
+
     def test_221_certificate_provisioning_monitors_uart_during_reset(self):
         import os
         from types import SimpleNamespace

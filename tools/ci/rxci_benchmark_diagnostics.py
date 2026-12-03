@@ -131,6 +131,12 @@ def publish_diagnostics(repo, output, board, *, failed):
         target.write_text("\n".join(lines) + "\n", encoding="utf-8")
         if failed:
             print(f"--- {name}: shareable diagnostic tail ---", flush=True)
+            if name == "provision.log":
+                # A provisioning exception can include a multiline UART reply.
+                # Keep its reason even when the following heartbeat fills the tail.
+                for line in lines[:-TAIL_LINES]:
+                    if line.startswith(("TimeoutError: ", "RuntimeError: ", "subprocess.TimeoutExpired: ")):
+                        print(line, flush=True)
             print("\n".join(lines[-TAIL_LINES:]), flush=True)
 
     protected = False

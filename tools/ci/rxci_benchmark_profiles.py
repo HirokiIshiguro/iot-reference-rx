@@ -178,7 +178,7 @@ def build_firmware(repo, parent, firmware, entry, registry, peer):
                       else "tools/build_rx671_benchmark_profile.ps1")
             project_path = yaml_string(repo, "PROJECT_REL_PATH")
             mot = repo / project_path / "HardwareDebug" / (yaml_string(repo, "PROJECT_NAME") + ".mot")
-            timeout = ["-E2StudioTimeoutSeconds", rx671_compiler_timeout(parent)] if project == 221 else []
+            timeout = ["-E2StudioTimeoutSeconds", rx671_compiler_timeout(parent)]
             invoke_compile(repo, ["pwsh", "-NoProfile", "-File", script, "-ProjectRoot", repo,
                           "-Profile", profile, "-E2Studio", cli, "-Workspace", workspace, *timeout,
                           "-LanbenchHost", yaml_string(repo, prefix + "_HOST"),

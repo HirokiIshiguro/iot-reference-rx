@@ -247,7 +247,7 @@
       "variant": "software-all",
       "project_id": 212,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/mbedtls",
-      "commit": "3762271c173ba4667ee4b192a90cc04ce2ac4d1f",
+      "commit": "2fa4c00344c1b47ec25d41cccbb9bd38a6afa1b7",
       "conditions": [
         "BENCH-25",
         "BENCH-27",
