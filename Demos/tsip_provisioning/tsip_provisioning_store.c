@@ -474,8 +474,9 @@ BaseType_t xTsipProvisioningVerifyUploadedRootCa(int32_t *result)
                                                        &xRootSignerPublicKeyIndex) == TSIP_SUCCESS)
     {
         /* Use the same modulus and exponent offsets as the protected TLS transport. */
-        uint32_t n = (uint32_t)(rsa->pubkey_n_spos - ca.raw.p);
-        uint32_t e = (uint32_t)(rsa->pubkey_e_spos - ca.raw.p);
+        uint32_t ca_addr = (uint32_t)ca.raw.p;
+        uint32_t n = rsa->pubkey_n_spos - ca_addr;
+        uint32_t e = rsa->pubkey_e_spos - ca_addr;
         *result = (int32_t)R_TSIP_TlsRootCertificateVerification(
             R_TSIP_TLS_PUBLIC_KEY_TYPE_RSA2048, ca.raw.p, (uint32_t)ca.raw.len,
             n + 1U, n + rsa->pubkey_n_epos - 1U,
