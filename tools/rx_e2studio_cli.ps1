@@ -526,17 +526,68 @@ function Invoke-RxE2StudioBuild {
 # CLI and legacy Crypto come from monorepos; their selected source directories
 # have no nested dependencies. Other runtime/test roots retain their pinned
 # recursive dependencies. Source-copy IDT builds must already contain them.
+function Assert-RxSubmodulePins {
+    param(
+        [Parameter(Mandatory = $true)][string]$Repository,
+        [string[]]$Access = @(),
+        [switch]$Recursive
+    )
+    $arguments = @('-C', $Repository) + $Access + @('submodule', 'status')
+    if ($Recursive) { $arguments += '--recursive' }
+    $rows = @(& git @arguments)
+    if ($LASTEXITCODE -ne 0) { throw "Cannot read submodule status: $Repository" }
+    $invalid = @(
+        foreach ($row in $rows) {
+            if ($row.StartsWith(' ')) { continue }
+            if ($Recursive -and $row -match '^-([0-9a-f]+) (.+)$') {
+                # A missing gitlink has no ref description. Find the checkout
+                # that owns it and check the update mode that Git itself used.
+                $path = Join-Path $Repository $Matches[2]
+                $owner = Split-Path -Parent $path
+                while ($owner -ne $Repository -and
+                       -not (Test-Path -LiteralPath (Join-Path $owner '.git'))) {
+                    $owner = Split-Path -Parent $owner
+                }
+                $relative = [IO.Path]::GetRelativePath($owner, $path).Replace('\', '/')
+                $entries = @(& git -C $owner config --file .gitmodules --get-regexp '^submodule\..*\.path$')
+                $declaredSkip = $false
+                foreach ($entry in $entries) {
+                    $key, $value = $entry -split '\s+', 2
+                    if ($value -cne $relative) { continue }
+                    $update = & git -C $owner @Access config --get ($key -replace '\.path$', '.update')
+                    $declaredSkip = $LASTEXITCODE -eq 0 -and $update -ceq 'none'
+                    break
+                }
+                if ($declaredSkip) { continue }
+            }
+            $row
+        }
+    )
+    if ($invalid.Count) {
+        throw "Missing or mismatched submodules in ${Repository}:`n$($invalid -join "`n")"
+    }
+}
+
 function Initialize-RxBuildDependencies {
-    param([Parameter(Mandatory = $true)][string]$ProjectRoot)
+    param(
+        [Parameter(Mandatory = $true)][string]$ProjectRoot,
+        [string]$GitConfigInclude,
+        [switch]$VerifyPins
+    )
     $root = (Resolve-Path -LiteralPath $ProjectRoot -ErrorAction Stop).Path
     $gitRoot = & git -C $root rev-parse --show-toplevel 2>$null
     if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($gitRoot).TrimEnd('\', '/') -ine $root.TrimEnd('\', '/')) {
+        if ($VerifyPins) { throw "Cannot verify submodules outside the checkout: $root" }
         return
     }
     $sourceOnly = @('Middleware/FreeRTOS-Plus-CLI', 'Middleware/freertos_plus')
     $rows = @(& git -C $root config --file .gitmodules --get-regexp '^submodule\..*\.path$')
     if ($LASTEXITCODE -ne 0) { throw 'Cannot read pinned RX dependency paths.' }
-    $include = & git -C $root config --get include.path 2>$null
+    $include = $GitConfigInclude
+    if (-not $include) { $include = & git -C $root config --get include.path 2>$null }
+    $access = @()
+    if ($include) { $access = @('-c', "include.path=$include") }
+    if ($VerifyPins) { Assert-RxSubmodulePins -Repository $root -Access $access }
     foreach ($row in $rows) {
         $parts = $row -split '\s+', 2
         if ($parts.Count -ne 2) { throw 'Invalid submodule path entry.' }
@@ -544,13 +595,12 @@ function Initialize-RxBuildDependencies {
         if ($sourceOnly -contains $relative) { continue }
         $dependency = Join-Path $root $relative
         if (-not (Test-Path -LiteralPath (Join-Path $dependency '.gitmodules') -PathType Leaf)) { continue }
-        $arguments = @('-C', $dependency)
-        if ($include) { $arguments += @('-c', "include.path=$include") }
-        $arguments += @('submodule', 'update', '--init', '--recursive', '--depth', '1')
-        $messages = & git @arguments 2>&1
+        $messages = & git -C $dependency @access submodule update --init --recursive --depth 1 2>&1
         if ($LASTEXITCODE -ne 0) {
+            if ($VerifyPins) { Assert-RxSubmodulePins -Repository $dependency -Access $access -Recursive }
             throw "Pinned nested dependency initialization failed: $relative"
         }
+        if ($VerifyPins) { Assert-RxSubmodulePins -Repository $dependency -Access $access -Recursive }
     }
 }
 

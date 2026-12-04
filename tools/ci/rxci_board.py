@@ -21,6 +21,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from xml.sax.saxutils import escape, quoteattr
 
+from rxci_benchmark_diagnostics import redact_text
+
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
 RFP_SECONDS = 300          # one rfp-cli command; the slowest measured one takes 54 s
@@ -106,23 +108,39 @@ class Board:
         echo = " ".join(str(part) for part in command)
         for value in hide:
             echo = echo.replace(str(value), "<hidden>") if value else echo
+        echo = redact_text(echo)
         print(f"+ {label or 'run'}: {echo}", flush=True)
         arguments = [str(part) for part in command]
         environment = {**os.environ, **env} if env else None
-        if log is None:
-            subprocess.run(arguments, cwd=ROOT, check=True, timeout=timeout, env=environment)
-            return
-        log.parent.mkdir(parents=True, exist_ok=True)
-        started = time.monotonic()
         try:
-            with open(log, "wb") as stream:
-                subprocess.run(arguments, cwd=ROOT, check=True, timeout=timeout, env=environment,
-                               stdout=stream, stderr=subprocess.STDOUT)
-        finally:
-            lines = log.read_text(encoding="utf-8", errors="replace").splitlines() if log.is_file() else []
-            print(f"  {time.monotonic() - started:.0f} s, {len(lines)} lines in {log.name}; the last lines:", flush=True)
-            for line in lines[-25:]:
-                print("  | " + line[:200], flush=True)
+            if log is None:
+                is_rfp = any(Path(part).name in ("rfp-cli", "rfp_cli_locked.sh") for part in arguments)
+                if is_rfp:
+                    result = subprocess.run(arguments, cwd=ROOT, timeout=timeout, env=environment,
+                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            encoding="utf-8", errors="replace")
+                    if result.stdout:
+                        print(redact_text(result.stdout), end="", flush=True)
+                    result.check_returncode()
+                else:
+                    subprocess.run(arguments, cwd=ROOT, check=True, timeout=timeout, env=environment)
+                return
+            log.parent.mkdir(parents=True, exist_ok=True)
+            started = time.monotonic()
+            try:
+                with open(log, "wb") as stream:
+                    subprocess.run(arguments, cwd=ROOT, check=True, timeout=timeout, env=environment,
+                                   stdout=stream, stderr=subprocess.STDOUT)
+            finally:
+                text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
+                lines = redact_text(text).splitlines()
+                print(f"  {time.monotonic() - started:.0f} s, {len(lines)} lines in {log.name}; the last lines:",
+                      flush=True)
+                for line in lines[-25:]:
+                    print("  | " + line[:200], flush=True)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            error.cmd = echo  # The traceback must not print the original command line.
+            raise
 
     def reset_command(self) -> str:
         """Command line that releases the board from reset (used by the UART tools)."""
@@ -145,7 +163,8 @@ class Board:
             self.park()
 
     # -- firmware ------------------------------------------------------------
-    def install(self, common: Path, app: Path, logs: Path, rsu: Path | None = None) -> None:
+    def install(self, common: Path, app: Path, logs: Path, rsu: Path | None = None, *,
+                fleet_observer: list | None = None) -> None:
         """Erase the chip and install public boot trust, the boot loader and the signed application."""
         import provision_rx671_ota as provisioner
 
@@ -177,9 +196,9 @@ class Board:
             raise RuntimeError("Storing the signer's public key did not complete.")
         if bank1.is_file():
             self.run(self.rfp.program_command(bank1, leave_reset=True), label="boot loader, bank 1")
-        self.download(rsu or app / "app.rsu", logs)
+        self.download(rsu or app / "app.rsu", logs, fleet_observer=fleet_observer)
 
-    def download(self, rsu: Path, logs: Path) -> None:
+    def download(self, rsu: Path, logs: Path, *, fleet_observer: list | None = None) -> None:
         """Send a signed application to the boot loader, which waits for it on the UART."""
         command = [sys.executable, TOOLS / "test_uart_download_rx72n.py", "--rsu", rsu,
                    "--port", self.uart, "--baud", self.baud, "--timeout", 420, "--post-tx-wait", 120,
@@ -188,7 +207,11 @@ class Board:
                    "--success-message", "jump to user program", "--success-timeout", 90, "--strict-success"]
         if self.name in ("rx65n", "rx671"):
             command += ["--ack-each-chunk", "--send-chunk-size", 32768, "--ack-prefix", "installing firmware..."]
-        self.run(command, timeout=700, label="send the signed application over UART", log=logs / "uart-download.log")
+        if fleet_observer is None:
+            self.run(command, timeout=700, label="send the signed application over UART", log=logs / "uart-download.log")
+        else:
+            self.run([*fleet_observer, "--", *command[2:]], timeout=2200,
+                     label="install and observe Fleet Provisioning on the UART", log=logs / "observe.log")
 
 
 def endpoint(registry: dict, tls: str) -> str:
@@ -509,7 +532,8 @@ def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
         rxci_aws.sweep(session, prefix=rxci_aws.owner())
 
 
-def install_rx671(registry: dict, board: Board, kind: str, common: Path, app: Path, logs: Path) -> None:
+def install_rx671(registry: dict, board: Board, kind: str, common: Path, app: Path, logs: Path,
+                  *, fleet_observer: list | None = None) -> None:
     """Decrypt the application (it carries credentials) just for the install."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -519,7 +543,7 @@ def install_rx671(registry: dict, board: Board, kind: str, common: Path, app: Pa
     with tempfile.TemporaryDirectory(prefix="rxci-") as folder:
         rsu = Path(folder) / "app.rsu"
         rsu.write_bytes(AESGCM(key).decrypt(blob[:12], blob[12:], b"rxci"))
-        board.install(common, app, logs, rsu=rsu)
+        board.install(common, app, logs, rsu=rsu, fleet_observer=fleet_observer)
 
 
 def erase_application(board: Board) -> None:
@@ -533,7 +557,6 @@ def fleet_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Pa
     import rxci_aws
 
     common, app = builds
-    install_rx671(registry, board, "fleet", common, app, logs)
     observe = [sys.executable, TOOLS / "test_fleet_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
                "--timeout", 900, "--reset-cmd", board.reset_command(), "--app-reset-retries", 2,
                "--label", f"RX671/Type 1YN {('TSIP' if test['backend'] == 'tsip' else 'software')}",
@@ -541,7 +564,7 @@ def fleet_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Pa
                "--junit-output", logs / "fleet-junit.xml"]
     observe += [*require_tls(test), "--minimum-tls-handshakes", 2]
     try:
-        board.run(observe, timeout=1500, label="observe Fleet Provisioning on the UART", log=logs / "observe.log")
+        install_rx671(registry, board, "fleet", common, app, logs, fleet_observer=observe)
     finally:
         try:
             erase_application(board)
