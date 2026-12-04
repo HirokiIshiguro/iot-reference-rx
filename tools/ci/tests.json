@@ -303,7 +303,7 @@
       "variant": "tls-source",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "3c36ad1022ffecdfd7516f577c336d7a49d46ef1",
+      "commit": "27cb8c4fe268ef6e24a378d6ab158808f1945efe",
       "conditions": [
         "BENCH-31"
       ]
