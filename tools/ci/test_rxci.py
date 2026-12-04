@@ -888,8 +888,8 @@ class BenchmarkTests(unittest.TestCase):
                     comparisons.append((row["condition"], row["backend"], row["benchmark_project_id"]))
             else:
                 primary.extend((number, entry["backend"], entry["project_id"]) for number in entry["conditions"])
-        self.assertEqual(32, len({row[:2] for row in primary}))
-        self.assertEqual(32, len(primary))
+        self.assertEqual(36, len(primary))
+        self.assertEqual(len(primary), len({row[:2] for row in primary}))
         self.assertEqual(len(primary) + len(comparisons), len(set(primary + comparisons)))
         self.assertTrue({row[:2] for row in comparisons} <= {row[:2] for row in primary})
         self.assertEqual(5, len(registry["benchmark_unavailable"]))
