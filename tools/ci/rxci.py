@@ -314,6 +314,15 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
                 dependencies.extend({"job": job, "artifacts": False} for job, group in parent_builds.items()
                                     if group == build_lane and job not in already_needed)
             tsip_tail[build_lane] = build
+        peer_variables = {}
+        if entry["project_id"] == 221 and entry["variant"] == "lanbench-tls13":
+            # The child does not inherit pipeline variables. Copy this numeric port only.
+            key = "RX671_TSIP_LANBENCH_TLS13_PORT"
+            value = os.environ.get(key)
+            if value is not None:
+                if not re.fullmatch(r"[0-9]{1,5}", value) or not 1 <= int(value) <= 65535:
+                    raise ValueError(f"{key} must be between 1 and 65535")
+                peer_variables[key] = str(int(value))
         measure_dependencies = [{"job": build, "artifacts": True}]
         if entry["project_id"] == 146:
             peer_path = "out/benchmarks/peer.json"
@@ -335,6 +344,7 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
             }
         jobs[build] = {
             **windows, "stage": "build", "resource_group": build_lane,
+            "variables": {**windows["variables"], **peer_variables},
             "needs": dependencies,
             "script": [*RUNNER_PREPARE, f"python {BENCHMARK_TOOL} build {name}"],
             "after_script": RUNNER_CLEANUP,
@@ -344,7 +354,8 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
             "stage": "test", "tags": registry["boards"][board]["runner_tags"],
             "resource_group": registry["boards"][board]["resource_group"],
             "needs": measure_dependencies,
-            "variables": {**shallow, "RUNNER_SCRIPT_TIMEOUT": "135m", "RUNNER_AFTER_SCRIPT_TIMEOUT": "20m"},
+            "variables": {**shallow, **peer_variables,
+                          "RUNNER_SCRIPT_TIMEOUT": "135m", "RUNNER_AFTER_SCRIPT_TIMEOUT": "20m"},
             "script": [f"python3 {BENCHMARK_TOOL} measure {name}"],
             "after_script": [f"python3 {BENCHMARK_TOOL} finish {name}"],
             "artifacts": {"when": "always", "access": "maintainer", "paths": [f"{output}/measurement/"], "expire_in": "30 days"},

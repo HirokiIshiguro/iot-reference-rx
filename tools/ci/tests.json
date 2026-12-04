@@ -274,6 +274,22 @@
         "BENCH-31",
         "BENCH-32"
       ]
+    },
+    {
+      "name": "rx671:tsip:tls13:lanbench-tls13",
+      "board": "rx671",
+      "backend": "tsip",
+      "tls": "tls13",
+      "variant": "lanbench-tls13",
+      "project_id": 221,
+      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
+      "commit": "dbb9ede95c7c2e04b8f2093021268f8e4b59a811",
+      "conditions": [
+        "BENCH-33",
+        "BENCH-34",
+        "BENCH-35",
+        "BENCH-36"
+      ]
     }
   ],
   "benchmark_unavailable": {
@@ -300,12 +316,6 @@
       "BENCH-24"
     ],
     "rx671:sw:tls13": [
-      "BENCH-33",
-      "BENCH-34",
-      "BENCH-35",
-      "BENCH-36"
-    ],
-    "rx671:tsip:tls13": [
       "BENCH-33",
       "BENCH-34",
       "BENCH-35",

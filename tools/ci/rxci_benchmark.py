@@ -24,6 +24,7 @@ from rxci_benchmark_profiles import (
 ROOT = Path(__file__).resolve().parents[2]
 RX671_TSIP_DUAL_PROFILE = "lanbench-tls12-dual"
 RX671_TSIP_COMBINED_PROFILE = "lanbench-tls12"
+RX671_TSIP_TLS13_PROFILE = "lanbench-tls13"
 SINGLE_STREAM_PHASES = ("TCP_SINK", "TCP_SOURCE", "TLS_SINK", "TLS_SOURCE")
 
 
@@ -307,8 +308,9 @@ def normalized_speeds(entry, summary):
     def speed(value, unit="kbps", **extra):
         return {"value": value, "unit": unit, **extra}
 
-    if project == 178 or (project == 221 and entry["variant"] in
-                          (RX671_TSIP_DUAL_PROFILE, RX671_TSIP_COMBINED_PROFILE)):
+    if project == 178 or (project == 221 and entry["variant"] in (
+        RX671_TSIP_DUAL_PROFILE, RX671_TSIP_COMBINED_PROFILE, RX671_TSIP_TLS13_PROFILE,
+    )):
         # Match by BENCH ID because collection order can differ from registry order.
         rows = [(row["condition"], speed(row["metrics"]["mcu_kbps"]["median"]))
                 for row in summary.get("phases", {}).values()]
@@ -348,7 +350,7 @@ DUAL_FLOOR_ERROR = re.compile(r"dual (?:aggregate_kbps|fairness)=\d+ below floor
 
 
 def measured_speeds(registry, entry, summary):
-    if entry["project_id"] != 221:
+    if entry["project_id"] != 221 or entry["variant"] == RX671_TSIP_TLS13_PROFILE:
         return normalized_speeds(entry, summary), []
 
     # Accept a complete firmware run with a pure performance failure from
