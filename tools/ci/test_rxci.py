@@ -926,12 +926,19 @@ class BenchmarkTests(unittest.TestCase):
         parent = "a" * 40
 
         measured = {"pass": True,
-                    "phases": {phase: {"metrics": {"mcu_kbps": {"median": 10}}}
-                               for phase in SINGLE_STREAM_PHASES}}
+                    "phases": {phase: {"condition": f"BENCH-{index:02}",
+                                       "metrics": {"mcu_kbps": {"median": 10}}}
+                               for index, phase in zip(range(1, 8, 2), SINGLE_STREAM_PHASES, strict=True)},
+                    "dual_phases": {f"phase-{index}": {"condition": f"BENCH-{index:02}",
+                                                       "aggregate_kbps": {"median": 20},
+                                                       "fairness_x10000": {"median": 9800}}
+                                    for index in (8, 4, 6, 2)}}
         summary = {"parent_sha": parent, "benchmark_sha": entry["commit"],
                    "speeds": normalized_speeds(entry, measured)}
         result = records(entry, summary, parent, "12")
         self.assertEqual(entry["conditions"], [row["condition"] for row in result])
+        self.assertEqual([10, 20] * 4, [row["value"] for row in result])
+        self.assertEqual([None, 0.98] * 4, [row.get("fairness") for row in result])
         self.assertTrue(all(row["parent_commit"] == parent and row["pipeline"] == "12" for row in result))
         with self.assertRaisesRegex(ValueError, "does not match"):
             records(entry, summary, "b" * 40, "12")

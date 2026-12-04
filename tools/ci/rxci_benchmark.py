@@ -305,8 +305,8 @@ def normalized_speeds(entry, summary):
     def speed(value, unit="kbps", **extra):
         return {"value": value, "unit": unit, **extra}
 
-    if project == 178:
-        # The pinned software summarizer supplies BENCH IDs for both session counts.
+    if project in (178, 142):
+        # The pinned RX72N summarizer supplies BENCH IDs for both session counts.
         # Match by ID because the firmware may group all single runs before dual runs.
         rows = [(row["condition"], speed(row["metrics"]["mcu_kbps"]["median"]))
                 for row in summary["phases"].values()]
@@ -315,10 +315,8 @@ def normalized_speeds(entry, summary):
                     for row in summary["dual_phases"].values())
         by_condition = dict(rows)
         if len(by_condition) != len(rows) or by_condition.keys() != set(entry["conditions"]):
-            raise ValueError("Software benchmark summary does not match the BENCH conditions")
+            raise ValueError("Benchmark summary does not match the BENCH conditions")
         return [by_condition[number] for number in entry["conditions"]]
-    if project == 142:
-        return [speed(summary["phases"][p]["metrics"]["mcu_kbps"]["median"]) for p in SINGLE_STREAM_PHASES]
     if project == 190:
         result = []
         for direction in ("SINK", "SOURCE"):
