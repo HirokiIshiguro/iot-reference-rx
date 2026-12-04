@@ -80,7 +80,11 @@ class BenchmarkDiagnosticsTests(unittest.TestCase):
     def test_certificate_failure_keeps_cli_selection_before_the_tail(self):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary)
-            milestones = ["Press CLI and enter", "[cli] select on console readiness"]
+            milestones = [
+                "Press CLI and enter", "[cli] select on console readiness",
+                "[cli] host UART wrote 5/5 selection bytes",
+                "[CLI_RX] selection expired queued=0 queue_drops=0 sci_errors=0",
+            ]
             lines = milestones + ["alive tick=1"] * diagnostics.TAIL_LINES
             (repo / "certificate.log").write_text("\n".join(lines), encoding="utf-8")
             with redirect_stdout(io.StringIO()) as console:

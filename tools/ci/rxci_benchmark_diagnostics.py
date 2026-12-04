@@ -140,7 +140,10 @@ def publish_diagnostics(repo, output, board, *, failed):
                         print(line, flush=True)
             if name == "certificate.log":
                 for line in lines[:-TAIL_LINES]:
-                    if "[cli]" in line or "Press CLI and enter" in line or "CLI provisioning mode active" in line:
+                    if any(marker in line for marker in (
+                        "[cli]", "[CLI_RX]", "Press CLI and enter", "CLI provisioning mode active",
+                        "Going to FreeRTOS-CLI !",
+                    )):
                         print(line, flush=True)
             print("\n".join(lines[-TAIL_LINES:]), flush=True)
 
