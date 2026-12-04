@@ -138,6 +138,10 @@ def publish_diagnostics(repo, output, board, *, failed):
                 for line in lines[:-TAIL_LINES]:
                     if line.startswith(("TimeoutError: ", "RuntimeError: ", "subprocess.TimeoutExpired: ")):
                         print(line, flush=True)
+            if name == "certificate.log":
+                for line in lines[:-TAIL_LINES]:
+                    if "[cli]" in line or "Press CLI and enter" in line or "CLI provisioning mode active" in line:
+                        print(line, flush=True)
             print("\n".join(lines[-TAIL_LINES:]), flush=True)
 
     protected = False

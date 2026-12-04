@@ -77,6 +77,17 @@ class BenchmarkDiagnosticsTests(unittest.TestCase):
             self.assertIn(reason, console.getvalue())
             self.assertIn(f"alive tick={diagnostics.TAIL_LINES}", console.getvalue())
 
+    def test_certificate_failure_keeps_cli_selection_before_the_tail(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            milestones = ["Press CLI and enter", "[cli] select on console readiness"]
+            lines = milestones + ["alive tick=1"] * diagnostics.TAIL_LINES
+            (repo / "certificate.log").write_text("\n".join(lines), encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as console:
+                diagnostics.publish_diagnostics(repo, repo / "out", {}, failed=True)
+            for message in milestones:
+                self.assertIn(message, console.getvalue())
+
     def test_success_protects_complete_capture_and_keeps_console_quiet(self):
         try:
             import cryptography  # noqa: F401

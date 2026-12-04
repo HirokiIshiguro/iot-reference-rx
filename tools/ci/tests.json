@@ -263,7 +263,7 @@
       "variant": "tcp",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "df037f6551fd3eac741a06fc2b9eff1ccadf2bbb",
+      "commit": "d13d622dd9a5b6c95e180c749f047ea0a856cd86",
       "conditions": [
         "BENCH-25",
         "BENCH-27"
@@ -277,7 +277,7 @@
       "variant": "tls-sink",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "df037f6551fd3eac741a06fc2b9eff1ccadf2bbb",
+      "commit": "d13d622dd9a5b6c95e180c749f047ea0a856cd86",
       "conditions": [
         "BENCH-29"
       ]
@@ -290,7 +290,7 @@
       "variant": "dual-sink-sink",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "df037f6551fd3eac741a06fc2b9eff1ccadf2bbb",
+      "commit": "d13d622dd9a5b6c95e180c749f047ea0a856cd86",
       "conditions": [
         "BENCH-30"
       ]
@@ -303,7 +303,7 @@
       "variant": "tls-source",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "df037f6551fd3eac741a06fc2b9eff1ccadf2bbb",
+      "commit": "d13d622dd9a5b6c95e180c749f047ea0a856cd86",
       "conditions": [
         "BENCH-31"
       ]
@@ -316,7 +316,7 @@
       "variant": "dual-source-source",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "df037f6551fd3eac741a06fc2b9eff1ccadf2bbb",
+      "commit": "d13d622dd9a5b6c95e180c749f047ea0a856cd86",
       "conditions": [
         "BENCH-32"
       ]
