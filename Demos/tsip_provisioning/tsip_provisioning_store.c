@@ -13,6 +13,13 @@
 #include "r_tsip_rx_if.h"
 #include "tsip_provisioning_store.h"
 
+#if defined(TSIP_RUNTIME_PROVISIONING_ENABLE) && defined(BSP_MCU_RX65N)
+#define MBEDTLS_ALLOW_PRIVATE_ACCESS
+#include "mbedtls/private_access.h"
+#include "mbedtls/rsa.h"
+#include "mbedtls/x509_crt.h"
+#endif
+
 #if defined(TSIP_RUNTIME_PROVISIONING_ENABLE)
 #define SKMT_WUFPK_SIZE                                (32U)
 #define SKMT_IV_SIZE                                   (16U)
@@ -421,6 +428,66 @@ static BaseType_t prvImportRootSignerPublicKey(void)
 
     return (TSIP_SUCCESS == xTsipResult) ? pdTRUE : pdFALSE;
 }
+
+#if defined(BSP_MCU_RX65N)
+/* Test the uploaded wrapper itself. Do not use or persist a cached KeyIndex. */
+BaseType_t xTsipProvisioningVerifyUploadedRootCa(int32_t *result)
+{
+    uint32_t der[2048U / sizeof(uint32_t)];
+    uint32_t signature[TSIP_PROVISIONING_ROOT_CA_SIGNATURE_SIZE / sizeof(uint32_t)];
+    uint32_t output[140];
+    uint32_t der_len = 0U;
+    uint32_t sig_len = 0U;
+    mbedtls_x509_crt ca;
+    mbedtls_rsa_context *rsa;
+    BaseType_t verified = pdFALSE;
+
+    if (xRootCaTrustAnchorReady ||
+        !xTsipProvisioningReadSlot(TSIP_PROVISIONING_SLOT_ROOT_CA_DER,
+                                  (uint8_t *)der, sizeof(der), &der_len) ||
+        !xTsipProvisioningReadRootCaSignature((uint8_t *)signature, sizeof(signature), &sig_len) ||
+        sig_len != sizeof(signature))
+    {
+        return pdFALSE;
+    }
+    mbedtls_x509_crt_init(&ca);
+    if (mbedtls_x509_crt_parse_der(&ca, (const uint8_t *)der, der_len) != 0 ||
+        mbedtls_pk_get_bitlen(&ca.pk) != 2048U || (rsa = mbedtls_pk_rsa(ca.pk)) == NULL)
+    {
+        goto end;
+    }
+    if (R_Demo_Common_API_TSIP_Open(NULL, NULL) != COMMONAPI_SUCCESS)
+    {
+        goto end;
+    }
+    if (!prvImportRootSignerPublicKey())
+    {
+        (void)R_Demo_Common_API_TSIP_Close();
+        goto end;
+    }
+    (void)R_Demo_Common_API_TSIP_Close();
+    if (R_Demo_Common_API_TSIP_Open(&xRootSignerPublicKeyIndex, NULL) != COMMONAPI_SUCCESS)
+    {
+        goto end;
+    }
+    if (R_TSIP_TlsRegisterCaCertificationPublicKeyIndex(TSIP_TLS_MODE_CLIENT,
+                                                       &xRootSignerPublicKeyIndex) == TSIP_SUCCESS)
+    {
+        /* Use the same modulus and exponent offsets as the protected TLS transport. */
+        uint32_t n = (uint32_t)(rsa->pubkey_n_spos - ca.raw.p);
+        uint32_t e = (uint32_t)(rsa->pubkey_e_spos - ca.raw.p);
+        *result = (int32_t)R_TSIP_TlsRootCertificateVerification(
+            R_TSIP_TLS_PUBLIC_KEY_TYPE_RSA2048, ca.raw.p, (uint32_t)ca.raw.len,
+            n + 1U, n + rsa->pubkey_n_epos - 1U,
+            e, e + rsa->pubkey_e_epos - 1U, (uint8_t *)signature, output);
+        verified = pdTRUE;
+    }
+    (void)R_Demo_Common_API_TSIP_Close();
+end:
+    mbedtls_x509_crt_free(&ca);
+    return verified;
+}
+#endif
 
 static BaseType_t prvLoadOrImportClientPublicKey(void)
 {

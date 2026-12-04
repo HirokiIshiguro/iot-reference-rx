@@ -605,6 +605,13 @@ def command_plan(args: argparse.Namespace) -> int:
                          f"Choose one of {', '.join(with_benchmarks) or '(none)'}, or all.")
     jobs, summary = child_pipeline(registry, args.profile, pattern, args.repeat, keep=args.keep == "true",
                                    rebuild=args.rebuild == "true", benchmarks=boards)
+    if os.environ.get("RX65N_TSIP_LANBENCH_ROOT_PROBE") == "true":
+        target = "rx65n:tsip:tls12:mqtt"
+        if summary["tests"] != [target] or args.repeat != 1 or summary["benchmarks"]:
+            raise SystemExit(f"RX65N_TSIP_LANBENCH_ROOT_PROBE requires only {target}, with REPEAT=1")
+        jobs[target]["variables"]["RX65N_TSIP_LANBENCH_ROOT_PROBE"] = "true"
+        jobs[target].pop("id_tokens", None)
+        jobs.pop("sweep", None)
     Path(args.output).write_text(json.dumps(jobs, indent=2) + "\n", encoding="utf-8")
     Path(args.summary).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"profile={summary['profile']} test={summary['test'] or '(all in profile)'} repeat={summary['repeat']}")

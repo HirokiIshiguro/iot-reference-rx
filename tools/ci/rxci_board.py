@@ -499,6 +499,14 @@ def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
 
     common, app = builds
     board.install(common, app, logs)
+    if os.environ.get("RX65N_TSIP_LANBENCH_ROOT_PROBE") == "true":
+        if test["backend"] != "tsip" or test["tls"] != "tls12":
+            raise ValueError("Root probe requires the RX65N TSIP TLS 1.2 app")
+        board.run([sys.executable, TOOLS / "ci/rx65n_tsip_root_probe.py", "--port", board.uart,
+                   "--baud", board.baud, "--reset-command", board.reset_command(),
+                   "--report", logs / "tsip_root_probe.json"], timeout=600,
+                  label="verify LANBENCH CA on RX65N TSIP", log=logs / "tsip_root_probe.log")
+        return
     session = rxci.aws_session()
     name = f"{rxci_aws.owner()}-rx65n"
     tool = [sys.executable, TOOLS / "bg96_bootloader_integration.py"]
@@ -750,7 +758,8 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
         failure = str(error)
     finally:
         try:
-            if test["board"] == "rx72n" and test.get("backend") == "compat":
+            if ((test["board"] == "rx72n" and test.get("backend") == "compat") or
+                    os.environ.get("RX65N_TSIP_LANBENCH_ROOT_PROBE") == "true"):
                 board.park()
             else:
                 board.rest()
@@ -786,7 +795,7 @@ def finish_test(registry: dict, test: dict, logs: Path, aws_session) -> int:
             print(f"could not park the board: {error}", flush=True)
     else:
         print(f"{board.name} is in use by another job; it is not parked here.", flush=True)
-    if not needs_aws_cleanup(test):
+    if not needs_aws_cleanup(test) or os.environ.get("RX65N_TSIP_LANBENCH_ROOT_PROBE") == "true":
         return 0
 
     import rxci_aws

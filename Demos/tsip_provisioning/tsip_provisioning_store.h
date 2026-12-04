@@ -39,6 +39,7 @@ BaseType_t xTsipProvisioningReadRootCaSignature(uint8_t * pucBuffer,
                                                 uint32_t * pulActualSize);
 BaseType_t xTsipProvisioningPrepareTlsRootCaTrustAnchor(void);
 BaseType_t xTsipProvisioningLoadClientRsa2048KeyPair(void);
+BaseType_t xTsipProvisioningVerifyUploadedRootCa(int32_t *result);
 /* Stage and driver result of the last failed prepare (0 when nothing failed). */
 uint32_t ulTsipProvisioningPrepareFailureStage(void);
 int32_t lTsipProvisioningPrepareFailureCode(void);

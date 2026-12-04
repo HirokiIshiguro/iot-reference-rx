@@ -18,6 +18,7 @@
 #include "store.h"
 #include "tsip_provisioning_cli.h"
 #include "tsip_provisioning_store.h"
+#include "platform.h"
 
 #define TSIPPROV_TEMP_FILE_NAME       "tsipprov.tmp"
 #define TSIPPROV_MAX_CHUNK_BYTES      (1536U)
@@ -81,6 +82,9 @@ static const CLI_Command_Definition_t xTsipProvisioningCommand =
     "           tsipprov status\r\n"
 #if defined(TSIP_RUNTIME_PROVISIONING_ENABLE)
     "           tsipprov prepare\r\n"
+#if defined(BSP_MCU_RX65N)
+    "           tsipprov verify-root\r\n"
+#endif
     "           tsipprov credentials\r\n"
 #endif
     "           tsipprov erase <slot>\r\n",
@@ -251,6 +255,21 @@ static BaseType_t prvTsipProvisioningCommand(char * pcWriteBuffer,
                     (long)lTsipProvisioningPrepareFailureCode());
         }
     }
+#if defined(BSP_MCU_RX65N)
+    else if ((xRequestLength == (BaseType_t)(sizeof("verify-root") - 1U)) &&
+             (0 == strncmp(pcRequest, "verify-root", (size_t)xRequestLength)))
+    {
+        int32_t result;
+        if (xTsipProvisioningVerifyUploadedRootCa(&result))
+        {
+            sprintf(pcWriteBuffer, "TSIP ROOT VERIFY: %ld\r\n", (long)result);
+        }
+        else
+        {
+            sprintf(pcWriteBuffer, "TSIP ROOT VERIFY: setup failed\r\n");
+        }
+    }
+#endif
     else if (0 == strncmp(pcRequest, "credentials", (size_t)xRequestLength))
     {
         if (pdTRUE == prvRefreshAwsCredentialMetadata())
