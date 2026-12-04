@@ -263,7 +263,7 @@
       "variant": "lanbench-tls12",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "7effcdcaf90006e2e57673fe152634e1d1de581f",
+      "commit": "5e4fc3dee8e786b96adbf5f2e183f30f909c6bc6",
       "conditions": [
         "BENCH-25",
         "BENCH-26",
@@ -283,7 +283,7 @@
       "variant": "lanbench-tls13",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "dbb9ede95c7c2e04b8f2093021268f8e4b59a811",
+      "commit": "5e4fc3dee8e786b96adbf5f2e183f30f909c6bc6",
       "conditions": [
         "BENCH-33",
         "BENCH-34",
