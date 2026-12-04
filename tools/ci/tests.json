@@ -233,10 +233,20 @@
       "variant": "speed",
       "project_id": 146,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
-      "commit": "c6ef25af7aafc28a6cca6fd87a1f49ed8a609e64",
+      "commit": "bc378ef0dd3052af1aeda0ee4e648334765aa469",
       "conditions": [
         "BENCH-13",
-        "BENCH-15"
+        "BENCH-14",
+        "BENCH-15",
+        "BENCH-16",
+        "BENCH-17",
+        "BENCH-18",
+        "BENCH-19",
+        "BENCH-20",
+        "BENCH-21",
+        "BENCH-22",
+        "BENCH-23",
+        "BENCH-24"
       ]
     },
     {
@@ -332,12 +342,6 @@
       "BENCH-18",
       "BENCH-19",
       "BENCH-20"
-    ],
-    "rx65n:sw:tls13": [
-      "BENCH-21",
-      "BENCH-22",
-      "BENCH-23",
-      "BENCH-24"
     ],
     "rx65n:tsip:tls13": [
       "BENCH-21",

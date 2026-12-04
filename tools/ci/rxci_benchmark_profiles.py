@@ -124,7 +124,7 @@ def invoke_compile(repo, argv, *, env):
             print(redact_text(text, (passphrase, escaped)), flush=True)
 
 
-def build_firmware(repo, parent, firmware, entry, registry, peer):
+def build_firmware(repo, parent, firmware, entry, registry):
     project = entry["project_id"]
     profile = entry["variant"]
     cli = os.environ.get("E2STUDIO_CLI") or registry["e2studio_cli"]
@@ -154,16 +154,14 @@ def build_firmware(repo, parent, firmware, entry, registry, peer):
                    env=env, log=repo / "manifest.log")
         elif project == 146:
             mot = repo / "HardwareDebug/ck_rx65n_v1_bg96.mot"
-            if not peer:
-                raise ValueError("Missing the pipeline's BG96 peer")
-            env.update(RX65N_BG96_PEER_HOST=peer["host"], RX65N_BG96_PEER_PORT=str(peer["port"]))
             # PowerShell -File cannot pass a Boolean parameter as a native string.
             invoke_compile(repo, ["pwsh", "-NoProfile", "-Command",
                           "& ./tools/ci/build_bg96_benchmark.ps1 -Executable $env:E2STUDIO_CLI "
                           "-Workspace $env:RXCI_BENCH_WORKSPACE -OutputLog ./e2studio_build.log "
-                          "-ServerHost $env:RX65N_BG96_PEER_HOST -ServerPort $env:RX65N_BG96_PEER_PORT "
-                          "-HardwareRequested $true"],
-                   env={**env, "E2STUDIO_CLI": cli, "RXCI_BENCH_WORKSPACE": str(workspace)})
+                          "-HardwareRequested $true -RuntimeEndpoint "
+                          "-NewTlsDirectory $env:RXCI_BENCH_TLS_DIRECTORY"],
+                   env={**env, "E2STUDIO_CLI": cli, "RXCI_BENCH_WORKSPACE": str(workspace),
+                        "RXCI_BENCH_TLS_DIRECTORY": str(firmware.with_name("tls"))})
         else:
             software = project == 212
             if not all(os.environ.get(name) for name in WIFI):
@@ -300,10 +298,11 @@ def measure_firmware(repo, parent, firmware, logs, entry, registry, peer, finish
             # duplicates the descriptor already held by this process.
             command = [*with_lease(fd), sys.executable, "tools/ci/monitor_bg96_probe.py", "--parent", parent,
                        "--benchmark-sha", entry["commit"], "--endpoint-label", "pipeline-peer",
-                       "--server-host", peer["host"], "--server-port", str(peer["port"]), "--timeout", "900",
+                       "--server-host", peer["host"], "--server-port", str(peer["port"]),
+                       "--runtime-endpoint", "--tls", "--timeout", "5400",
                        "--raw-log", repo / "bg96-uart.log", "--summary", logs / "summary.json",
                        "--junit", logs / "junit.xml"]
-            invoke(repo, command, env=env, log=repo / "observe.log", timeout=960, pass_fds=(fd,))
+            invoke(repo, command, env=env, log=repo / "observe.log", timeout=5460, pass_fds=(fd,))
         else:
             measure_rx671(repo, logs, board, project, variant, env, fd)
     finally:
@@ -362,7 +361,7 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
                accepted_exit_codes=(0, 1) if project == 221 else (0,))
 
 
-def peer_action(repo, action, path, pipeline):
+def peer_action(repo, action, path, pipeline, tls_directory):
     from rxci import aws_session
 
     module = load_script(repo / "tools/aws/bench_peer.py")
@@ -373,7 +372,7 @@ def peer_action(repo, action, path, pipeline):
               contextlib.redirect_stdout(log), contextlib.redirect_stderr(log)):
             session = aws_session()
             if action == "peer-up":
-                result = module.peer_up(session, pipeline)
+                result = module.peer_up(session, pipeline, tls_directory=tls_directory)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps({"host": result["address"], "port": result["result"]["port"]}),
                                 encoding="utf-8")

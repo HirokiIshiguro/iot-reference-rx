@@ -722,7 +722,7 @@ class BenchmarkTests(unittest.TestCase):
                   patch.object(profiles, "sign") as sign):
                 profiles.build_firmware(repo, repo / "parent", repo / "firmware",
                                         {"project_id": 221, "variant": "tcp", "board": "rx671"},
-                                        {"workspace_root": temporary, "e2studio_cli": "fixture"}, None)
+                                        {"workspace_root": temporary, "e2studio_cli": "fixture"})
                 env = invoke.call_args.kwargs["env"]
                 self.assertTrue(selectors.keys().isdisjoint(env))
                 self.assertTrue(selectors.keys() <= os.environ.keys())
@@ -753,7 +753,7 @@ class BenchmarkTests(unittest.TestCase):
                   patch.object(profiles, "sign")):
                 profiles.build_firmware(repo, repo / "parent", repo / "firmware",
                                         {"project_id": 212, "variant": "software-all", "board": "rx671"},
-                                        {"workspace_root": temporary, "e2studio_cli": "fixture"}, None)
+                                        {"workspace_root": temporary, "e2studio_cli": "fixture"})
             command = invoke.call_args.args[1]
             self.assertIn("tools/build_rx671_software_benchmark.ps1", command)
             self.assertEqual("900", command[command.index("-E2StudioTimeoutSeconds") + 1])
@@ -852,6 +852,35 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(rxci.OIDC, jobs[name]["id_tokens"])
         self.assertEqual("none", jobs["start benchmark peer"]["artifacts"]["access"])
 
+    def test_cellular_software_registers_all_conditions_and_passes_the_build_credentials(self):
+        from rxci_benchmark import normalized_speeds
+
+        registry = rxci.load_registry()
+        entry = next(item for item in registry["benchmarks"] if item["project_id"] == 146)
+        jobs, _ = rxci.child_pipeline(registry, "benchmark", "", 1, benchmarks=["rx65n"])
+        build = f"build benchmark {entry['name']}"
+        measure = f"measure benchmark {entry['name']}"
+        self.assertEqual([{"job": build, "artifacts": True}], jobs["start benchmark peer"]["needs"])
+        self.assertNotIn("start benchmark peer", {need["job"] for need in jobs[build]["needs"]})
+        self.assertEqual("4 hours", jobs[build]["artifacts"]["expire_in"])
+        self.assertTrue(any(path.endswith("/tls/") for path in jobs[build]["artifacts"]["paths"]))
+        self.assertIn({"job": "start benchmark peer", "artifacts": True}, jobs[measure]["needs"])
+        self.assertEqual("210 minutes", jobs[measure]["timeout"])
+        self.assertEqual([f"BENCH-{n}" for n in range(13, 25)], entry["conditions"])
+
+        data = {"passed": True, "measurements": [
+            {"direction": "SOURCE", "device_payload_bps": 15}, {"direction": "SINK", "device_payload_bps": 13}
+        ], "tls_throughput": {str(n): {"condition": f"BENCH-{n}", "kbps": n} for n in (23, 21, 19, 17)},
+            "dual_directions": {str(n): {"condition": f"BENCH-{n}", "aggregate_kbps": {"median": n},
+                                         "fairness_x10000": {"median": 9876}} for n in (24, 22, 20, 18, 16, 14)}}
+        rows = normalized_speeds(entry, data)
+        self.assertEqual(list(range(13, 25)), [row["value"] for row in rows])
+        self.assertEqual("bps", rows[0]["unit"])
+        self.assertEqual(0.9876, rows[1]["fairness"])
+        data["dual_directions"].pop("22")
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            normalized_speeds(entry, data)
+
     def test_dual_tls_records_contain_aggregate_and_fairness(self):
         from rxci_benchmark import normalized_speeds, records
 
@@ -888,11 +917,11 @@ class BenchmarkTests(unittest.TestCase):
                     comparisons.append((row["condition"], row["backend"], row["benchmark_project_id"]))
             else:
                 primary.extend((number, entry["backend"], entry["project_id"]) for number in entry["conditions"])
-        self.assertEqual(32, len({row[:2] for row in primary}))
-        self.assertEqual(32, len(primary))
+        self.assertEqual(42, len({row[:2] for row in primary}))
+        self.assertEqual(42, len(primary))
         self.assertEqual(len(primary) + len(comparisons), len(set(primary + comparisons)))
         self.assertTrue({row[:2] for row in comparisons} <= {row[:2] for row in primary})
-        self.assertEqual(5, len(registry["benchmark_unavailable"]))
+        self.assertEqual(4, len(registry["benchmark_unavailable"]))
 
     def test_178_records_all_twelve_conditions_in_bench_order(self):
         from rxci_benchmark import normalized_speeds, records
