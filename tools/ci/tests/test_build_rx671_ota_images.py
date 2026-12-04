@@ -7,7 +7,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from subprocess import run
+from subprocess import CalledProcessError, run
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, utils
@@ -36,9 +37,50 @@ class FailedBuildDiagnosticsTests(unittest.TestCase):
                 for filename in names:
                     (debug / filename).write_text(filename, encoding="utf-8")
                 artifact = root / "artifacts"
-                builder._copy_failed_build_diagnostics(project, artifact)
-                for filename in names:
+                artifact.mkdir()
+                (artifact / "e2studio-build.log").write_text("e2studio-build.log", encoding="utf-8")
+                workspace = root / "workspace"
+                (workspace / ".metadata").mkdir(parents=True)
+                (workspace / ".metadata" / ".log").write_text("workspace.log", encoding="utf-8")
+                builder._copy_failed_build_diagnostics(project, artifact, workspace)
+                for filename in (*names, "e2studio-build.log", "workspace.log"):
                     self.assertEqual(filename, (artifact / "failed-build-diagnostics" / filename).read_text(encoding="utf-8"))
+
+    def test_ci_copies_failed_candidate_diagnostics_before_bundle_cleanup(self) -> None:
+        from tools.ci import rxci_build
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workspace = root / "workspace"
+            output = root / "out"
+            bundle = root / "build" / "rx671-ota"
+            failure = CalledProcessError(1, ["builder"])
+            registry = {
+                "boards": {"rx671": {"ota_baseline_version": "0.1.0", "ota_candidate_version": "0.1.1"}},
+                "e2studio_cli": "fixture-cli",
+            }
+
+            def fail_candidate(*args, **kwargs):
+                diagnostics = bundle / "candidate-0.1.1" / "failed-build-diagnostics"
+                diagnostics.mkdir(parents=True)
+                for name in ("e2studio-build.log", "workspace.log"):
+                    (diagnostics / name).write_text(name, encoding="utf-8")
+                raise failure
+
+            with (
+                patch.object(rxci_build, "ROOT", root),
+                patch.object(rxci_build, "workspace", return_value=workspace),
+                patch.object(rxci_build, "build_rx671_bootloader"),
+                patch.object(rxci_build, "run", side_effect=fail_candidate),
+                self.assertRaises(CalledProcessError) as caught,
+            ):
+                rxci_build.build_rx671_ota(registry, "tls13", output, "tsip")
+
+            self.assertIs(caught.exception, failure)
+            self.assertFalse(bundle.exists())
+            for name in ("e2studio-build.log", "workspace.log"):
+                saved = output / "failed-build-diagnostics" / "candidate-0.1.1" / name
+                self.assertEqual(name, saved.read_text(encoding="utf-8"))
 
 
 class VersionTests(unittest.TestCase):

@@ -244,6 +244,13 @@ def build_rx671_ota(registry: dict, tls: str, out: Path, backend: str = "softwar
         for name in (f"{project}.map", "ota-layout-report.json"):
             if (bundle / baseline / name).is_file():
                 shutil.copyfile(bundle / baseline / name, out / f"baseline-{name}")
+    except subprocess.CalledProcessError:
+        for image in (baseline, candidate):
+            diagnostics = bundle / image / "failed-build-diagnostics"
+            if diagnostics.is_dir():
+                target = out / "failed-build-diagnostics" / image
+                shutil.copytree(diagnostics, target, dirs_exist_ok=True)
+        raise
     finally:
         keep_logs(work, out)
         shutil.rmtree(bundle, ignore_errors=True)
