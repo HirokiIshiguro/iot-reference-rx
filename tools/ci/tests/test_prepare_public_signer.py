@@ -92,9 +92,47 @@ class PreparePublicSignerTests(unittest.TestCase):
                                                                  fixture.source_sha,environ=paths)
                 self.assertEqual("not_established",checked["runtime_trust"])
                 self.assertEqual(fixture.signer.files["signer.pub.pem"].read_bytes(),Path(paths["IDT_PUBLIC_SIGNER_PUBLIC_KEY_FILE"]).read_bytes())
-                compiler.assert_called_once();self.assertEqual(5,child.call_count) # four readonly Git calls + certificate tool
+                compiler.assert_called_once();self.assertEqual(7,child.call_count) # six read-only Git calls + certificate tool
                 self.assertIn("COMPILER DIAGNOSTIC",(fixture.output/"producer-private.log").read_text())
                 self.assertIn("CERTIFICATE TOOL DIAGNOSTIC",(fixture.output/"signer-tool-private.log").read_text())
+
+    def test_source_verification_retains_gitlink_and_nested_worktree_checks(self):
+        fixture = self.fixture()
+        leaf = self.root / "leaf"
+        leaf.mkdir()
+        git_fixture.git(leaf, "init", "--quiet", "--template=")
+        (leaf / "tracked.txt").write_text("initial")
+        git_fixture.git(leaf, "add", "--all")
+        git_fixture.commit_fixture_tree(leaf)
+        module = self.root / "module"
+        module.mkdir()
+        git_fixture.git(module, "init", "--quiet", "--template=")
+        git_fixture.git(module, "-c", "protocol.file.allow=always", "submodule", "add", str(leaf), "nested")
+        git_fixture.commit_fixture_tree(module)
+        git_fixture.git(fixture.source, "-c", "protocol.file.allow=always", "submodule", "add", str(module), "sub module")
+        commit = git_fixture.commit_fixture_tree(fixture.source)
+        git_fixture.git(fixture.source, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
+        checkout = fixture.source / "sub module"
+        nested = checkout / "nested"
+        self.assertEqual(commit, helper._source_state(fixture.source))
+
+        untracked = nested / "new" / "untracked.txt"
+        untracked.parent.mkdir()
+        untracked.write_text("untracked")
+        with self.assertRaisesRegex(helper.SourceVerificationError, "clean committed"):
+            helper._source_state(fixture.source)
+        untracked.unlink()
+
+        (nested / "tracked.txt").write_text("changed")
+        with self.assertRaisesRegex(helper.SourceVerificationError, "clean committed"):
+            helper._source_state(fixture.source)
+        git_fixture.git(nested, "checkout", "--", "tracked.txt")
+
+        (checkout / "new.txt").write_text("move the gitlink")
+        git_fixture.git(checkout, "add", "--all")
+        git_fixture.commit_fixture_tree(checkout)
+        with self.assertRaisesRegex(helper.SourceVerificationError, "clean committed"):
+            helper._source_state(fixture.source)
 
     def test_dirty_source_partial_overrides_and_existing_output_refuse_producer_and_preserve_inputs(self):
         fixture=self.fixture();source_marker=fixture.source/"unexpected.txt";source_marker.write_text("uncommitted")
@@ -134,7 +172,7 @@ class PreparePublicSignerTests(unittest.TestCase):
             status=helper.main(["--source",str(fixture.source),"--target",fixture.target["id"],
                 "--output",str(fixture.output),"--workspace",str(fixture.workspace)])
         self.assertEqual(1,status);self.assertFalse(stdout.getvalue())
-        self.assertEqual("Public signer preparation failed: Git source verification exceeded 30 seconds\n",stderr.getvalue())
+        self.assertEqual("Public signer preparation failed: Git source verification exceeded 30 seconds (working tree)\n",stderr.getvalue())
         self.assertNotIn(private,stderr.getvalue());compiler.assert_not_called()
         self.assertFalse(fixture.output.exists())
 
