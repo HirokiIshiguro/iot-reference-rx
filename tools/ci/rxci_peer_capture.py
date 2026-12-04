@@ -56,7 +56,7 @@ def capture_peer(repo):
                         arguments.extend(("-e", field))
                     try:
                         with (repo / "peer-tcp.tsv").open("w", encoding="utf-8") as output:
-                            result = subprocess.run(arguments, stdout=output, stderr=log, timeout=25)
+                            result = subprocess.run(arguments, cwd=directory, stdout=output, stderr=log, timeout=25)
                         if result.returncode:
                             print(f"Peer TCP header extraction exited with {result.returncode}", file=log)
                     except (OSError, subprocess.TimeoutExpired) as error:
