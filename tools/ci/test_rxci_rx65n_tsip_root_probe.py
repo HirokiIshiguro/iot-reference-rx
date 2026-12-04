@@ -4,6 +4,15 @@ import rx65n_tsip_root_probe as subject
 
 
 class RootProbeTests(TestCase):
+    def test_builds_baseline_without_a_der_variable(self):
+        wrapped = [("rootca-sig", b"sig", "fixture"), ("root-signer", b"wrapped", "fixture")]
+        with mock.patch.object(subject, "load_payloads", return_value=wrapped) as load:
+            baseline = subject.baseline_payloads()
+        self.assertEqual(["rootca-sig", "root-signer"], load.call_args.args[0].only)
+        self.assertEqual("rootca-der", baseline[0][0])
+        self.assertEqual(b"\x30\x82", baseline[0][1][:2])
+        self.assertEqual(wrapped, baseline[1:])
+
     def test_checks_positive_negative_and_candidate_then_restores(self):
         baseline = [("rootca-sig", b"sig", "fixture"),
                     ("rootca-der", b"der", "fixture"),
