@@ -15,6 +15,7 @@ import tempfile
 
 import rxci_build
 from rxci_benchmark_diagnostics import redact_text
+from rxci_peer_capture import capture_peer
 
 
 CERTIFICATE = "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM"
@@ -353,10 +354,12 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
         # Like standalone CI, open the UART before releasing/resetting the MCU.
         options = ["--reset-command", board.reset_command()]
     script = ("tools/ci/rx671_software_lanbench_uart.py" if project == 212 else "tools/ci/rx671_lanbench_uart.py")
-    invoke(repo, [*interpreter, script, *uart, *options, "--output-log", repo / "lanbench.log",
-                  "--summary-json", logs / "summary.json", "--junit-output", logs / "junit.xml"],
-           env=env, timeout=process_timeout, log=repo / "observe.log",
-           accepted_exit_codes=(0, 1) if project == 221 else (0,))
+    capture = capture_peer(repo) if project == 221 and variant == "tls-source" else contextlib.nullcontext()
+    with capture:
+        invoke(repo, [*interpreter, script, *uart, *options, "--output-log", repo / "lanbench.log",
+                      "--summary-json", logs / "summary.json", "--junit-output", logs / "junit.xml"],
+               env=env, timeout=process_timeout, log=repo / "observe.log",
+               accepted_exit_codes=(0, 1) if project == 221 else (0,))
 
 
 def peer_action(repo, action, path, pipeline):

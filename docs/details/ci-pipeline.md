@@ -314,3 +314,11 @@ build job の artifact は `out/<build の名前>/` で、`e2studio_build.log`�
 ## 古い CI との関係
 
 この文書は、`PROFILE` を中心にした新しい CI だけを説明します。古い CI の変数（`PIPELINE_PROFILE`、基板ごとの `*_TEST_SCOPE`、`RUN_RX_IDT` など）と job（基板・機能ごとに分かれた `build_…`・`flash_…`・`test_…`）は、この CI にはありません。手で pipeline を起こす時は、上の変数だけを使います。古い CI の実行時の変数を指定すると、`plan` が変数の名前を出して止まります。黙って別の範囲を流さないためです（名前の形は [`tools/ci/rxci.py`](../../tools/ci/rxci.py) の `RETIRED_VARIABLE`）。変更の要約は [Changelog](../../Changelog.md) にあります。
+
+### RX671 単独 TLS SOURCE の対向ログ
+
+`rx671:tsip:tls12:tls-source` の UART 観測中だけ、RPi #2 の `eth0` で基板と lanbenchd の間の TCP 5443 を採取する。RPi #1 の Runner から接続し、配線・ネットワーク設定・lanbenchd は操作しない。観測終了で SSH の標準入力を閉じると採取が止まる。対向側にも 360 秒と 4 MiB の上限がある。
+
+`measurement/diagnostics/peer-tcp.tsv` には時刻、送受信元、TCP の seq・ACK・窓などのヘッダー項目を残す。一時 pcap は成果物に含めない。対向が使えない場合の診断は `peer-capture.log` に残る。
+
+RPi #2 の `/usr/local/libexec/rxci-capture-rx671-peer` は [採取スクリプト](../../tools/ci/capture_rx671_peer.sh) を使う。RPi #1 の GitLab Runner 用 SSH 鍵に送信元の制限を付け、RPi #2 ではこのスクリプトだけを実行できるようにする。採取を外す時は、対向の専用公開鍵の行とスクリプト、RPi #1 の専用鍵・ホスト鍵ファイルを戻す。

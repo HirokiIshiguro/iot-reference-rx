@@ -12,6 +12,7 @@ import zipfile
 LOGS = (
     "measure.log", "observe.log", "summary.log", "lanbench.log", "bg96-uart.log",
     "certificate.log", "provision.log", "uart-download.log", "results/summary.json",
+    "peer-capture.log", "peer-tcp.tsv",
     "artifacts/hw_smoke/monitor.log", "artifacts/hw_smoke/lanbench_uart.log",
     "artifacts/hw_smoke/lanbench_summary.json",
     "artifacts/hw_provision/monitor.log", "artifacts/hw_provision/lanbench_uart.log",
