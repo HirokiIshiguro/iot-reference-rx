@@ -354,7 +354,8 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
         # Like standalone CI, open the UART before releasing/resetting the MCU.
         options = ["--reset-command", board.reset_command()]
     script = ("tools/ci/rx671_software_lanbench_uart.py" if project == 212 else "tools/ci/rx671_lanbench_uart.py")
-    capture = capture_peer(repo) if project == 221 and variant == "tls-source" else contextlib.nullcontext()
+    capture = (capture_peer(repo) if project == 221 and variant in ("tls-source", "lanbench-tls12")
+               else contextlib.nullcontext())
     with capture:
         invoke(repo, [*interpreter, script, *uart, *options, "--output-log", repo / "lanbench.log",
                       "--summary-json", logs / "summary.json", "--junit-output", logs / "junit.xml"],

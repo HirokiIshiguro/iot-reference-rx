@@ -23,6 +23,7 @@ from rxci_benchmark_profiles import (
 
 ROOT = Path(__file__).resolve().parents[2]
 RX671_TSIP_DUAL_PROFILE = "lanbench-tls12-dual"
+RX671_TSIP_COMBINED_PROFILE = "lanbench-tls12"
 SINGLE_STREAM_PHASES = ("TCP_SINK", "TCP_SOURCE", "TLS_SINK", "TLS_SOURCE")
 
 
@@ -306,7 +307,8 @@ def normalized_speeds(entry, summary):
     def speed(value, unit="kbps", **extra):
         return {"value": value, "unit": unit, **extra}
 
-    if project == 178 or (project == 221 and entry["variant"] == RX671_TSIP_DUAL_PROFILE):
+    if project == 178 or (project == 221 and entry["variant"] in
+                          (RX671_TSIP_DUAL_PROFILE, RX671_TSIP_COMBINED_PROFILE)):
         # Match by BENCH ID because collection order can differ from registry order.
         rows = [(row["condition"], speed(row["metrics"]["mcu_kbps"]["median"]))
                 for row in summary.get("phases", {}).values()]
@@ -354,17 +356,21 @@ def measured_speeds(registry, entry, summary):
     # the measurement, even if a rate was also below its floor.
     errors = summary["errors"]
     dual = entry["variant"] == RX671_TSIP_DUAL_PROFILE or entry["variant"].startswith("dual-")
-    floor_error = DUAL_FLOOR_ERROR if dual else SINGLE_FLOOR_ERROR
+    combined = entry["variant"] == RX671_TSIP_COMBINED_PROFILE
+    floor_patterns = ((SINGLE_FLOOR_ERROR, DUAL_FLOOR_ERROR) if combined else
+                      (DUAL_FLOOR_ERROR,) if dual else (SINGLE_FLOOR_ERROR,))
     if (not summary["firmware_pass_marker"] or summary["passed"] != (not errors)
-            or any(not floor_error.fullmatch(error) for error in errors)):
+            or any(not any(pattern.fullmatch(error) for pattern in floor_patterns) for error in errors)):
         raise ValueError("RX671 TSIP benchmark did not produce a complete passing firmware run")
     speeds = normalized_speeds(entry, {**summary, "passed": True})
     if dual:
         return speeds, errors   # Preserve the standalone aggregate and fairness floors.
 
     floor = registry["benchmark_thresholds"]["rx671:tsip:single_kbps"]
-    failures = []
+    failures = [error for error in errors if DUAL_FLOOR_ERROR.fullmatch(error)]
     for condition, speed in zip(entry["conditions"], speeds, strict=True):
+        if combined and "fairness" in speed:
+            continue
         speed["minimum_kbps"] = floor
         if speed["value"] < floor:
             failures.append(f"{condition} kbps={speed['value']} below floor={floor}")
