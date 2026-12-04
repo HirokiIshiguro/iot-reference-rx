@@ -12,6 +12,7 @@ import zipfile
 LOGS = (
     "measure.log", "observe.log", "summary.log", "lanbench.log", "bg96-uart.log",
     "certificate.log", "provision.log", "uart-download.log", "results/summary.json",
+    "peer-capture.log", "peer-tcp.tsv",
     "artifacts/hw_smoke/monitor.log", "artifacts/hw_smoke/lanbench_uart.log",
     "artifacts/hw_smoke/lanbench_summary.json",
     "artifacts/hw_provision/monitor.log", "artifacts/hw_provision/lanbench_uart.log",
@@ -131,6 +132,19 @@ def publish_diagnostics(repo, output, board, *, failed):
         target.write_text("\n".join(lines) + "\n", encoding="utf-8")
         if failed:
             print(f"--- {name}: shareable diagnostic tail ---", flush=True)
+            if name == "provision.log":
+                # A provisioning exception can include a multiline UART reply.
+                # Keep its reason even when the following heartbeat fills the tail.
+                for line in lines[:-TAIL_LINES]:
+                    if line.startswith(("TimeoutError: ", "RuntimeError: ", "subprocess.TimeoutExpired: ")):
+                        print(line, flush=True)
+            if name == "certificate.log":
+                for line in lines[:-TAIL_LINES]:
+                    if any(marker in line for marker in (
+                        "[cli]", "[CLI_RX]", "Press CLI and enter", "CLI provisioning mode active",
+                        "Going to FreeRTOS-CLI !",
+                    )):
+                        print(line, flush=True)
             print("\n".join(lines[-TAIL_LINES:]), flush=True)
 
     protected = False

@@ -354,7 +354,7 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
             "stage": "benchmark", "tags": registry["runners"]["check"], "variables": shallow,
             "needs": [{"job": measure, "artifacts": True}],
             "script": [f"python3 {BENCHMARK_TOOL} record {name}"],
-            "artifacts": {"paths": [f"{output}/records.json"], "expire_in": "30 days"},
+            "artifacts": {"when": "always", "paths": [f"{output}/records.json"], "expire_in": "30 days"},
         }
     jobs["retire benchmark sources"] = {
         **windows, "stage": "cleanup", "resource_group": lane(0), "when": "always",

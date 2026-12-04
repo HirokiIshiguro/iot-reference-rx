@@ -251,9 +251,11 @@ def newer_measure(registry, entry, finish):
     logs.mkdir(parents=True, exist_ok=True)
     measure_firmware(repo, parent, firmware, logs, entry, registry, benchmark_peer(entry), finish=finish)
     if not finish:
-        speeds = normalized_speeds(entry, read_json(logs / "summary.json"))
+        summary = read_json(logs / "summary.json")
+        speeds, floor_failures = measured_speeds(registry, entry, summary)
         write_json(output / "measurement/results.json", {
             "parent_sha": check_parent(ROOT), "benchmark_sha": entry["commit"], "speeds": speeds,
+            "floor_failures": floor_failures,
         })
 
 
@@ -338,6 +340,36 @@ def normalized_speeds(entry, summary):
     return [speed(rates[p]) for p in phases]
 
 
+
+SINGLE_FLOOR_ERROR = re.compile(r"(?:TCP|TLS) (?:SINK|SOURCE) kbps=\d+ below floor=\d+")
+DUAL_FLOOR_ERROR = re.compile(r"dual (?:aggregate_kbps|fairness)=\d+ below floor=\d+")
+
+
+def measured_speeds(registry, entry, summary):
+    if entry["project_id"] != 221:
+        return normalized_speeds(entry, summary), []
+
+    # Accept a complete firmware run with a pure performance failure from
+    # the standalone observer. Missing or structurally invalid data still fail
+    # the measurement, even if a rate was also below its floor.
+    errors = summary["errors"]
+    dual = entry["variant"].startswith("dual-")
+    floor_error = DUAL_FLOOR_ERROR if dual else SINGLE_FLOOR_ERROR
+    if (not summary["firmware_pass_marker"] or summary["passed"] != (not errors)
+            or any(not floor_error.fullmatch(error) for error in errors)):
+        raise ValueError("RX671 TSIP benchmark did not produce a complete passing firmware run")
+    speeds = normalized_speeds(entry, {**summary, "passed": True})
+    if dual:
+        return speeds, errors   # Preserve the standalone aggregate and fairness floors.
+
+    floor = registry["benchmark_thresholds"]["rx671:tsip:single_kbps"]
+    failures = []
+    for condition, speed in zip(entry["conditions"], speeds, strict=True):
+        speed["minimum_kbps"] = floor
+        if speed["value"] < floor:
+            failures.append(f"{condition} kbps={speed['value']} below floor={floor}")
+    return speeds, failures
+
 def records(entry, summary, parent_commit, pipeline):
     if (summary["parent_sha"], summary["benchmark_sha"]) != (parent_commit, entry["commit"]):
         raise ValueError("Benchmark summary does not match the source commits")
@@ -408,6 +440,8 @@ def main():
         summary = read_json(output / "measurement/results.json")
         result = records(entry, summary, check_parent(ROOT), os.environ["CI_PIPELINE_ID"])
         write_json(output / "records.json", result)
+        if failures := summary.get("floor_failures"):
+            raise SystemExit("\n".join(failures))
 
 
 if __name__ == "__main__":

@@ -66,6 +66,32 @@ class BenchmarkDiagnosticsTests(unittest.TestCase):
                         self.assertNotIn(secret, path.read_text(encoding="utf-8"))
                 self.assertIn(secret, (repo / log).read_text(encoding="utf-8"))
 
+    def test_provision_timeout_reason_survives_a_tail_full_of_heartbeats(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            reason = "TimeoutError: prompt not observed after command: CLI"
+            heartbeats = "\n".join(f"alive tick={tick}" for tick in range(diagnostics.TAIL_LINES + 1))
+            (repo / "provision.log").write_text(f"{reason}\n{heartbeats}\n", encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as console:
+                diagnostics.publish_diagnostics(repo, repo / "out", {}, failed=True)
+            self.assertIn(reason, console.getvalue())
+            self.assertIn(f"alive tick={diagnostics.TAIL_LINES}", console.getvalue())
+
+    def test_certificate_failure_keeps_cli_selection_before_the_tail(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            milestones = [
+                "Press CLI and enter", "[cli] select on console readiness",
+                "[cli] host UART wrote 5/5 selection bytes",
+                "[CLI_RX] selection expired queued=0 queue_drops=0 sci_errors=0",
+            ]
+            lines = milestones + ["alive tick=1"] * diagnostics.TAIL_LINES
+            (repo / "certificate.log").write_text("\n".join(lines), encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as console:
+                diagnostics.publish_diagnostics(repo, repo / "out", {}, failed=True)
+            for message in milestones:
+                self.assertIn(message, console.getvalue())
+
     def test_success_protects_complete_capture_and_keeps_console_quiet(self):
         try:
             import cryptography  # noqa: F401

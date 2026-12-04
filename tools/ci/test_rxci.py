@@ -602,6 +602,93 @@ class BenchmarkTests(unittest.TestCase):
             manifest["measurement_settings"]["NETWORK_BENCH_MEASURED_RUNS"] = 6
             self.assertEqual(3989, rx72n_observation_seconds(repo, manifest))
 
+    def test_headless_compile_outputs_the_wrapper_and_compiler_errors(self):
+        from contextlib import redirect_stdout
+        import io
+        import tempfile
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles as profiles
+
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            (repo / "compile.log").write_text("build adapter failed\n", encoding="utf-8")
+            (repo / "rx671_wifi_e2studio_build.log").write_text(
+                'source.c: CTEST compile error\nWHD passphrase: fixture-secret\n', encoding="utf-8",
+            )
+            with (patch.object(profiles, "invoke", side_effect=RuntimeError("compile failed (exit 1)")),
+                  redirect_stdout(io.StringIO()) as console,
+                  self.assertRaisesRegex(RuntimeError, "compile failed")):
+                profiles.invoke_compile(repo, ["fixture"], env={"SAFFTI_001_WIFI_PASSPHRASE": "fixture-secret"})
+            self.assertIn("build adapter failed", console.getvalue())
+            self.assertIn("source.c: CTEST compile error", console.getvalue())
+            self.assertNotIn("fixture-secret", console.getvalue())
+
+    def test_rx671_tsip_preserves_measured_rates_at_the_parent_floor(self):
+        from rxci_benchmark import measured_speeds
+
+        registry = rxci.load_registry()
+        for variant, transport, direction, rate in (
+            ("tcp", "TCP", "SOURCE", 24112),
+            ("tls-sink", "TLS", "SINK", 27333),
+            ("tls-sink", "TLS", "SINK", 21000),
+        ):
+            with self.subTest(variant=variant, rate=rate):
+                entry = next(e for e in registry["benchmarks"]
+                             if e["project_id"] == 221 and e["variant"] == variant)
+                rows = [{"transport": transport, "direction": direction, "kbps": rate}]
+                if variant == "tcp":
+                    rows.insert(0, {"transport": "TCP", "direction": "SINK", "kbps": 32000})
+                summary = {"firmware_pass_marker": True, "passed": False, "measurements": rows,
+                           "errors": [f"{transport} {direction} kbps={rate} below floor=30000"]}
+                speeds, errors = measured_speeds(registry, entry, summary)
+                self.assertEqual(rate, speeds[-1]["value"])
+                self.assertEqual(22000, speeds[-1]["minimum_kbps"])
+                self.assertEqual(rate < 22000, bool(errors))
+                summary["errors"].append("missing firmware PASS marker")
+                with self.assertRaisesRegex(ValueError, "complete passing firmware run"):
+                    measured_speeds(registry, entry, summary)
+
+    def test_221_dual_aggregate_and_fairness_floors_are_preserved(self):
+        from rxci_benchmark import measured_speeds
+
+        registry = rxci.load_registry()
+        entry = next(e for e in registry["benchmarks"] if e["variant"] == "dual-source-source")
+        errors = ["dual aggregate_kbps=22500 below floor=23000", "dual fairness=850 below floor=900"]
+        summary = {"firmware_pass_marker": True, "passed": False, "errors": errors,
+                   "dual": {"aggregate_kbps": 22500, "fairness_permille": 850}}
+        speeds, failures = measured_speeds(registry, entry, summary)
+        self.assertEqual([{"value": 22500, "unit": "kbps", "fairness": 0.85}], speeds)
+        self.assertEqual(errors, failures)
+
+    def test_record_exports_the_rate_before_reporting_a_floor_failure(self):
+        import json
+        import tempfile
+        from unittest.mock import patch
+
+        import rxci_benchmark
+
+        registry = rxci.load_registry()
+        entry = next(e for e in registry["benchmarks"] if e["project_id"] == 221 and e["variant"] == "tls-sink")
+        commit = "a" * 40
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            rxci_benchmark.write_json(output / "measurement/results.json", {
+                "parent_sha": commit, "benchmark_sha": entry["commit"],
+                "speeds": [{"value": 21000, "unit": "kbps", "minimum_kbps": 22000}],
+                "floor_failures": ["BENCH-29 kbps=21000 below floor=22000"],
+            })
+            with (patch.object(sys, "argv", ["rxci_benchmark.py", "record", entry["name"]]),
+                  patch.dict("os.environ", {"CI_PIPELINE_ID": "12"}),
+                  patch.object(rxci_benchmark, "paths", return_value=(output, output)),
+                  patch.object(rxci_benchmark, "check_parent", return_value=commit),
+                  self.assertRaisesRegex(SystemExit, "below floor=22000")):
+                rxci_benchmark.main()
+            record, = json.loads((output / "records.json").read_text(encoding="utf-8"))
+            self.assertEqual(21000, record["value"])
+            jobs, _ = rxci.child_pipeline(registry, "benchmark", "", 1, benchmarks=["rx671"])
+            self.assertEqual("always", jobs[f"record benchmark {entry['name']}"]["artifacts"]["when"])
+
     def test_221_lan_build_omits_only_the_child_mqtt_configuration_selectors(self):
         import os
         import tempfile
@@ -619,6 +706,11 @@ class BenchmarkTests(unittest.TestCase):
                 '  RX671_BENCHMARK_BYTES: "4096"\n'
                 '  RX671_BENCHMARK_START_DELAY_MS: "1000"\n', encoding="utf-8",
             )
+            parent = repo / "parent"
+            compiler = parent / "tools/build_headless_rx671_wifi.ps1"
+            compiler.parent.mkdir(parents=True)
+            compiler.write_text('param(\n    [int]$E2StudioTimeoutSeconds = 900,\n    [int]$Other = 2\n)\n',
+                                encoding="utf-8")
             selectors = {name: "fixture" for name in (
                 "RX671_EK_AWS_IOT_CERT_PEM", "RX671_EK_AWS_IOT_CERT_PEM_FILE",
                 "AWS_IOT_CERT_PEM", "AWS_IOT_CERT_FILE",
@@ -638,7 +730,55 @@ class BenchmarkTests(unittest.TestCase):
                 self.assertEqual("fixture", env["RX671_EK_WIFI_SSID"])
                 command = invoke.call_args.args[1]
                 self.assertEqual("tcp", command[command.index("-Profile") + 1])
+                self.assertEqual("900", command[command.index("-E2StudioTimeoutSeconds") + 1])
                 self.assertEqual(repo / "application/HardwareDebug/fixture.mot", sign.call_args.args[1])
+
+    def test_212_build_uses_the_parent_rx671_compiler_timeout(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles as profiles
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            values = {"PROJECT_REL_PATH": "application", "PROJECT_NAME": "fixture",
+                      "RX671_SOFTWARE_BENCHMARK_HOST": "fixture.invalid",
+                      "RX671_SOFTWARE_BENCHMARK_BYTES": "4096",
+                      "RX671_SOFTWARE_BENCHMARK_START_DELAY_MS": "1000"}
+            with (patch.dict(os.environ, dict.fromkeys(profiles.WIFI, "fixture")),
+                  patch.object(profiles, "yaml_string", side_effect=lambda _repo, name: values[name]),
+                  patch.object(profiles, "rx671_compiler_timeout", return_value="900"),
+                  patch.object(profiles, "invoke") as invoke,
+                  patch.object(profiles, "sign")):
+                profiles.build_firmware(repo, repo / "parent", repo / "firmware",
+                                        {"project_id": 212, "variant": "software-all", "board": "rx671"},
+                                        {"workspace_root": temporary, "e2studio_cli": "fixture"}, None)
+            command = invoke.call_args.args[1]
+            self.assertIn("tools/build_rx671_software_benchmark.ps1", command)
+            self.assertEqual("900", command[command.index("-E2StudioTimeoutSeconds") + 1])
+
+    def test_221_certificate_provisioning_monitors_uart_during_reset(self):
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles as profiles
+
+        board = SimpleNamespace(uart="fixture", baud=115200, reset_command=lambda: "fixture reset")
+        values = {"RX671_BENCHMARK_TIMEOUT_SECONDS": "300",
+                  "RX671_TSIP_PROVISION_TIMEOUT_SECONDS": "30",
+                  "RX671_TSIP_PROVISION_CHUNK_SIZE": "128"}
+        with (patch.dict(os.environ, {profiles.CERTIFICATE: "fixture-cert"}),
+              patch.object(profiles, "yaml_string", side_effect=lambda _repo, name: values[name]),
+              patch.object(profiles, "invoke") as invoke):
+            profiles.measure_rx671(Path("."), Path("."), board, 221, "tls-sink", {}, 9)
+
+        certificate, keys, _observer = [call.args[1] for call in invoke.call_args_list]
+        self.assertIn("--reset-after-open", certificate)
+        self.assertIn("--no-reset", certificate)
+        self.assertNotIn("--reset-cmd", keys)
+        self.assertIn("--reset-after", keys)
 
     def test_212_uart_observer_opens_before_reset_as_in_standalone_ci(self):
         from types import SimpleNamespace

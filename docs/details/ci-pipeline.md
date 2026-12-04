@@ -185,6 +185,8 @@ CI の定義と道具は、次の file に分かれています。何を流す�
 
 ビルド 5 枠は一台の Windows Runner 上の実行枠です。共用ソースは子パイプライン番号ごとに同じディスクに置き、枠 2〜5 のビルドからも読み出します。取得と片付けは枠 1 に置き、依存の取得や削除を含めて同時に動く Windows ジョブを 5 本以内にします。各ジョブは共用ソースの写しを編集します。別の Windows 機でビルドする構成を採る場合は、先にソースの渡し方を決めます。
 
+221 の単独 TCP・TLS の速度下限は、この無線 LAN の設備で 212 と同じ考え方にそろえ、親では 22 Mbps とします。有効な測定の値は下限に届かなくても記録します。実機ジョブで値を採取し、記録ジョブは成果物を書いてから下限の判定を返します。2 本の合計速度と公平さは単独 CI の判定を使います。
+
 221 は枠 4・5 に分けます。それぞれの列の先頭は、その枠の親のビルドを待ちます。後続は、同じ枠の一つ前の 221 のビルドの後に動きます。実機ジョブはビルドがそろい次第、親と同じ `board-rx671` に入ります。
 
 146 の EC2 対向は親と同じ /oss 共通の OIDC ロールで起動し、子パイプライン番号で追跡して終了処理で破棄します。対向の接続情報と計測用ファームウェアの成果物はジョブ間で渡します。計測結果として公開するのは BENCH 番号・数値・単位・ビルドと実行の識別情報です。 実機ジョブは成否にかかわらず `measurement/diagnostics/` を保存します。秘密鍵、パスワード、トークン、Wi-Fi のパスフレーズなど、認証に使える値を伏せます。時刻、計測の段、結果、エラーと、IP・MAC・接続先・機器識別子は診断に残します。失敗時は伏せた後の末尾をジョブのログにも出します。元のログと集計は、基板の既存 File 変数で暗号化できる場合に `diagnostics.zip.enc` に入れます。復号には `tools/ci/protect_secret_artifact.py decrypt`、`--context benchmark-measurement`、`--secret-env` を使います。変数名は RX72N では `AWS_PRIVATE_KEY_RX72N_02`、RX671 では `RX671_EK_AWS_IOT_PRIVATE_KEY_PEM` です。RX671 の計測用ファームウェアは、親と同じ仕組みで暗号化して渡します。
@@ -312,3 +314,11 @@ build job の artifact は `out/<build の名前>/` で、`e2studio_build.log`�
 ## 古い CI との関係
 
 この文書は、`PROFILE` を中心にした新しい CI だけを説明します。古い CI の変数（`PIPELINE_PROFILE`、基板ごとの `*_TEST_SCOPE`、`RUN_RX_IDT` など）と job（基板・機能ごとに分かれた `build_…`・`flash_…`・`test_…`）は、この CI にはありません。手で pipeline を起こす時は、上の変数だけを使います。古い CI の実行時の変数を指定すると、`plan` が変数の名前を出して止まります。黙って別の範囲を流さないためです（名前の形は [`tools/ci/rxci.py`](../../tools/ci/rxci.py) の `RETIRED_VARIABLE`）。変更の要約は [Changelog](../../Changelog.md) にあります。
+
+### RX671 単独 TLS SOURCE の対向ログ
+
+`rx671:tsip:tls12:tls-source` の UART 観測中だけ、RPi #2 の `eth0` で基板と lanbenchd の間の TCP 5443 を採取する。RPi #1 の Runner から接続し、配線・ネットワーク設定・lanbenchd は操作しない。観測終了で SSH の標準入力を閉じると採取が止まる。対向側にも 360 秒と 4 MiB の上限がある。
+
+`measurement/diagnostics/peer-tcp.tsv` には時刻、送受信元、TCP の seq・ACK・窓などのヘッダー項目を残す。一時 pcap は成果物に含めない。対向が使えない場合の診断は `peer-capture.log` に残る。
+
+RPi #2 の `/usr/local/libexec/rxci-capture-rx671-peer` は [採取スクリプト](../../tools/ci/capture_rx671_peer.sh) を使う。RPi #1 の GitLab Runner 用 SSH 鍵に送信元の制限を付け、RPi #2 ではこのスクリプトだけを実行できるようにする。採取を外す時は、対向の専用公開鍵の行とスクリプト、RPi #1 の専用鍵・ホスト鍵ファイルを戻す。
