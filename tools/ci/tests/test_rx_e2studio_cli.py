@@ -111,6 +111,10 @@ public class Launcher {
         }
         if (mode == "make-error") Console.WriteLine("make: *** [makefile:42: src/fixture.obj] Error 1");
         if (mode == "clean-success") Console.WriteLine("make: *** No rule to make target 'clean'. Stop.");
+        if (mode == "undefined-link") {
+            Console.WriteLine("E0562310:Undefined external symbol \"_tls13_probe\" referenced in \"C:\\PRIVATE_PATH\\aws_iot_mqtt_smoke.obj\"");
+            Console.WriteLine("** E0562310 (E) Undefined external symbol \"_other_probe\" referred to in \"./fixture.obj\" (1)");
+        }
         if (mode == "sensitive") {
             Console.WriteLine("ccrx -define=SENSITIVE_SYNTHETIC_MARKER -include=E0520020");
             Console.WriteLine("C:/SENSITIVE_SYNTHETIC_MARKER/fixture.c(11): W0520513: SENSITIVE_SYNTHETIC_MARKER");
@@ -224,7 +228,8 @@ public class Launcher {
             (generated / "r_bsp_config.h").write_text("EXPECTED_HEADER", encoding="utf-8")
 
     def invoke(self, mode="success", timeout=5, allow_timeout=False, targets=None, expected_outputs=None,
-               preserve_calls=False, summary=False, fallback_code_page=None, public_names=None, strict_mode=False):
+               preserve_calls=False, summary=False, fallback_code_page=None, public_names=None, strict_mode=False,
+               include_link_symbols=False):
         calls = self.directory / (self._testMethodName + ".arguments")
         log = self.directory / (self._testMethodName + ".log")
         self.summary_path = self.directory / (self._testMethodName + ".summary.json")
@@ -241,6 +246,7 @@ public class Launcher {
             + (" -AllowTimeoutExitCode" if allow_timeout else "")
             + (" -ExpectedOutputs @(" + ",".join(map(literal, expected_outputs)) + ")" if expected_outputs else "")
             + (" -DiagnosticSummaryPath " + literal(self.summary_path) if summary else "")
+            + (" -IncludeUndefinedLinkSymbols" if include_link_symbols else "")
             + (" -DiagnosticFallbackCodePage " + str(fallback_code_page) if fallback_code_page is not None else "")
             + (" -PublicDiagnosticFileNames @(" + ",".join(map(literal, public_names)) + ")" if public_names else "")
             + "; Write-Output ('RESULT=' + $result)"
@@ -310,7 +316,7 @@ public class Launcher {
             self.assertEqual(set(stream), stream_fields)
             self.assertIn(stream["stream"], ("stdout", "stderr"))
         for diagnostic in summary["diagnostics"]:
-            self.assertLessEqual(set(diagnostic), {"stream", "code", "category", "file", "line", "error_number"})
+            self.assertLessEqual(set(diagnostic), {"stream", "code", "category", "file", "line", "error_number", "symbol", "referencing_object"})
         return summary
 
     def test_mixed_utf8_cp932_streams_preserve_private_text_and_safe_codes(self):
@@ -389,6 +395,20 @@ public class Launcher {
         self.assertEqual(summary["diagnostics"][0]["file"], "fixture.c")
         self.assertNotIn("file", summary["diagnostics"][1])
         self.assertNotIn("file", summary["diagnostics"][2])
+
+    def test_undefined_external_symbol_and_object_basename_are_opt_in(self):
+        result, _, _ = self.invoke("undefined-link", summary=True, include_link_symbols=True, strict_mode=True)
+        self.assertNotEqual(result.returncode, 0)
+        summary = self.read_summary()
+        self.assertEqual("failed", summary["classification"])
+        self.assertEqual([
+            ("_tls13_probe", "aws_iot_mqtt_smoke.obj"), ("_other_probe", "fixture.obj"),
+        ], [(row["symbol"], row["referencing_object"]) for row in summary["diagnostics"]])
+        self.assertNotIn("PRIVATE_PATH", self.summary_path.read_text(encoding="utf-8"))
+
+        self.invoke("undefined-link", summary=True)
+        self.assertTrue(all("symbol" not in row and "referencing_object" not in row
+                            for row in self.read_summary()["diagnostics"]))
 
     def test_capture_overflow_drains_but_cannot_pass_with_fresh_outputs(self):
         output = self.projects[0] / "HardwareDebug" / "overflow.mot"
