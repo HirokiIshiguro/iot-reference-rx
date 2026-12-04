@@ -10,6 +10,7 @@ select the signer used for its application package.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import json
@@ -55,22 +56,45 @@ class SourceVerificationError(RuntimeError):
     """A fixed public diagnostic, without subprocess output or command arguments."""
 
 
+def _verify_git(source, environment, step, *arguments):
+    try:
+        result = subprocess.run(["git", "--no-optional-locks", "-c", "safe.directory="+str(source),
+                                 "-C", str(source), *arguments], capture_output=True, timeout=30, env=environment)
+    except subprocess.TimeoutExpired:
+        raise SourceVerificationError(f"Git source verification exceeded 30 seconds ({step})") from None
+    if result.returncode:
+        raise SourceVerificationError(f"Cannot verify public signer source checkout ({step})")
+    return result.stdout.decode("utf-8", errors="surrogateescape")
+
+
 def _source_state(source):
-    values = []
-    environment={key:value for key,value in os.environ.items() if not key.upper().startswith("GIT_")}
-    for arguments in (("status", "--porcelain=v1", "--untracked-files=all"), ("rev-parse", "HEAD")):
-        try:
-            result = subprocess.run(["git", "--no-optional-locks", "-c", "safe.directory="+str(source),
-                                     "-C", str(source), *arguments], capture_output=True, text=True,
-                                    encoding="utf-8", errors="replace", timeout=30, env=environment)
-        except subprocess.TimeoutExpired:
-            raise SourceVerificationError("Git source verification exceeded 30 seconds") from None
-        if result.returncode:
-            raise SourceVerificationError("Cannot verify public signer source checkout")
-        values.append(result.stdout.strip())
-    if values[0] or not re.fullmatch(r"[a-f0-9]{40}", values[1]):
-        raise SourceVerificationError("Native public signer preparation requires a clean committed source checkout")
-    return values[1]
+    environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+    status = ("status", "--porcelain=v1", "--untracked-files=normal")
+    dirty = _verify_git(source, environment, "working tree", *status, "--ignore-submodules=dirty")
+    error = "Native public signer preparation requires a clean committed source checkout"
+    if dirty.strip():
+        raise SourceVerificationError(error)
+    index = _verify_git(source, environment, "gitlinks", "ls-files", "--stage", "-z")
+    submodules = []
+    for entry in index.split("\0"):
+        if entry.startswith("160000 "):
+            path = source / entry.split("\t", 1)[1]
+            if (path / ".git").exists():
+                submodules.append(path)
+
+    def submodule_status(path):
+        return _verify_git(path, environment, "submodule working tree", *status, "--ignore-submodules=none")
+
+    # Git checks gitlink transitions in the parent status. Check the initialized
+    # submodule working trees (including their nested submodules) independently.
+    if submodules:
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            if any(result.strip() for result in executor.map(submodule_status, submodules)):
+                raise SourceVerificationError(error)
+    head = _verify_git(source, environment, "HEAD", "rev-parse", "HEAD").strip()
+    if not re.fullmatch(r"[a-f0-9]{40}", head):
+        raise SourceVerificationError(error)
+    return head
 
 
 def _public_from_development_key(source, target, signing_key=None):

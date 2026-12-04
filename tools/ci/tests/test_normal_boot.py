@@ -240,9 +240,11 @@ class NormalBootTests(unittest.TestCase):
             "import subprocess\n"
             "def synthetic_git(arguments, *args, **kwargs):\n"
             "    if arguments[0] == 'git' and arguments[-2:] == ['rev-parse', 'HEAD']:\n"
-            f"        return subprocess.CompletedProcess(arguments, 0, {SOURCE_SHA!r} + '\\n', '')\n"
-            "    if arguments[0] == 'git' and arguments[-3:] == ['status', '--porcelain=v1', '--untracked-files=all']:\n"
-            "        return subprocess.CompletedProcess(arguments, 0, '', '')\n"
+            f"        return subprocess.CompletedProcess(arguments, 0, {SOURCE_SHA.encode()!r}, b'')\n"
+            "    if arguments[0] == 'git' and arguments[-4:] == ['status', '--porcelain=v1', '--untracked-files=normal', '--ignore-submodules=dirty']:\n"
+            "        return subprocess.CompletedProcess(arguments, 0, b'', b'')\n"
+            "    if arguments[0] == 'git' and arguments[-3:] == ['ls-files', '--stage', '-z']:\n"
+            "        return subprocess.CompletedProcess(arguments, 0, b'', b'')\n"
             "    raise AssertionError('Unexpected subprocess: no build or hardware is permitted')\n"
             "subprocess.run = synthetic_git\n", encoding="utf-8")
         environment = {**os.environ, "PYTHONPATH": str(startup), "PYTHONDONTWRITEBYTECODE": "1"}
