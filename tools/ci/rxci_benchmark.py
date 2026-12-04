@@ -22,6 +22,7 @@ from rxci_benchmark_profiles import (
 
 
 ROOT = Path(__file__).resolve().parents[2]
+RX671_TSIP_DUAL_PROFILE = "lanbench-tls12-dual"
 SINGLE_STREAM_PHASES = ("TCP_SINK", "TCP_SOURCE", "TLS_SINK", "TLS_SOURCE")
 
 
@@ -305,17 +306,16 @@ def normalized_speeds(entry, summary):
     def speed(value, unit="kbps", **extra):
         return {"value": value, "unit": unit, **extra}
 
-    if project == 178:
-        # The pinned software summarizer supplies BENCH IDs for both session counts.
-        # Match by ID because the firmware may group all single runs before dual runs.
+    if project == 178 or (project == 221 and entry["variant"] == RX671_TSIP_DUAL_PROFILE):
+        # Match by BENCH ID because collection order can differ from registry order.
         rows = [(row["condition"], speed(row["metrics"]["mcu_kbps"]["median"]))
-                for row in summary["phases"].values()]
+                for row in summary.get("phases", {}).values()]
         rows.extend((row["condition"], speed(row["aggregate_kbps"]["median"],
                                              fairness=row["fairness_x10000"]["median"] / 10000))
                     for row in summary["dual_phases"].values())
         by_condition = dict(rows)
         if len(by_condition) != len(rows) or by_condition.keys() != set(entry["conditions"]):
-            raise ValueError("Software benchmark summary does not match the BENCH conditions")
+            raise ValueError("Benchmark summary does not match the BENCH conditions")
         return [by_condition[number] for number in entry["conditions"]]
     if project == 142:
         return [speed(summary["phases"][p]["metrics"]["mcu_kbps"]["median"]) for p in SINGLE_STREAM_PHASES]
@@ -353,7 +353,7 @@ def measured_speeds(registry, entry, summary):
     # the standalone observer. Missing or structurally invalid data still fail
     # the measurement, even if a rate was also below its floor.
     errors = summary["errors"]
-    dual = entry["variant"].startswith("dual-")
+    dual = entry["variant"] == RX671_TSIP_DUAL_PROFILE or entry["variant"].startswith("dual-")
     floor_error = DUAL_FLOOR_ERROR if dual else SINGLE_FLOOR_ERROR
     if (not summary["firmware_pass_marker"] or summary["passed"] != (not errors)
             or any(not floor_error.fullmatch(error) for error in errors)):

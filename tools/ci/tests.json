@@ -283,16 +283,17 @@
       ]
     },
     {
-      "name": "rx671:tsip:tls12:dual-sink-sink",
+      "name": "rx671:tsip:tls12:lanbench-tls12-dual",
       "board": "rx671",
       "backend": "tsip",
       "tls": "tls12",
-      "variant": "dual-sink-sink",
+      "variant": "lanbench-tls12-dual",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "6942b87763902c13774335da7ba5813835693362",
+      "commit": "410194f8f609e4822d290c5ea66c8711c5b5ef1f",
       "conditions": [
-        "BENCH-30"
+        "BENCH-30",
+        "BENCH-32"
       ]
     },
     {
@@ -306,19 +307,6 @@
       "commit": "27cb8c4fe268ef6e24a378d6ab158808f1945efe",
       "conditions": [
         "BENCH-31"
-      ]
-    },
-    {
-      "name": "rx671:tsip:tls12:dual-source-source",
-      "board": "rx671",
-      "backend": "tsip",
-      "tls": "tls12",
-      "variant": "dual-source-source",
-      "project_id": 221,
-      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "d13d622dd9a5b6c95e180c749f047ea0a856cd86",
-      "conditions": [
-        "BENCH-32"
       ]
     }
   ],
