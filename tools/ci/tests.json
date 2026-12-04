@@ -233,7 +233,7 @@
       "variant": "speed",
       "project_id": 146,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
-      "commit": "2f48a7f858c782f7d57d580f5a2ceb4eb391f652",
+      "commit": "67e4368b82c1bc558c32bbd62234c9b2a14cf3bb",
       "conditions": [
         "BENCH-13",
         "BENCH-14",
