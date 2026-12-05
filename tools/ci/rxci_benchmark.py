@@ -305,20 +305,20 @@ def normalized_speeds(entry, summary):
     def speed(value, unit="kbps", **extra):
         return {"value": value, "unit": unit, **extra}
 
-    if project == 178:
-        # The pinned software summarizer supplies BENCH IDs for both session counts.
-        # Match by ID because the firmware may group all single runs before dual runs.
-        rows = [(row["condition"], speed(row["metrics"]["mcu_kbps"]["median"]))
-                for row in summary["phases"].values()]
+    if project in (178, 142, 212):
+        # Match by BENCH ID because the firmware may group single and dual runs.
+        if project == 212:
+            rows = [(row["condition"], speed(row["kbps"])) for row in summary["measurements"]]
+        else:
+            rows = [(row["condition"], speed(row["metrics"]["mcu_kbps"]["median"]))
+                    for row in summary["phases"].values()]
         rows.extend((row["condition"], speed(row["aggregate_kbps"]["median"],
                                              fairness=row["fairness_x10000"]["median"] / 10000))
                     for row in summary["dual_phases"].values())
         by_condition = dict(rows)
         if len(by_condition) != len(rows) or by_condition.keys() != set(entry["conditions"]):
-            raise ValueError("Software benchmark summary does not match the BENCH conditions")
+            raise ValueError("Benchmark summary does not match the BENCH conditions")
         return [by_condition[number] for number in entry["conditions"]]
-    if project == 142:
-        return [speed(summary["phases"][p]["metrics"]["mcu_kbps"]["median"]) for p in SINGLE_STREAM_PHASES]
     if project == 190:
         result = []
         for direction in ("SINK", "SOURCE"):
@@ -345,7 +345,7 @@ def normalized_speeds(entry, summary):
         return [speed(dual["aggregate_kbps"], fairness=dual["fairness_permille"] / 1000)]
     rates = {(item["transport"] + "_" + item["direction"]): item["kbps"] for item in summary["measurements"]}
     phases = {"tcp": SINGLE_STREAM_PHASES[:2], "tls-sink": ("TLS_SINK",),
-              "tls-source": ("TLS_SOURCE",), "software-all": SINGLE_STREAM_PHASES}[entry["variant"]]
+              "tls-source": ("TLS_SOURCE",)}[entry["variant"]]
     return [speed(rates[p]) for p in phases]
 
 

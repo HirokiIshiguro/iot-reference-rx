@@ -160,7 +160,7 @@
       "variant": "speed",
       "project_id": 178,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/mbedtls",
-      "commit": "1f5fda6e787f6c8c4c780659acefbf0da7a6df14",
+      "commit": "e86fa0987658a549e1ae389a7d661e4e6bc38a2e",
       "conditions": [
         "BENCH-01",
         "BENCH-02",
@@ -184,12 +184,16 @@
       "variant": "speed",
       "project_id": 142,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/tsip_mbedtls",
-      "commit": "1d23c56d97ccd5e78a62a4edc3df3a882e1272dc",
+      "commit": "b84cb0ae9d29ba39ad2e683ec56f1a719baf75b3",
       "conditions": [
         "BENCH-01",
+        "BENCH-02",
         "BENCH-03",
+        "BENCH-04",
         "BENCH-05",
-        "BENCH-07"
+        "BENCH-06",
+        "BENCH-07",
+        "BENCH-08"
       ]
     },
     {
@@ -257,12 +261,32 @@
       "variant": "software-all",
       "project_id": 212,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/mbedtls",
-      "commit": "2fa4c00344c1b47ec25d41cccbb9bd38a6afa1b7",
+      "commit": "6e2162c067fc91d8a11e461276fd67b0d1175568",
       "conditions": [
         "BENCH-25",
+        "BENCH-26",
         "BENCH-27",
+        "BENCH-28",
         "BENCH-29",
-        "BENCH-31"
+        "BENCH-30",
+        "BENCH-31",
+        "BENCH-32"
+      ]
+    },
+    {
+      "name": "rx671:sw:tls13:software-tls13",
+      "board": "rx671",
+      "backend": "sw",
+      "tls": "tls13",
+      "variant": "software-tls13",
+      "project_id": 212,
+      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/mbedtls",
+      "commit": "6e2162c067fc91d8a11e461276fd67b0d1175568",
+      "conditions": [
+        "BENCH-33",
+        "BENCH-34",
+        "BENCH-35",
+        "BENCH-36"
       ]
     },
     {
@@ -348,12 +372,6 @@
       "BENCH-22",
       "BENCH-23",
       "BENCH-24"
-    ],
-    "rx671:sw:tls13": [
-      "BENCH-33",
-      "BENCH-34",
-      "BENCH-35",
-      "BENCH-36"
     ],
     "rx671:tsip:tls13": [
       "BENCH-33",

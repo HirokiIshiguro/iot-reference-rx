@@ -568,6 +568,26 @@ class BenchmarkTests(unittest.TestCase):
                     self.assertEqual("30", provision[provision.index("--timeout") + 1])
                     self.assertEqual("128", provision[provision.index("--chunk-size") + 1])
 
+    def test_178_named_timeout_keeps_the_upstream_monitor_grace(self):
+        import tempfile
+
+        from rxci_benchmark_profiles import set_rx72n_observation_timeout
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            path = repo / "tools/measure.py"
+            path.parent.mkdir()
+            path.write_text(
+                'MEASUREMENT_TIMEOUT_SECONDS = 30 * 60\n'
+                'args = ["--timeout", str(MEASUREMENT_TIMEOUT_SECONDS)]\n'
+                'monitor.wait(timeout=MEASUREMENT_TIMEOUT_SECONDS + 10)\n',
+                encoding="utf-8",
+            )
+            set_rx72n_observation_timeout(repo, 2500)
+            contents = path.read_text(encoding="utf-8")
+            self.assertIn("MEASUREMENT_TIMEOUT_SECONDS = 2500", contents)
+            self.assertIn("monitor.wait(timeout=MEASUREMENT_TIMEOUT_SECONDS + 10)", contents)
+
     def test_178_budget_counts_all_phases_and_updates_both_observer_timeouts(self):
         import tempfile
 
@@ -787,11 +807,22 @@ class BenchmarkTests(unittest.TestCase):
         import rxci_benchmark_profiles as profiles
 
         board = SimpleNamespace(uart="fixture", baud=115200, reset_command=lambda: "fixture reset")
-        with patch.object(profiles, "invoke") as invoke:
-            profiles.measure_rx671(Path("."), Path("."), board, 212, "software-all", {}, 9)
-        command = invoke.call_args.args[1]
-        self.assertIn("tools/ci/rx671_software_lanbench_uart.py", command)
-        self.assertEqual("fixture reset", command[command.index("--reset-command") + 1])
+        values = {"RX671_SOFTWARE_BENCHMARK_THROUGHPUT_TIMEOUT_SECONDS": "1800",
+                  "RX671_SOFTWARE_BENCHMARK_BYTES": "10485760"}
+        for variant in ("software-all", "software-tls13"):
+            with (
+                self.subTest(variant=variant),
+                patch.object(profiles, "yaml_string", side_effect=lambda _repo, name: values[name]),
+                patch.object(profiles, "invoke") as invoke,
+            ):
+                profiles.measure_rx671(Path("."), Path("."), board, 212, variant, {}, 9)
+            command = invoke.call_args.args[1]
+            self.assertIn("tools/ci/rx671_software_lanbench_uart.py", command)
+            self.assertEqual("fixture reset", command[command.index("--reset-command") + 1])
+            self.assertEqual(variant, command[command.index("--profile") + 1])
+            self.assertEqual("10485760", command[command.index("--expected-bytes") + 1])
+            self.assertEqual("1800", command[command.index("--timeout") + 1])
+            self.assertEqual(3690, invoke.call_args.kwargs["timeout"])
 
     def test_selection_keeps_build_and_mr_without_measurements(self):
         registry = rxci.load_registry()
@@ -917,11 +948,11 @@ class BenchmarkTests(unittest.TestCase):
                     comparisons.append((row["condition"], row["backend"], row["benchmark_project_id"]))
             else:
                 primary.extend((number, entry["backend"], entry["project_id"]) for number in entry["conditions"])
-        self.assertEqual(42, len({row[:2] for row in primary}))
-        self.assertEqual(42, len(primary))
+        self.assertEqual(54, len(primary))
+        self.assertEqual(len(primary), len({row[:2] for row in primary}))
         self.assertEqual(len(primary) + len(comparisons), len(set(primary + comparisons)))
         self.assertTrue({row[:2] for row in comparisons} <= {row[:2] for row in primary})
-        self.assertEqual(4, len(registry["benchmark_unavailable"]))
+        self.assertEqual(3, len(registry["benchmark_unavailable"]))
 
     def test_178_records_all_twelve_conditions_in_bench_order(self):
         from rxci_benchmark import normalized_speeds, records
@@ -948,6 +979,33 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match the BENCH conditions"):
             normalized_speeds(entry, measured)
 
+    def test_rx671_software_records_single_and_dual_for_each_tls_profile(self):
+        from rxci_benchmark import normalized_speeds, records
+
+        for start, stop, variant in ((25, 33, "software-all"), (33, 37, "software-tls13")):
+            with self.subTest(variant=variant):
+                entry = next(e for e in rxci.load_registry()["benchmarks"]
+                             if e["project_id"] == 212 and e["variant"] == variant)
+                self.assertEqual([f"BENCH-{n}" for n in range(start, stop)], entry["conditions"])
+                measured = {
+                    "passed": True,
+                    "measurements": [{"condition": f"BENCH-{n}", "kbps": n * 100}
+                                     for n in reversed(range(start, stop, 2))],
+                    "dual_phases": {str(n): {"condition": f"BENCH-{n}",
+                                             "aggregate_kbps": {"median": n * 100},
+                                             "fairness_x10000": {"median": 9700}}
+                                    for n in range(start + 1, stop, 2)},
+                }
+                parent = "a" * 40
+                speeds = normalized_speeds(entry, measured)
+                output = records(entry, {"parent_sha": parent, "benchmark_sha": entry["commit"],
+                                         "speeds": speeds}, parent, "12")
+                self.assertEqual(list(range(start * 100, stop * 100, 100)), [row["value"] for row in output])
+                self.assertEqual([None, 0.97] * ((stop - start) // 2), [row.get("fairness") for row in output])
+                measured["dual_phases"].pop(str(start + 1))
+                with self.assertRaisesRegex(ValueError, "does not match the BENCH conditions"):
+                    normalized_speeds(entry, measured)
+
     def test_record_rejects_wrong_source_and_publishes_one_entry_per_condition(self):
         from rxci_benchmark import SINGLE_STREAM_PHASES, normalized_speeds, records
 
@@ -955,12 +1013,19 @@ class BenchmarkTests(unittest.TestCase):
         parent = "a" * 40
 
         measured = {"pass": True,
-                    "phases": {phase: {"metrics": {"mcu_kbps": {"median": 10}}}
-                               for phase in SINGLE_STREAM_PHASES}}
+                    "phases": {phase: {"condition": f"BENCH-{index:02}",
+                                       "metrics": {"mcu_kbps": {"median": 10}}}
+                               for index, phase in zip(range(1, 8, 2), SINGLE_STREAM_PHASES, strict=True)},
+                    "dual_phases": {f"phase-{index}": {"condition": f"BENCH-{index:02}",
+                                                       "aggregate_kbps": {"median": 20},
+                                                       "fairness_x10000": {"median": 9800}}
+                                    for index in (8, 4, 6, 2)}}
         summary = {"parent_sha": parent, "benchmark_sha": entry["commit"],
                    "speeds": normalized_speeds(entry, measured)}
         result = records(entry, summary, parent, "12")
         self.assertEqual(entry["conditions"], [row["condition"] for row in result])
+        self.assertEqual([10, 20] * 4, [row["value"] for row in result])
+        self.assertEqual([None, 0.98] * 4, [row.get("fairness") for row in result])
         self.assertTrue(all(row["parent_commit"] == parent and row["pipeline"] == "12" for row in result))
         with self.assertRaisesRegex(ValueError, "does not match"):
             records(entry, summary, "b" * 40, "12")
