@@ -237,7 +237,7 @@
       "variant": "speed",
       "project_id": 146,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
-      "commit": "67e4368b82c1bc558c32bbd62234c9b2a14cf3bb",
+      "commit": "54815e7f13816c15d4685d0ff30e32d5c8feace3",
       "conditions": [
         "BENCH-13",
         "BENCH-14",
@@ -261,7 +261,7 @@
       "variant": "tsip-tls12",
       "project_id": 146,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
-      "commit": "d534eae31184ade15f1702fabc6ed0c5e35f5673",
+      "commit": "54815e7f13816c15d4685d0ff30e32d5c8feace3",
       "conditions": [
         "BENCH-13",
         "BENCH-14",
@@ -281,7 +281,7 @@
       "variant": "tsip-tls13",
       "project_id": 146,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
-      "commit": "b3a35faeed2be7722ca87763cd29e130749c6348",
+      "commit": "fa028fddf5722bc9644c04f2ecd659e42d48b870",
       "conditions": [
         "BENCH-21",
         "BENCH-22",
