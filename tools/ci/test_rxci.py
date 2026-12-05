@@ -568,6 +568,26 @@ class BenchmarkTests(unittest.TestCase):
                     self.assertEqual("30", provision[provision.index("--timeout") + 1])
                     self.assertEqual("128", provision[provision.index("--chunk-size") + 1])
 
+    def test_178_named_timeout_keeps_the_upstream_monitor_grace(self):
+        import tempfile
+
+        from rxci_benchmark_profiles import set_rx72n_observation_timeout
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+            path = repo / "tools/measure.py"
+            path.parent.mkdir()
+            path.write_text(
+                'MEASUREMENT_TIMEOUT_SECONDS = 30 * 60\n'
+                'args = ["--timeout", str(MEASUREMENT_TIMEOUT_SECONDS)]\n'
+                'monitor.wait(timeout=MEASUREMENT_TIMEOUT_SECONDS + 10)\n',
+                encoding="utf-8",
+            )
+            set_rx72n_observation_timeout(repo, 2500)
+            contents = path.read_text(encoding="utf-8")
+            self.assertIn("MEASUREMENT_TIMEOUT_SECONDS = 2500", contents)
+            self.assertIn("monitor.wait(timeout=MEASUREMENT_TIMEOUT_SECONDS + 10)", contents)
+
     def test_178_budget_counts_all_phases_and_updates_both_observer_timeouts(self):
         import tempfile
 

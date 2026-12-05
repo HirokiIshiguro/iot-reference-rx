@@ -87,6 +87,12 @@ def set_rx72n_observation_timeout(repo, seconds):
     """Adapt the monitor and its wait in the disposable pinned 178 checkout."""
     path = repo / "tools/measure.py"
     script = path.read_text(encoding="utf-8")
+    named = re.search(r"(?m)^MEASUREMENT_TIMEOUT_SECONDS = [0-9]+(?:[ \t]*\*[ \t]*[0-9]+)?$", script)
+    if named is not None:
+        script = script[:named.start()] + f"MEASUREMENT_TIMEOUT_SECONDS = {seconds}" + script[named.end():]
+        path.write_text(script, encoding="utf-8")
+        return
+
     monitor, = re.finditer(r'("--timeout", )"([0-9]+)"(, "--log", str\(uart_log\))', script)
     wait, = re.finditer(r"(monitor\.wait\(timeout=)([0-9]+)(\))", script)
     grace = int(wait[2]) - int(monitor[2])
