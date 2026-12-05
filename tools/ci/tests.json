@@ -261,7 +261,7 @@
       "variant": "tsip-tls12",
       "project_id": 146,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
-      "commit": "54815e7f13816c15d4685d0ff30e32d5c8feace3",
+      "commit": "14ab466bd5a506980b7d1479e18a104b976b6eaf",
       "conditions": [
         "BENCH-13",
         "BENCH-14",
@@ -281,7 +281,7 @@
       "variant": "tsip-tls13",
       "project_id": 146,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
-      "commit": "fa028fddf5722bc9644c04f2ecd659e42d48b870",
+      "commit": "5952d564b3b616a23c3768cbafe8ff27666067b8",
       "conditions": [
         "BENCH-21",
         "BENCH-22",
