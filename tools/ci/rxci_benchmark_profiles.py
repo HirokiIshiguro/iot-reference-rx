@@ -256,6 +256,13 @@ def measure_firmware(repo, parent, firmware, logs, entry, registry, peer, finish
         certificate = Path(os.environ.get(CERTIFICATE, ""))
         if not certificate.is_file():
             raise ValueError(f"{CERTIFICATE} must be a GitLab file variable")
+    if project == 146:
+        if not peer:
+            raise ValueError("Missing the pipeline's BG96 peer")
+        peer_tool = load_script(repo / "tools/aws/bench_peer.py")
+        if not peer_tool.ping(peer["host"], peer["port"]):
+            raise RuntimeError("BG96 EC2 peer did not answer PING from the measurement runner")
+        print("BG96 EC2 peer answered PING from the measurement runner", flush=True)
     if project == 212:
         check_lanbench_peer(repo, "RX671_SOFTWARE_BENCHMARK_HOST")
 
@@ -295,8 +302,6 @@ def measure_firmware(repo, parent, firmware, logs, entry, registry, peer, finish
                           "--manifest", firmware / "upstream.json", "--output", logs / "summary.json"],
                    log=repo / "summary.log")
         elif project == 146:
-            if not peer:
-                raise ValueError("Missing the pipeline's BG96 peer")
             # Standalone lease validation defaults to FD 9. A child shell
             # duplicates the descriptor already held by this process.
             command = [*with_lease(fd), sys.executable, "tools/ci/monitor_bg96_probe.py", "--parent", parent,
@@ -380,32 +385,69 @@ def lanbench_ca_files():
     return ca, key
 
 
+def peer_error_detail(error):
+    """Report structured AWS metadata without exposing response bodies or commands."""
+    response = getattr(error, "response", None)
+    operation = getattr(error, "operation_name", None)
+    if isinstance(response, dict):
+        code = response.get("Error", {}).get("Code", "")
+        if (isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", code)
+                and isinstance(operation, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", operation)):
+            return f"AWS operation {operation}, error {code}"
+    safe_peer_errors = {
+        "Cellular TLS peer certificate does not verify",
+        "Cellular TLS peer did not answer for both versions",
+        "Invalid Cellular benchmark certificate files",
+        "user data is too large",
+    }
+    if str(error) in safe_peer_errors:
+        return str(error)
+    return type(error).__name__
+
+
 def peer_action(repo, action, path, pipeline, tls_directory, *, tsip=False):
     from rxci import aws_session
 
     if tsip and action == "peer-up":
         ca, key = lanbench_ca_files()
     module = load_script(repo / "tools/aws/bench_peer.py")
-    # Reuse the parent's /oss role. The pinned peer library manages the
-    # pipeline-tagged instance and applies its existing stale-instance policy.
+    stage = "prepare job workspace"
     try:
-        with ((repo / "peer.log").open("w", encoding="utf-8") as log,
-              contextlib.redirect_stdout(log), contextlib.redirect_stderr(log)):
+        with contextlib.ExitStack() as stack:
+            log = stack.enter_context((repo / "peer.log").open("w", encoding="utf-8"))
+            stack.enter_context(contextlib.redirect_stdout(log))
+            stack.enter_context(contextlib.redirect_stderr(log))
+            if tsip and action == "peer-up":
+                stage = "issue TSIP server certificate"
+                work = stack.enter_context(tempfile.TemporaryDirectory(prefix="rx65n-tsip-leaf-"))
+                tls_directory = Path(work) / "tls"
+                result = subprocess.run(
+                    [sys.executable, repo / "tools/ci/generate_benchmark_tls.py", tls_directory,
+                     "--issuer-ca", ca, "--issuer-key", key],
+                    cwd=repo, capture_output=True, text=True, timeout=60)
+                if result.returncode:
+                    # The generator emits fixed stage labels and an exit status.
+                    detail = re.search(
+                        r"Cannot generate the Cellular benchmark certificate files "
+                        r"\([a-zA-Z ]+\): (?:OpenSSL exit [0-9]+|[a-zA-Z]+Error)", result.stderr)
+                    if detail:
+                        stage += f": {detail.group()}"
+                    elif "The supplied issuer does not match the LANBENCH CA in the firmware" in result.stderr:
+                        stage += ": issuer does not match the fixed LANBENCH CA"
+                    raise RuntimeError("Certificate generation failed")
+            stage = "assume the shared /oss AWS role"
             session = aws_session()
             if action == "peer-up":
-                if tsip:
-                    with tempfile.TemporaryDirectory(prefix="rx65n-tsip-leaf-") as work:
-                        issued = Path(work) / "tls"
-                        invoke(repo, [sys.executable, "tools/ci/generate_benchmark_tls.py", issued,
-                                      "--issuer-ca", ca, "--issuer-key", key],
-                               log=repo / "issue-leaf.log", timeout=60)
-                        result = module.peer_up(session, pipeline, tls_directory=issued, tsip=True)
-                else:
-                    result = module.peer_up(session, pipeline, tls_directory=tls_directory)
+                stage = "launch and verify EC2 peer"
+                result = module.peer_up(session, pipeline, tls_directory=tls_directory, tsip=True) if tsip else (
+                    module.peer_up(session, pipeline, tls_directory=tls_directory))
+                stage = "publish EC2 address"
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps({"host": result["address"], "port": result["result"]["port"]}),
                                 encoding="utf-8")
-            elif not module.peer_down(session, pipeline)["done"]:
-                raise RuntimeError("EC2 peer cleanup did not complete")
-    except Exception:
-        raise RuntimeError(f"BG96 {action} failed using the shared /oss AWS role") from None
+            else:
+                stage = "find and terminate EC2 peer"
+                if not module.peer_down(session, pipeline)["done"]:
+                    raise RuntimeError("EC2 peer cleanup did not complete")
+    except Exception as error:
+        raise RuntimeError(f"BG96 {action}: {stage}: {peer_error_detail(error)}") from None

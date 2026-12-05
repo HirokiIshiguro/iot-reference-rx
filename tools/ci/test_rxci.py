@@ -913,6 +913,16 @@ class BenchmarkTests(unittest.TestCase):
             key.touch()
             self.assertEqual((ca, key), lanbench_ca_files())
 
+    def test_peer_error_shows_only_aws_operation_and_error_code(self):
+        from rxci_benchmark_profiles import peer_error_detail
+
+        error = RuntimeError("secret error body")
+        error.operation_name = "RunInstances"
+        error.response = {"Error": {"Code": "InstanceLimitExceeded", "Message": "secret request data"}}
+        self.assertEqual("AWS operation RunInstances, error InstanceLimitExceeded", peer_error_detail(error))
+        error.response["Error"]["Code"] = "secret invalid code"
+        self.assertEqual("RuntimeError", peer_error_detail(error))
+
     def test_dual_tls_records_contain_aggregate_and_fairness(self):
         from rxci_benchmark import normalized_speeds, records
 
