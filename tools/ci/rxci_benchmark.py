@@ -308,12 +308,15 @@ def normalized_speeds(entry, summary):
     def speed(value, unit="kbps", **extra):
         return {"value": value, "unit": unit, **extra}
 
-    if project == 178 or (project == 221 and entry["variant"] in (
+    if project in (178, 142, 212) or (project == 221 and entry["variant"] in (
         RX671_TSIP_DUAL_PROFILE, RX671_TSIP_COMBINED_PROFILE, RX671_TSIP_TLS13_PROFILE,
     )):
         # Match by BENCH ID because collection order can differ from registry order.
-        rows = [(row["condition"], speed(row["metrics"]["mcu_kbps"]["median"]))
-                for row in summary.get("phases", {}).values()]
+        if project == 212:
+            rows = [(row["condition"], speed(row["kbps"])) for row in summary["measurements"]]
+        else:
+            rows = [(row["condition"], speed(row["metrics"]["mcu_kbps"]["median"]))
+                    for row in summary.get("phases", {}).values()]
         rows.extend((row["condition"], speed(row["aggregate_kbps"]["median"],
                                              fairness=row["fairness_x10000"]["median"] / 10000))
                     for row in summary["dual_phases"].values())
@@ -321,8 +324,6 @@ def normalized_speeds(entry, summary):
         if len(by_condition) != len(rows) or by_condition.keys() != set(entry["conditions"]):
             raise ValueError("Benchmark summary does not match the BENCH conditions")
         return [by_condition[number] for number in entry["conditions"]]
-    if project == 142:
-        return [speed(summary["phases"][p]["metrics"]["mcu_kbps"]["median"]) for p in SINGLE_STREAM_PHASES]
     if project == 190:
         result = []
         for direction in ("SINK", "SOURCE"):
@@ -340,7 +341,7 @@ def normalized_speeds(entry, summary):
         return [speed(dual["aggregate_kbps"], fairness=dual["fairness_permille"] / 1000)]
     rates = {(item["transport"] + "_" + item["direction"]): item["kbps"] for item in summary["measurements"]}
     phases = {"tcp": SINGLE_STREAM_PHASES[:2], "tls-sink": ("TLS_SINK",),
-              "tls-source": ("TLS_SOURCE",), "software-all": SINGLE_STREAM_PHASES}[entry["variant"]]
+              "tls-source": ("TLS_SOURCE",)}[entry["variant"]]
     return [speed(rates[p]) for p in phases]
 
 
