@@ -336,8 +336,6 @@ def check_lanbench_peer(repo, variable):
 def measure_rx671(repo, logs, board, project, variant, env, fd):
     uart = ["--port", board.uart, "--baud", str(board.baud)]
     interpreter = [sys.executable]
-    options = []
-    process_timeout = 450
     if project == 221:
         interpreter.append("-u")
         observe_seconds = int(yaml_string(repo, "RX671_BENCHMARK_TIMEOUT_SECONDS"))
@@ -356,9 +354,16 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
         invoke(repo, [*interpreter, "tools/provision_tsip_over_uart.py", "--target", "rx671",
                       "--root-ca", "lanbenchd", *uart, "--chunk-size", chunk_size, "--timeout", str(provision_seconds),
                       *reset, "--reset-after"], env=env, log=repo / "provision.log", timeout=400, pass_fds=(fd,))
-    if project == 212:
-        # Like standalone CI, open the UART before releasing/resetting the MCU.
-        options = ["--reset-command", board.reset_command()]
+    else:
+        # The upstream observer can reset and repeat once on a throughput floor failure.
+        observe_seconds = int(yaml_string(repo, "RX671_SOFTWARE_BENCHMARK_THROUGHPUT_TIMEOUT_SECONDS"))
+        if observe_seconds <= 0:
+            raise ValueError("RX671_SOFTWARE_BENCHMARK_THROUGHPUT_TIMEOUT_SECONDS must be positive")
+        reset_seconds = 30
+        options = ["--profile", variant, "--expected-bytes", yaml_string(repo, "RX671_SOFTWARE_BENCHMARK_BYTES"),
+                   "--timeout", str(observe_seconds), "--reset-command", board.reset_command(),
+                   "--reset-timeout", str(reset_seconds)]
+        process_timeout = 2 * (observe_seconds + reset_seconds) + 30
     script = ("tools/ci/rx671_software_lanbench_uart.py" if project == 212 else "tools/ci/rx671_lanbench_uart.py")
     capture = capture_peer(repo) if project == 221 and variant == "tls-source" else contextlib.nullcontext()
     with capture:
