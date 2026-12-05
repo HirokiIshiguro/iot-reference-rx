@@ -281,7 +281,7 @@
       "variant": "tsip-tls13",
       "project_id": 146,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
-      "commit": "5952d564b3b616a23c3768cbafe8ff27666067b8",
+      "commit": "1f86bceea6a7de2e98c7345e3a94069f170c98af",
       "conditions": [
         "BENCH-21",
         "BENCH-22",
