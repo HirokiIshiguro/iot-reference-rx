@@ -1,4 +1,5 @@
 """Tests for the planning logic of tools/ci/rxci.py."""
+import os
 import json
 import re
 import socket
@@ -888,7 +889,7 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual([f"BENCH-{n}" for n in range(13, 25)],
                          [condition for entry in variants for condition in entry["conditions"]])
         start, stop = "start TSIP benchmark peer", "stop TSIP benchmark peer"
-        self.assertIn("dev-ek-rx72n-set2", jobs[start]["tags"])
+        self.assertIn("ef-saffti-001-rpi-linux-004", jobs[start]["tags"])
         self.assertIn("out/benchmarks/peer-tsip.json", jobs[start]["artifacts"]["paths"])
         stop_needs = {need["job"] for need in jobs[stop]["needs"]}
         for entry in variants:
@@ -896,6 +897,21 @@ class BenchmarkTests(unittest.TestCase):
             self.assertIn({"job": start, "artifacts": True}, jobs[f"measure benchmark {name}"]["needs"])
             self.assertIn(f"measure benchmark {name}", stop_needs)
             self.assertNotIn(start, {need["job"] for need in jobs[f"build benchmark {name}"]["needs"]})
+
+    def test_tsip_ca_files_require_a_directory_and_both_readable_files(self):
+        from rxci_benchmark_profiles import lanbench_ca_files
+
+        with mock.patch.dict(os.environ, {"LANBENCH_CA_DIR": ""}):
+            with self.assertRaisesRegex(RuntimeError, "LANBENCH_CA_DIR is required"):
+                lanbench_ca_files()
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ, {"LANBENCH_CA_DIR": temporary}):
+            folder = Path(temporary)
+            ca, key = folder / "rootca.crt", folder / "rootca.key"
+            ca.touch()
+            with self.assertRaisesRegex(RuntimeError, "missing or not readable: .*rootca.key"):
+                lanbench_ca_files()
+            key.touch()
+            self.assertEqual((ca, key), lanbench_ca_files())
 
     def test_dual_tls_records_contain_aggregate_and_fairness(self):
         from rxci_benchmark import normalized_speeds, records

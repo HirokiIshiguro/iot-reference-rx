@@ -366,9 +366,25 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
                accepted_exit_codes=(0, 1) if project == 221 else (0,))
 
 
+def lanbench_ca_files():
+    configured = os.environ.get("LANBENCH_CA_DIR", "").strip()
+    if not configured:
+        raise RuntimeError("LANBENCH_CA_DIR is required for the TSIP benchmark peer")
+    directory = Path(configured)
+    if not directory.is_dir():
+        raise RuntimeError(f"LANBENCH_CA_DIR is not a directory: {directory}")
+    ca, key = directory / "rootca.crt", directory / "rootca.key"
+    for path in (ca, key):
+        if not path.is_file() or not os.access(path, os.R_OK):
+            raise RuntimeError(f"LANBENCH CA file is missing or not readable: {path}")
+    return ca, key
+
+
 def peer_action(repo, action, path, pipeline, tls_directory, *, tsip=False):
     from rxci import aws_session
 
+    if tsip and action == "peer-up":
+        ca, key = lanbench_ca_files()
     module = load_script(repo / "tools/aws/bench_peer.py")
     # Reuse the parent's /oss role. The pinned peer library manages the
     # pipeline-tagged instance and applies its existing stale-instance policy.
@@ -380,8 +396,6 @@ def peer_action(repo, action, path, pipeline, tls_directory, *, tsip=False):
                 if tsip:
                     with tempfile.TemporaryDirectory(prefix="rx65n-tsip-leaf-") as work:
                         issued = Path(work) / "tls"
-                        ca = Path("/home/admin/lanbenchd/rootca.crt")
-                        key = ca.with_suffix(".key")
                         invoke(repo, [sys.executable, "tools/ci/generate_benchmark_tls.py", issued,
                                       "--issuer-ca", ca, "--issuer-key", key],
                                log=repo / "issue-leaf.log", timeout=60)
