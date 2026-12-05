@@ -180,7 +180,7 @@ def build(registry, entry):
             if not overlays.is_dir():
                 raise ValueError("Pinned benchmark overlay is missing")
             shutil.copytree(overlays, parent, dirs_exist_ok=True)
-        build_firmware(repo, parent, firmware, entry, registry, benchmark_peer(entry))
+        build_firmware(repo, parent, firmware, entry, registry)
         keep = ("build.json", "public_signer_provisioner.mot", "signer.crt.pem", "signer.pub.pem")
         (firmware / "common").mkdir()
         for name in keep:
@@ -334,8 +334,17 @@ def normalized_speeds(entry, summary):
                                  fairness=dual["fairness_x10000"]["median"] / 10000)))
         return result
     if project == 146:
-        rates = {item["direction"]: item["device_payload_bps"] for item in summary["measurements"]}
-        return [speed(rates[direction], "bps") for direction in ("SINK", "SOURCE")]
+        tcp_conditions = {"SINK": "BENCH-13", "SOURCE": "BENCH-15"}
+        rows = [(tcp_conditions[row["direction"]], speed(row["device_payload_bps"], "bps"))
+                for row in summary["measurements"]]
+        rows.extend((row["condition"], speed(row["kbps"])) for row in summary["tls_throughput"].values())
+        rows.extend((row["condition"], speed(row["aggregate_kbps"]["median"],
+                                             fairness=row["fairness_x10000"]["median"] / 10000))
+                    for row in summary["dual_directions"].values())
+        by_condition = dict(rows)
+        if len(by_condition) != len(rows) or by_condition.keys() != set(entry["conditions"]):
+            raise ValueError("Cellular benchmark summary does not match the BENCH conditions")
+        return [by_condition[number] for number in entry["conditions"]]
     if entry["variant"].startswith("dual-"):
         dual = summary["dual"]
         return [speed(dual["aggregate_kbps"], fairness=dual["fairness_permille"] / 1000)]
@@ -441,9 +450,9 @@ def main():
                         raise
     elif args.action in ("peer-up", "peer-down"):
         enter_venv()
-        repo, _ = paths(entry)
+        repo, output = paths(entry)
         benchmark_checkout(repo, entry)
-        peer_action(repo, args.action, PEER, os.environ["CI_PIPELINE_ID"])
+        peer_action(repo, args.action, PEER, os.environ["CI_PIPELINE_ID"], output / "tls")
     else:
         _, output = paths(entry)
         summary = read_json(output / "measurement/results.json")

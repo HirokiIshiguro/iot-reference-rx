@@ -324,17 +324,17 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
                     raise ValueError(f"{key} must be between 1 and 65535")
                 peer_variables[key] = str(int(value))
         measure_dependencies = [{"job": build, "artifacts": True}]
-        if entry["project_id"] == 146:
+        cellular = entry["project_id"] == 146
+        if cellular:
             peer_path = "out/benchmarks/peer.json"
             jobs["start benchmark peer"] = {
                 "stage": "build", "tags": registry["runners"]["check"], "variables": shallow,
                 "id_tokens": OIDC,
-                "needs": [{"job": need["job"], "artifacts": False} for need in dependencies],
+                "needs": [{"job": build, "artifacts": True}],
                 "script": [f"python3 {BENCHMARK_TOOL} peer-up {name}"],
                 "artifacts": {"access": "none", "paths": [peer_path], "expire_in": "6 hours"},
             }
             needs_peer = {"job": "start benchmark peer", "artifacts": True}
-            dependencies.append(needs_peer)
             measure_dependencies.append(needs_peer)
             jobs["stop benchmark peer"] = {
                 "stage": "cleanup", "tags": registry["runners"]["check"], "variables": shallow,
@@ -342,24 +342,27 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
                 "needs": [{"job": job, "artifacts": False} for job in ("start benchmark peer", measure)],
                 "script": [f"python3 {BENCHMARK_TOOL} peer-down {name}"],
             }
+        build_outputs = [f"{output}/firmware/"]
+        if cellular:
+            build_outputs.append(f"{output}/tls/")
         jobs[build] = {
             **windows, "stage": "build", "resource_group": build_lane,
             "variables": {**windows["variables"], **peer_variables},
             "needs": dependencies,
             "script": [*RUNNER_PREPARE, f"python {BENCHMARK_TOOL} build {name}"],
             "after_script": RUNNER_CLEANUP,
-            "artifacts": {"access": "none", "paths": [f"{output}/firmware/"], "expire_in": "3 days"},
+            "artifacts": {"access": "none", "paths": build_outputs, "expire_in": "4 hours" if cellular else "3 days"},
         }
         jobs[measure] = {
             "stage": "test", "tags": registry["boards"][board]["runner_tags"],
             "resource_group": registry["boards"][board]["resource_group"],
             "needs": measure_dependencies,
-            "variables": {**shallow, **peer_variables,
-                          "RUNNER_SCRIPT_TIMEOUT": "135m", "RUNNER_AFTER_SCRIPT_TIMEOUT": "20m"},
+            "variables": {**shallow, **peer_variables, "RUNNER_SCRIPT_TIMEOUT": "185m" if cellular else "135m",
+                          "RUNNER_AFTER_SCRIPT_TIMEOUT": "20m"},
             "script": [f"python3 {BENCHMARK_TOOL} measure {name}"],
             "after_script": [f"python3 {BENCHMARK_TOOL} finish {name}"],
             "artifacts": {"when": "always", "access": "maintainer", "paths": [f"{output}/measurement/"], "expire_in": "30 days"},
-            "timeout": "155 minutes", "interruptible": False,
+            "timeout": "210 minutes" if cellular else "155 minutes", "interruptible": False,
         }
         jobs[f"record benchmark {name}"] = {
             "stage": "benchmark", "tags": registry["runners"]["check"], "variables": shallow,
