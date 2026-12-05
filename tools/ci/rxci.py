@@ -316,7 +316,26 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
             tsip_tail[build_lane] = build
         measure_dependencies = [{"job": build, "artifacts": True}]
         cellular = entry["project_id"] == 146
-        if cellular:
+        cellular_tsip = cellular and entry["backend"] == "tsip"
+        if cellular_tsip:
+            start_peer, stop_peer = "start TSIP benchmark peer", "stop TSIP benchmark peer"
+            if start_peer not in jobs:
+                jobs[start_peer] = {
+                    "stage": "build", "tags": ["exec-shell", "os-linux", "dev-ek-rx72n-set2"],
+                    "variables": shallow, "id_tokens": OIDC,
+                    "needs": [{"job": source_job, "artifacts": False}],
+                    "script": [f"python3 {BENCHMARK_TOOL} peer-up {name}"],
+                    "artifacts": {"access": "none", "paths": ["out/benchmarks/peer-tsip.json"], "expire_in": "6 hours"},
+                }
+                jobs[stop_peer] = {
+                    "stage": "cleanup", "tags": registry["runners"]["check"], "variables": shallow,
+                    "id_tokens": OIDC, "when": "always", "interruptible": False,
+                    "needs": [{"job": start_peer, "artifacts": False}],
+                    "script": [f"python3 {BENCHMARK_TOOL} peer-down {name}"],
+                }
+            measure_dependencies.append({"job": start_peer, "artifacts": True})
+            jobs[stop_peer]["needs"].append({"job": measure, "artifacts": False})
+        elif cellular:
             peer_path = "out/benchmarks/peer.json"
             jobs["start benchmark peer"] = {
                 "stage": "build", "tags": registry["runners"]["check"], "variables": shallow,
@@ -334,14 +353,14 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
                 "script": [f"python3 {BENCHMARK_TOOL} peer-down {name}"],
             }
         build_outputs = [f"{output}/firmware/"]
-        if cellular:
+        if cellular and not cellular_tsip:
             build_outputs.append(f"{output}/tls/")
         jobs[build] = {
             **windows, "stage": "build", "resource_group": build_lane,
             "needs": dependencies,
             "script": [*RUNNER_PREPARE, f"python {BENCHMARK_TOOL} build {name}"],
             "after_script": RUNNER_CLEANUP,
-            "artifacts": {"access": "none", "paths": build_outputs, "expire_in": "4 hours" if cellular else "3 days"},
+            "artifacts": {"access": "none", "paths": build_outputs, "expire_in": "4 hours" if cellular and not cellular_tsip else "3 days"},
         }
         jobs[measure] = {
             "stage": "test", "tags": registry["boards"][board]["runner_tags"],

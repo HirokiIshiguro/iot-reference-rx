@@ -154,12 +154,15 @@ def build_firmware(repo, parent, firmware, entry, registry):
                    env=env, log=repo / "manifest.log")
         elif project == 146:
             mot = repo / "HardwareDebug/ck_rx65n_v1_bg96.mot"
+            tsip_version = {"tsip-tls12": "12", "tsip-tls13": "13"}.get(profile)
+            tls_arguments = (f"-TsipTlsVersion {tsip_version}" if tsip_version else
+                             "-NewTlsDirectory $env:RXCI_BENCH_TLS_DIRECTORY")
             # PowerShell -File cannot pass a Boolean parameter as a native string.
             invoke_compile(repo, ["pwsh", "-NoProfile", "-Command",
                           "& ./tools/ci/build_bg96_benchmark.ps1 -Executable $env:E2STUDIO_CLI "
                           "-Workspace $env:RXCI_BENCH_WORKSPACE -OutputLog ./e2studio_build.log "
                           "-HardwareRequested $true -RuntimeEndpoint "
-                          "-NewTlsDirectory $env:RXCI_BENCH_TLS_DIRECTORY"],
+                          + tls_arguments],
                    env={**env, "E2STUDIO_CLI": cli, "RXCI_BENCH_WORKSPACE": str(workspace),
                         "RXCI_BENCH_TLS_DIRECTORY": str(firmware.with_name("tls"))})
         else:
@@ -302,6 +305,8 @@ def measure_firmware(repo, parent, firmware, logs, entry, registry, peer, finish
                        "--runtime-endpoint", "--tls", "--timeout", "5400",
                        "--raw-log", repo / "bg96-uart.log", "--summary", logs / "summary.json",
                        "--junit", logs / "junit.xml"]
+            if entry["backend"] == "tsip":
+                command += ["--tsip-version", "12" if entry["tls"] == "tls12" else "13"]
             invoke(repo, command, env=env, log=repo / "observe.log", timeout=5460, pass_fds=(fd,))
         else:
             measure_rx671(repo, logs, board, project, variant, env, fd)
@@ -361,7 +366,7 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
                accepted_exit_codes=(0, 1) if project == 221 else (0,))
 
 
-def peer_action(repo, action, path, pipeline, tls_directory):
+def peer_action(repo, action, path, pipeline, tls_directory, *, tsip=False):
     from rxci import aws_session
 
     module = load_script(repo / "tools/aws/bench_peer.py")
@@ -372,7 +377,17 @@ def peer_action(repo, action, path, pipeline, tls_directory):
               contextlib.redirect_stdout(log), contextlib.redirect_stderr(log)):
             session = aws_session()
             if action == "peer-up":
-                result = module.peer_up(session, pipeline, tls_directory=tls_directory)
+                if tsip:
+                    with tempfile.TemporaryDirectory(prefix="rx65n-tsip-leaf-") as work:
+                        issued = Path(work) / "tls"
+                        ca = Path("/home/admin/lanbenchd/rootca.crt")
+                        key = ca.with_suffix(".key")
+                        invoke(repo, [sys.executable, "tools/ci/generate_benchmark_tls.py", issued,
+                                      "--issuer-ca", ca, "--issuer-key", key],
+                               log=repo / "issue-leaf.log", timeout=60)
+                        result = module.peer_up(session, pipeline, tls_directory=issued, tsip=True)
+                else:
+                    result = module.peer_up(session, pipeline, tls_directory=tls_directory)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps({"host": result["address"], "port": result["result"]["port"]}),
                                 encoding="utf-8")

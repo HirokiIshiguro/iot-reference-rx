@@ -881,6 +881,22 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match"):
             normalized_speeds(entry, data)
 
+    def test_cellular_tsip_profiles_share_a_separate_peer(self):
+        registry = rxci.load_registry()
+        jobs, _ = rxci.child_pipeline(registry, "benchmark", "", 1, benchmarks=["rx65n"])
+        variants = [e for e in registry["benchmarks"] if e["board"] == "rx65n" and e["backend"] == "tsip"]
+        self.assertEqual([f"BENCH-{n}" for n in range(13, 25)],
+                         [condition for entry in variants for condition in entry["conditions"]])
+        start, stop = "start TSIP benchmark peer", "stop TSIP benchmark peer"
+        self.assertIn("dev-ek-rx72n-set2", jobs[start]["tags"])
+        self.assertIn("out/benchmarks/peer-tsip.json", jobs[start]["artifacts"]["paths"])
+        stop_needs = {need["job"] for need in jobs[stop]["needs"]}
+        for entry in variants:
+            name = entry["name"]
+            self.assertIn({"job": start, "artifacts": True}, jobs[f"measure benchmark {name}"]["needs"])
+            self.assertIn(f"measure benchmark {name}", stop_needs)
+            self.assertNotIn(start, {need["job"] for need in jobs[f"build benchmark {name}"]["needs"]})
+
     def test_dual_tls_records_contain_aggregate_and_fairness(self):
         from rxci_benchmark import normalized_speeds, records
 
@@ -917,11 +933,11 @@ class BenchmarkTests(unittest.TestCase):
                     comparisons.append((row["condition"], row["backend"], row["benchmark_project_id"]))
             else:
                 primary.extend((number, entry["backend"], entry["project_id"]) for number in entry["conditions"])
-        self.assertEqual(42, len({row[:2] for row in primary}))
-        self.assertEqual(42, len(primary))
+        self.assertEqual(54, len({row[:2] for row in primary}))
+        self.assertEqual(54, len(primary))
         self.assertEqual(len(primary) + len(comparisons), len(set(primary + comparisons)))
         self.assertTrue({row[:2] for row in comparisons} <= {row[:2] for row in primary})
-        self.assertEqual(4, len(registry["benchmark_unavailable"]))
+        self.assertEqual(2, len(registry["benchmark_unavailable"]))
 
     def test_178_records_all_twelve_conditions_in_bench_order(self):
         from rxci_benchmark import normalized_speeds, records
