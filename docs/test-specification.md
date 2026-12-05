@@ -345,13 +345,13 @@ TLS の実装（software・TSIP）は軸に入れず、列で分けます。TCP 
 | 条件番号 | 回線（基板） | 通信 | 向き | 同時の本数 | software の版 | TSIP の版 |
 |---|---|---|---|---|---|---|
 | `BENCH-01` | RX72N（Ethernet） | TCP | SINK | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-02` | RX72N（Ethernet） | TCP | SINK | 2 本 | 計測あり（`rx72n:sw:speed`） | 無し |
+| `BENCH-02` | RX72N（Ethernet） | TCP | SINK | 2 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
 | `BENCH-03` | RX72N（Ethernet） | TCP | SOURCE | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-04` | RX72N（Ethernet） | TCP | SOURCE | 2 本 | 計測あり（`rx72n:sw:speed`） | 無し |
+| `BENCH-04` | RX72N（Ethernet） | TCP | SOURCE | 2 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
 | `BENCH-05` | RX72N（Ethernet） | TLS 1.2 | SINK | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-06` | RX72N（Ethernet） | TLS 1.2 | SINK | 2 本 | 計測あり（`rx72n:sw:speed`） | 過去に計測（rx72n_envision_kit/benchmark/tsip_mbedtls） |
+| `BENCH-06` | RX72N（Ethernet） | TLS 1.2 | SINK | 2 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
 | `BENCH-07` | RX72N（Ethernet） | TLS 1.2 | SOURCE | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-08` | RX72N（Ethernet） | TLS 1.2 | SOURCE | 2 本 | 計測あり（`rx72n:sw:speed`） | 過去に計測（rx72n_envision_kit/benchmark/tsip_mbedtls） |
+| `BENCH-08` | RX72N（Ethernet） | TLS 1.2 | SOURCE | 2 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
 | `BENCH-09` | RX72N（Ethernet） | TLS 1.3 | SINK | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls13:tsip`） |
 | `BENCH-10` | RX72N（Ethernet） | TLS 1.3 | SINK | 2 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls13:tsip`） |
 | `BENCH-11` | RX72N（Ethernet） | TLS 1.3 | SOURCE | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls13:tsip`） |
@@ -387,14 +387,14 @@ TLS の実装（software・TSIP）は軸に入れず、列で分けます。TCP 
 
 | 回線（基板） | 条件 | software の版で計測あり | software の版で過去に計測 | TSIP の版で計測あり | TSIP の版で過去に計測 |
 |---|---:|---:|---:|---:|---:|
-| RX72N（Ethernet） | 12 | 12 | 0 | 8 | 2 |
+| RX72N（Ethernet） | 12 | 12 | 0 | 12 | 0 |
 | RX65N（Cellular） | 12 | 2 | 0 | 0 | 0 |
 | RX671（Wi-Fi） | 12 | 4 | 0 | 6 | 0 |
-| 合計 | 36 | 18 | 0 | 14 | 2 |
+| 合計 | 36 | 18 | 0 | 18 | 0 |
 
 ### 表の補足
 
-- RX72N の TSIP の 2 本（`BENCH-06`・`BENCH-08`）は、142 の旧構成で測りました。今の正式ビルドは、2 本を流す呼び出しを外しています。
+- RX72N の TSIP の TLS 1.2 ビルドでは、TCP と TLS を両方向・1 本と 2 本で測ります。
 - RX72N の TLS 1.3（`BENCH-09`〜`BENCH-12`）は、software を 178、TSIP を 190 の `tsip` で測ります。「計測あり」は各 project の現行 CI で速度を測れる事を示します。親の子パイプラインへの接続状況と夜間の対象は [CI/CD 運用](details/ci-pipeline.md#夜の定期実行) にあります。
 - RX671 の `BENCH-30`・`BENCH-32` は同じ向きの TLS 2 本です。221 の `dual-sink-source` は向きが違う 2 本を流すので、表の組み合わせに入りません。
 - RX65N の `rx65n:sw:tls12:speed` は TCP だけを測ります。SOURCE は基板側で受けたデータの速度を記録します。
@@ -408,7 +408,7 @@ TLS の実装（software・TSIP）は軸に入れず、列で分けます。TCP 
 | 基板 | TLS の実装・版 | 今測る番号 | これから測る番号 | 今の project・ビルド数 | 今のビルドで分かれる所 |
 |---|---|---|---|---|---|
 | RX72N | software・1.2 と 1.3 | 01〜12 | — | [178][bench-178]・1 | TCP・TLS 1.2・TLS 1.3 を、両方向と 1 本・2 本で測る |
-| RX72N | TSIP・1.2 | 01・03・05・07 | 02・04・06・08 | [142][bench-142]・1 | 1 本の TCP・TLS を測る。TSIP の保護方式を使う |
+| RX72N | TSIP・1.2 | 01〜08 | — | [142][bench-142]・1 | TCP・TLS の両方向と 1 本・2 本を測る。TSIP の保護方式を使う |
 | RX72N | TSIP・1.3 | 09〜12 | — | [190][bench-190]・1（`tsip`） | TLS の構成を変えてビルドする。TLS の両方向・1 本と 2 本を同じファームウェアで測る |
 | RX65N | software・1.2 | 13・15 | 14・16〜20 | [146][bench-146]・1 | TCP の両方向は一つで測る。今は通信相手が変わるとビルドし直す |
 | RX65N | TSIP・1.2 | — | 13〜20 | 無し・0 | — |
@@ -447,8 +447,8 @@ RX72N の TSIP 互換方式（[282][bench-282]）は、01・03・05・07 と同�
 
 | 実行の範囲 | ビルド数 | 内訳 |
 |---|---:|---|
-| 現行の速度計測をすべて個別に流す | 11 | 32 通りと、190 の比較用 4 件。RX72N は 4、RX65N は 1、RX671 は 6 |
-| 親の子パイプラインの速度計測 | 11 | 初回は RX72N 4、RX65N 1、RX671 6。32 通りと比較用 4 件で、記録は計 36 件 |
+| 現行の速度計測をすべて個別に流す | 11 | 36 通りと、190 の比較用 4 件。RX72N は 4、RX65N は 1、RX671 は 6 |
+| 親の子パイプラインの速度計測 | 11 | RX72N 4、RX65N 1、RX671 6。36 通りと比較用 4 件で、記録は計 40 件 |
 | 現行の親の MR | 32 | `PROFILE=build` のビルド数。試験用 31 本と互換方式の試作 1 本。ベンチマークのビルドと測定は含めない |
 | 現行の速度計測 project の MR | 18 | 各 project で 1 回ずつ MR の pipeline を流した時の自動 build job の合計。190 が 4、146 と 212 が各 1、221 が 12。178 と 142 はそれぞれ手で起こす build が 1 本。このほか 234 の MR は 1 本 |
 | 目標の速度計測を 1 回流す | **10** | 72 通り。RX72N は 3、RX65N は 3、RX671 は 4 |
