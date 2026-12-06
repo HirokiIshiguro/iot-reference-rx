@@ -290,69 +290,39 @@
       ]
     },
     {
-      "name": "rx671:tsip:tls12:tcp",
+      "name": "rx671:tsip:tls12:lanbench-tls12",
       "board": "rx671",
       "backend": "tsip",
       "tls": "tls12",
-      "variant": "tcp",
+      "variant": "lanbench-tls12",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "d13d622dd9a5b6c95e180c749f047ea0a856cd86",
+      "commit": "66d7548ee80100dc7660c77ef52356d90b19de08",
       "conditions": [
         "BENCH-25",
-        "BENCH-27"
-      ]
-    },
-    {
-      "name": "rx671:tsip:tls12:tls-sink",
-      "board": "rx671",
-      "backend": "tsip",
-      "tls": "tls12",
-      "variant": "tls-sink",
-      "project_id": 221,
-      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "d13d622dd9a5b6c95e180c749f047ea0a856cd86",
-      "conditions": [
-        "BENCH-29"
-      ]
-    },
-    {
-      "name": "rx671:tsip:tls12:dual-sink-sink",
-      "board": "rx671",
-      "backend": "tsip",
-      "tls": "tls12",
-      "variant": "dual-sink-sink",
-      "project_id": 221,
-      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "6942b87763902c13774335da7ba5813835693362",
-      "conditions": [
-        "BENCH-30"
-      ]
-    },
-    {
-      "name": "rx671:tsip:tls12:tls-source",
-      "board": "rx671",
-      "backend": "tsip",
-      "tls": "tls12",
-      "variant": "tls-source",
-      "project_id": 221,
-      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "27cb8c4fe268ef6e24a378d6ab158808f1945efe",
-      "conditions": [
-        "BENCH-31"
-      ]
-    },
-    {
-      "name": "rx671:tsip:tls12:dual-source-source",
-      "board": "rx671",
-      "backend": "tsip",
-      "tls": "tls12",
-      "variant": "dual-source-source",
-      "project_id": 221,
-      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "d13d622dd9a5b6c95e180c749f047ea0a856cd86",
-      "conditions": [
+        "BENCH-26",
+        "BENCH-27",
+        "BENCH-28",
+        "BENCH-29",
+        "BENCH-30",
+        "BENCH-31",
         "BENCH-32"
+      ]
+    },
+    {
+      "name": "rx671:tsip:tls13:lanbench-tls13",
+      "board": "rx671",
+      "backend": "tsip",
+      "tls": "tls13",
+      "variant": "lanbench-tls13",
+      "project_id": 221,
+      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
+      "commit": "66d7548ee80100dc7660c77ef52356d90b19de08",
+      "conditions": [
+        "BENCH-33",
+        "BENCH-34",
+        "BENCH-35",
+        "BENCH-36"
       ]
     }
   ],
@@ -372,12 +342,6 @@
       "BENCH-22",
       "BENCH-23",
       "BENCH-24"
-    ],
-    "rx671:tsip:tls13": [
-      "BENCH-33",
-      "BENCH-34",
-      "BENCH-35",
-      "BENCH-36"
     ]
   },
   "ready": [

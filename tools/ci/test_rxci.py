@@ -654,8 +654,8 @@ class BenchmarkTests(unittest.TestCase):
             ("tls-sink", "TLS", "SINK", 21000),
         ):
             with self.subTest(variant=variant, rate=rate):
-                entry = next(e for e in registry["benchmarks"]
-                             if e["project_id"] == 221 and e["variant"] == variant)
+                entry = {"project_id": 221, "variant": variant, "conditions":
+                         ["BENCH-25", "BENCH-27"] if variant == "tcp" else ["BENCH-29"]}
                 rows = [{"transport": transport, "direction": direction, "kbps": rate}]
                 if variant == "tcp":
                     rows.insert(0, {"transport": "TCP", "direction": "SINK", "kbps": 32000})
@@ -673,13 +673,23 @@ class BenchmarkTests(unittest.TestCase):
         from rxci_benchmark import measured_speeds
 
         registry = rxci.load_registry()
-        entry = next(e for e in registry["benchmarks"] if e["variant"] == "dual-source-source")
+        entry = {"project_id": 221, "variant": "lanbench-tls12-dual", "conditions": ["BENCH-30", "BENCH-32"]}
         errors = ["dual aggregate_kbps=22500 below floor=23000", "dual fairness=850 below floor=900"]
         summary = {"firmware_pass_marker": True, "passed": False, "errors": errors,
-                   "dual": {"aggregate_kbps": 22500, "fairness_permille": 850}}
+                   "dual_phases": {
+                       "TLS_SOURCE": {"condition": "BENCH-32", "aggregate_kbps": {"median": 22500},
+                                      "fairness_x10000": {"median": 9935}},
+                       "TLS_SINK": {"condition": "BENCH-30", "aggregate_kbps": {"median": 35000},
+                                    "fairness_x10000": {"median": 9999}},
+                   }}
         speeds, failures = measured_speeds(registry, entry, summary)
-        self.assertEqual([{"value": 22500, "unit": "kbps", "fairness": 0.85}], speeds)
+        self.assertEqual([35000, 22500], [row["value"] for row in speeds])
+        self.assertEqual([0.9999, 0.9935], [row["fairness"] for row in speeds])
         self.assertEqual(errors, failures)
+
+        summary["dual_phases"].pop("TLS_SOURCE")
+        with self.assertRaisesRegex(ValueError, "does not match the BENCH conditions"):
+            measured_speeds(registry, entry, summary)
 
     def test_record_exports_the_rate_before_reporting_a_floor_failure(self):
         import json
@@ -689,13 +699,17 @@ class BenchmarkTests(unittest.TestCase):
         import rxci_benchmark
 
         registry = rxci.load_registry()
-        entry = next(e for e in registry["benchmarks"] if e["project_id"] == 221 and e["variant"] == "tls-sink")
+        entry = next(e for e in registry["benchmarks"] if e["project_id"] == 221)
         commit = "a" * 40
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
             rxci_benchmark.write_json(output / "measurement/results.json", {
                 "parent_sha": commit, "benchmark_sha": entry["commit"],
-                "speeds": [{"value": 21000, "unit": "kbps", "minimum_kbps": 22000}],
+                "speeds": [
+                    {"value": 21000 if condition == "BENCH-29" else 30000,
+                     "unit": "kbps", "minimum_kbps": 22000}
+                    for condition in entry["conditions"]
+                ],
                 "floor_failures": ["BENCH-29 kbps=21000 below floor=22000"],
             })
             with (patch.object(sys, "argv", ["rxci_benchmark.py", "record", entry["name"]]),
@@ -704,8 +718,9 @@ class BenchmarkTests(unittest.TestCase):
                   patch.object(rxci_benchmark, "check_parent", return_value=commit),
                   self.assertRaisesRegex(SystemExit, "below floor=22000")):
                 rxci_benchmark.main()
-            record, = json.loads((output / "records.json").read_text(encoding="utf-8"))
-            self.assertEqual(21000, record["value"])
+            rows = json.loads((output / "records.json").read_text(encoding="utf-8"))
+            self.assertEqual(entry["conditions"], [row["condition"] for row in rows])
+            self.assertEqual(21000, next(row["value"] for row in rows if row["condition"] == "BENCH-29"))
             jobs, _ = rxci.child_pipeline(registry, "benchmark", "", 1, benchmarks=["rx671"])
             self.assertEqual("always", jobs[f"record benchmark {entry['name']}"]["artifacts"]["when"])
 
@@ -868,17 +883,13 @@ class BenchmarkTests(unittest.TestCase):
         jobs, summary = rxci.child_pipeline(rxci.load_registry(), "full", "", 1,
                                             benchmarks=["rx72n", "rx65n", "rx671"])
         profiles = [job for name, job in jobs.items() if name.startswith("build benchmark rx671:tsip")]
-        self.assertEqual(5, len(profiles))
+        self.assertEqual(2, len(profiles))
         self.assertEqual({"windows-ccrx-build-4", "windows-ccrx-build-5"},
                          {job["resource_group"] for job in profiles})
-        for index, job in enumerate(profiles):
+        for job in profiles:
             same_lane = {name for name, other in jobs.items() if name.startswith("build rx")
                          and other["resource_group"] == job["resource_group"]}
-            needs = {need["job"] for need in job["needs"]}
-            if index < 2:
-                self.assertLessEqual(same_lane, needs)
-            else:
-                self.assertEqual(1, sum(name.startswith("build benchmark rx671:tsip") for name in needs))
+            self.assertLessEqual(same_lane, {need["job"] for need in job["needs"]})
         for name in ("start benchmark peer", "stop benchmark peer"):
             self.assertEqual(rxci.OIDC, jobs[name]["id_tokens"])
         self.assertEqual("none", jobs["start benchmark peer"]["artifacts"]["access"])
@@ -912,17 +923,77 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match"):
             normalized_speeds(entry, data)
 
-    def test_dual_tls_records_contain_aggregate_and_fairness(self):
-        from rxci_benchmark import normalized_speeds, records
+    def test_221_combined_profile_records_eight_conditions_with_distinct_floors(self):
+        from rxci_benchmark import measured_speeds, records
 
         registry = rxci.load_registry()
-        entry = next(e for e in registry["benchmarks"] if e["variant"] == "dual-source-source")
-        measured = {"passed": True, "dual": {"aggregate_kbps": 31000, "fairness_permille": 970}}
+        [entry] = [e for e in registry["benchmarks"] if e["project_id"] == 221 and e["tls"] == "tls12"]
+        expected = [f"BENCH-{i:02d}" for i in range(25, 33)]
+        self.assertEqual(expected, entry["conditions"])
+        errors = ["TCP SINK kbps=25000 below floor=30000", "dual aggregate_kbps=22500 below floor=23000"]
+        summary = {"firmware_pass_marker": True, "passed": False, "errors": errors,
+                   "phases": {}, "dual_phases": {}}
+        for i in reversed(range(25, 33)):
+            condition = f"BENCH-{i:02d}"
+            if i % 2:
+                summary["phases"][condition] = {
+                    "condition": condition, "metrics": {"mcu_kbps": {"median": 25000 if i == 25 else 30000}},
+                }
+            else:
+                summary["dual_phases"][condition] = {
+                    "condition": condition, "aggregate_kbps": {"median": 22500 if i == 32 else 35000},
+                    "fairness_x10000": {"median": 9999},
+                }
+        speeds, failures = measured_speeds(registry, entry, summary)
         parent = "a" * 40
-        data = {"parent_sha": parent, "benchmark_sha": entry["commit"],
-                "speeds": normalized_speeds(entry, measured)}
-        [row] = records(entry, data, parent, "123")
-        self.assertEqual(("BENCH-32", 31000, 0.97), (row["condition"], row["value"], row["fairness"]))
+        rows = records(entry, {"parent_sha": parent, "benchmark_sha": entry["commit"], "speeds": speeds},
+                       parent, "123")
+        self.assertEqual(expected, [row["condition"] for row in rows])
+        self.assertEqual([22000, None] * 4, [row.get("minimum_kbps") for row in rows])
+        self.assertEqual([None, 0.9999] * 4, [row.get("fairness") for row in rows])
+        self.assertEqual(errors[1:], failures)
+        summary["dual_phases"].pop("BENCH-28")
+        with self.assertRaisesRegex(ValueError, "does not match the BENCH conditions"):
+            measured_speeds(registry, entry, summary)
+
+    def test_tls13_peer_port_reaches_only_its_build_and_measure_jobs(self):
+        from unittest.mock import patch
+
+        key = "RX671_TSIP_LANBENCH_TLS13_PORT"
+        registry = rxci.load_registry()
+        with patch.dict("os.environ", {key: "15443"}):
+            jobs, _ = rxci.child_pipeline(registry, "benchmark", "", 1, benchmarks=["rx671"])
+        targets = {name: job["variables"][key] for name, job in jobs.items()
+                   if isinstance(job, dict) and key in job.get("variables", {})}
+        self.assertEqual({
+            "build benchmark rx671:tsip:tls13:lanbench-tls13": "15443",
+            "measure benchmark rx671:tsip:tls13:lanbench-tls13": "15443",
+        }, targets)
+        with patch.dict("os.environ", {key: "65536"}), self.assertRaisesRegex(ValueError, key):
+            rxci.child_pipeline(registry, "benchmark", "", 1, benchmarks=["rx671"])
+
+    def test_221_tls13_records_four_authenticated_conditions(self):
+        from rxci_benchmark import measured_speeds
+
+        registry = rxci.load_registry()
+        [entry] = [e for e in registry["benchmarks"] if e["project_id"] == 221 and e["tls"] == "tls13"]
+        self.assertEqual(["BENCH-33", "BENCH-34", "BENCH-35", "BENCH-36"], entry["conditions"])
+        summary = {"passed": True, "phases": {}, "dual_phases": {}}
+        for i in reversed(range(33, 37)):
+            condition = f"BENCH-{i}"
+            if i % 2:
+                summary["phases"][condition] = {"condition": condition, "metrics": {"mcu_kbps": {"median": i}}}
+            else:
+                summary["dual_phases"][condition] = {
+                    "condition": condition, "aggregate_kbps": {"median": i}, "fairness_x10000": {"median": 9800},
+                }
+        speeds, failures = measured_speeds(registry, entry, summary)
+        self.assertEqual([33, 34, 35, 36], [row["value"] for row in speeds])
+        self.assertEqual([None, 0.98, None, 0.98], [row.get("fairness") for row in speeds])
+        self.assertEqual([], failures)
+        summary["passed"] = False
+        with self.assertRaisesRegex(ValueError, "Benchmark did not pass"):
+            measured_speeds(registry, entry, summary)
 
     def test_profile_benchmark_disallows_partial_board(self):
         for selection in (["--backend", "sw"], ["--feature", "ota"], ["--test", "^rx72n:"]):
@@ -948,11 +1019,15 @@ class BenchmarkTests(unittest.TestCase):
                     comparisons.append((row["condition"], row["backend"], row["benchmark_project_id"]))
             else:
                 primary.extend((number, entry["backend"], entry["project_id"]) for number in entry["conditions"])
-        self.assertEqual(54, len(primary))
+        self.assertEqual(60, len(primary))
         self.assertEqual(len(primary), len({row[:2] for row in primary}))
+        expected_rx671 = {f"BENCH-{number}" for number in range(25, 37)}
+        for backend, project in (("sw", 212), ("tsip", 221)):
+            self.assertEqual(expected_rx671, {condition for condition, mode, source in primary
+                                             if (mode, source) == (backend, project)})
         self.assertEqual(len(primary) + len(comparisons), len(set(primary + comparisons)))
         self.assertTrue({row[:2] for row in comparisons} <= {row[:2] for row in primary})
-        self.assertEqual(3, len(registry["benchmark_unavailable"]))
+        self.assertEqual(2, len(registry["benchmark_unavailable"]))
 
     def test_178_records_all_twelve_conditions_in_bench_order(self):
         from rxci_benchmark import normalized_speeds, records

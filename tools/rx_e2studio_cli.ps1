@@ -157,7 +157,8 @@ public sealed class RxBuildOutputCapture {
 # This projection accepts no source contents and copies no diagnostic message.
 # A caller must review each public basename; unknown paths/names are omitted.
 function Get-RxBuildDiagnosticSummary {
-    param([object[]]$Streams, [string[]]$PublicFileNames, [int]$FallbackCodePage, [string]$FallbackSource)
+    param([object[]]$Streams, [string[]]$PublicFileNames, [int]$FallbackCodePage, [string]$FallbackSource,
+          [switch]$IncludeUndefinedLinkSymbols)
     $allowed = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($name in $PublicFileNames) { [void]$allowed.Add($name) }
     $diagnostics = [Collections.Generic.List[object]]::new()
@@ -182,7 +183,17 @@ function Get-RxBuildDiagnosticSummary {
         foreach ($line in ($capture.Text -split '\r?\n')) {
             $item = [ordered]@{ stream = $stream.name }
             $filename = $null
-            if ($line -cmatch '^(?:"(?<file>[^"\r\n]+)"|(?<file>[^()\r\n]+))\((?<line>[1-9][0-9]*)\)\s*:\s*(?<code>[CEFWM]05[0-9]{5})\b' -or
+            if ($IncludeUndefinedLinkSymbols.IsPresent -and
+                $line -cmatch '^\s*(?:\*\*\s+)?E0562310(?:\s+\(E\))?(?:\s*:\s*|\s+)Undefined external symbol "(?<symbol>[A-Za-z_?$@][A-Za-z0-9_?$@.]{0,255})" (?:referenced|referred to) in "(?<object>[^"\r\n]+)"') {
+                $item.code = 'E0562310'
+                $item.category = 'ccrx_error'
+                $item.symbol = $Matches.symbol
+                $objectName = ($Matches.object -split '[\\/]')[-1]
+                if ($objectName -match '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,250}\.(?:obj|o|lib)$') {
+                    $item.referencing_object = $objectName
+                }
+                $failure = $true
+            } elseif ($line -cmatch '^(?:"(?<file>[^"\r\n]+)"|(?<file>[^()\r\n]+))\((?<line>[1-9][0-9]*)\)\s*:\s*(?<code>[CEFWM]05[0-9]{5})\b' -or
                 $line -cmatch '^(?<code>[CEFWM]05[0-9]{5})\s*:') {
                 $item.code = $Matches.code
                 $item.category = switch ($Matches.code[0]) {
@@ -230,6 +241,8 @@ function Invoke-RxE2StudioBuild {
         # Opt-in public projection. The ordinary OutputLog remains private.
         [string]$DiagnosticSummaryPath,
         [string[]]$PublicDiagnosticFileNames = @(),
+        # Publish only the linker identifier and referencing object basename for E0562310.
+        [switch]$IncludeUndefinedLinkSymbols,
         # Zero reads the actual Windows ACP. An explicit page is a caller contract,
         # e.g. 932 for a verified Japanese native tool, never a locale-name guess.
         [ValidateRange(0, 65535)][int]$DiagnosticFallbackCodePage = 0,
@@ -434,7 +447,8 @@ function Invoke-RxE2StudioBuild {
     if ($summaryPath) {
         $summary = Get-RxBuildDiagnosticSummary -Streams @(
             @{ name = 'stdout'; capture = $stdout.Result }, @{ name = 'stderr'; capture = $stderr.Result }
-        ) -PublicFileNames $PublicDiagnosticFileNames -FallbackCodePage $fallbackCodePage -FallbackSource $fallbackSource
+        ) -PublicFileNames $PublicDiagnosticFileNames -FallbackCodePage $fallbackCodePage -FallbackSource $fallbackSource `
+            -IncludeUndefinedLinkSymbols:$IncludeUndefinedLinkSymbols
         [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $summaryPath))
         [IO.File]::WriteAllText($summaryPath, (ConvertTo-Json -InputObject $summary -Depth 5), $utf8)
     }

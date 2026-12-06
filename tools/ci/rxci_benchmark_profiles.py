@@ -130,6 +130,13 @@ def invoke_compile(repo, argv, *, env):
             print(redact_text(text, (passphrase, escaped)), flush=True)
 
 
+def rx671_tls13_peer_port():
+    port = int(os.environ.get("RX671_TSIP_LANBENCH_TLS13_PORT", "5443"))
+    if not 1 <= port <= 65535:
+        raise ValueError("RX671_TSIP_LANBENCH_TLS13_PORT must be between 1 and 65535")
+    return port
+
+
 def build_firmware(repo, parent, firmware, entry, registry):
     project = entry["project_id"]
     profile = entry["variant"]
@@ -184,8 +191,9 @@ def build_firmware(repo, parent, firmware, entry, registry):
             project_path = yaml_string(repo, "PROJECT_REL_PATH")
             mot = repo / project_path / "HardwareDebug" / (yaml_string(repo, "PROJECT_NAME") + ".mot")
             timeout = ["-E2StudioTimeoutSeconds", rx671_compiler_timeout(parent)]
+            port = ["-LanbenchTlsPort", str(rx671_tls13_peer_port())] if project == 221 and profile == "lanbench-tls13" else []
             invoke_compile(repo, ["pwsh", "-NoProfile", "-File", script, "-ProjectRoot", repo,
-                          "-Profile", profile, "-E2Studio", cli, "-Workspace", workspace, *timeout,
+                          "-Profile", profile, "-E2Studio", cli, "-Workspace", workspace, *timeout, *port,
                           "-LanbenchHost", yaml_string(repo, prefix + "_HOST"),
                           "-LanbenchBytes", yaml_string(repo, prefix + "_BYTES"),
                           "-StartDelayMs", yaml_string(repo, prefix + "_START_DELAY_MS")],
@@ -270,7 +278,10 @@ def measure_firmware(repo, parent, firmware, logs, entry, registry, peer, finish
     check_ci_identity(board.target)
     check_devices(board.target)
     if project == 221:
-        check_lanbench_peer(repo, "RX671_BENCHMARK_HOST")
+        if variant == "lanbench-tls13":
+            check_lanbench_peer(repo, "RX671_BENCHMARK_HOST", (rx671_tls13_peer_port(),))
+        else:
+            check_lanbench_peer(repo, "RX671_BENCHMARK_HOST")
     env = {**os.environ, "DEVICE_LOCK_ALREADY_HELD": "true", "DEVICE_LOCK_HELD_FD": str(fd),
            "TSIP_DEVICE_LOCK_HELD": "true", "CI_PROJECT_DIR": str(repo)}
     def stop(_number, _frame):
@@ -322,9 +333,9 @@ def measure_firmware(repo, parent, firmware, logs, entry, registry, peer, finish
             state.unlink()
 
 
-def check_lanbench_peer(repo, variable):
+def check_lanbench_peer(repo, variable, ports=(5001, 5443)):
     host = yaml_string(repo, variable)
-    for port in (5001, 5443):
+    for port in ports:
         try:
             with socket.create_connection((host, port), timeout=5):
                 pass
@@ -364,7 +375,8 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
                    "--reset-timeout", str(reset_seconds)]
         process_timeout = 2 * (observe_seconds + reset_seconds) + 30
     script = ("tools/ci/rx671_software_lanbench_uart.py" if project == 212 else "tools/ci/rx671_lanbench_uart.py")
-    capture = capture_peer(repo) if project == 221 and variant == "tls-source" else contextlib.nullcontext()
+    capture = (capture_peer(repo) if project == 221 and variant in ("tls-source", "lanbench-tls12", "lanbench-tls13")
+               else contextlib.nullcontext())
     with capture:
         invoke(repo, [*interpreter, script, *uart, *options, "--output-log", repo / "lanbench.log",
                       "--summary-json", logs / "summary.json", "--junit-output", logs / "junit.xml"],
