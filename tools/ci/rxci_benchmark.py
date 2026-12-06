@@ -314,8 +314,8 @@ def normalized_speeds(entry, summary):
     if not (summary.get("pass") if project in (178, 142, 190) else summary.get("passed")):
         raise ValueError("Benchmark did not pass")
 
-    def speed(value, unit="kbps", **extra):
-        return {"value": value, "unit": unit, **extra}
+    def speed(value, **extra):
+        return {"value": value, "unit": "kbps", **extra}
 
     if project in (178, 142, 212) or (project == 221 and entry["variant"] in (
         RX671_TSIP_DUAL_PROFILE, RX671_TSIP_COMBINED_PROFILE, RX671_TSIP_TLS13_PROFILE,
@@ -344,7 +344,7 @@ def normalized_speeds(entry, summary):
         return result
     if project == 146:
         tcp_conditions = {"SINK": "BENCH-13", "SOURCE": "BENCH-15"}
-        rows = [(tcp_conditions[row["direction"]], speed(row["device_payload_bps"], "bps"))
+        rows = [(tcp_conditions[row["direction"]], speed(row["device_payload_bps"] // 1000))
                 for row in summary["measurements"]]
         rows.extend((row["condition"], speed(row["kbps"])) for row in summary["tls_throughput"].values())
         rows.extend((row["condition"], speed(row["aggregate_kbps"]["median"],
