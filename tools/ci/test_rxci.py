@@ -851,7 +851,8 @@ class BenchmarkTests(unittest.TestCase):
     def test_full_adds_build_measure_and_record_in_the_parent_pipeline(self):
         registry = rxci.load_registry()
         jobs, summary = rxci.child_pipeline(registry, "full", "", 1, benchmarks=["rx72n", "rx65n", "rx671"])
-        self.assertEqual(len(registry["benchmarks"]), len(summary["benchmarks"]))
+        self.assertEqual(sum(not entry.get("comparison_only") for entry in registry["benchmarks"]),
+                         len(summary["benchmarks"]))
         self.assertEqual([], summary["benchmarks_pending"])
         self.assertFalse(any("trigger" in job for job in jobs.values() if isinstance(job, dict)))
         for name in summary["benchmarks"]:
@@ -879,6 +880,18 @@ class BenchmarkTests(unittest.TestCase):
             sum(entry["board"] == "rx72n" for entry in rxci.load_registry()["benchmarks"]),
             len(summary["benchmarks"]),
         )
+
+    def test_full_excludes_comparisons_and_benchmark_keeps_them(self):
+        registry = rxci.load_registry()
+        comparison = "rx72n:sw:tls13:software-throughput"
+        primary = "rx72n:tsip:tls13:tsip"
+        full, _ = rxci.child_pipeline(registry, "full", "", 1, benchmarks=["rx72n"])
+        benchmark, _ = rxci.child_pipeline(registry, "benchmark", "", 1, benchmarks=["rx72n"])
+        for action in ("build", "measure", "record"):
+            self.assertNotIn(f"{action} benchmark {comparison}", full)
+            self.assertIn(f"{action} benchmark {comparison}", benchmark)
+            self.assertIn(f"{action} benchmark {primary}", full)
+            self.assertIn(f"{action} benchmark {primary}", benchmark)
 
     def test_tsip_profiles_leave_three_lanes_and_peer_reuses_parent_oidc(self):
         jobs, summary = rxci.child_pipeline(rxci.load_registry(), "full", "", 1,
@@ -912,13 +925,13 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual([f"BENCH-{n}" for n in range(13, 25)], entry["conditions"])
 
         data = {"passed": True, "measurements": [
-            {"direction": "SOURCE", "device_payload_bps": 15}, {"direction": "SINK", "device_payload_bps": 13}
+            {"direction": "SOURCE", "device_payload_bps": 15500}, {"direction": "SINK", "device_payload_bps": 13999}
         ], "tls_throughput": {str(n): {"condition": f"BENCH-{n}", "kbps": n} for n in (23, 21, 19, 17)},
             "dual_directions": {str(n): {"condition": f"BENCH-{n}", "aggregate_kbps": {"median": n},
                                          "fairness_x10000": {"median": 9876}} for n in (24, 22, 20, 18, 16, 14)}}
         rows = normalized_speeds(entry, data)
         self.assertEqual(list(range(13, 25)), [row["value"] for row in rows])
-        self.assertEqual("bps", rows[0]["unit"])
+        self.assertEqual("kbps", rows[0]["unit"])
         self.assertEqual(0.9876, rows[1]["fairness"])
         data["dual_directions"].pop("22")
         with self.assertRaisesRegex(ValueError, "does not match"):
@@ -950,7 +963,8 @@ class BenchmarkTests(unittest.TestCase):
                 numbers = [int(condition.split("-")[1]) for condition in reversed(conditions)]
                 summary = {
                     "passed": True,
-                    "measurements": [{"direction": {13: "SINK", 15: "SOURCE"}[n], "device_payload_bps": n}
+                    "measurements": [{"direction": {13: "SINK", 15: "SOURCE"}[n],
+                                      "device_payload_bps": n * 1000 + 999}
                                      for n in numbers if n in (13, 15)],
                     "tls_throughput": {str(n): {"condition": f"BENCH-{n}", "kbps": n}
                                        for n in numbers if n >= 17 and n % 2},
@@ -967,7 +981,7 @@ class BenchmarkTests(unittest.TestCase):
                 self.assertEqual(list(reversed(numbers)), [row["value"] for row in rows])
                 for row in rows:
                     n = row["value"]
-                    self.assertEqual("bps" if n in (13, 15) else "kbps", row["unit"])
+                    self.assertEqual("kbps", row["unit"])
                     self.assertEqual(None if n % 2 else 0.9876, row.get("fairness"))
                     self.assertNotIn("minimum_kbps", row)
                 summary["passed"] = False

@@ -238,17 +238,23 @@ def select(registry: dict, profile: str, pattern: str) -> tuple[list[dict], list
             [t for t in matched if not t["ready"]])
 
 
+def benchmark_entries(registry: dict, profile: str) -> list[dict]:
+    return [entry for entry in registry.get("benchmarks", [])
+            if profile != "full" or not entry.get("comparison_only")]
+
+
 def benchmark_boards(registry: dict, profile: str, board: str, whole_boards: bool, benchmark: bool) -> list[str]:
     """Boards selected for benchmark measurement.
 
-    PROFILE=benchmark runs only the benchmarks. PROFILE=full includes them unless BENCHMARK=false
+    PROFILE=benchmark runs only the benchmarks. PROFILE=full includes primary benchmarks unless BENCHMARK=false
     or the selection takes only part of a board (a backend, a TLS version, a feature or TEST): a benchmark
     measures the whole board, and a run that asks for a few tests should not take hours longer.
     """
     if profile not in ("full", "benchmark") or not whole_boards or (profile == "full" and not benchmark):
         return []
     boards = registry["axes"]["board"] if board == "all" else [board]
-    return [name for name in boards if any(entry["board"] == name for entry in registry.get("benchmarks", []))]
+    eligible = {entry["board"] for entry in benchmark_entries(registry, profile)}
+    return [name for name in boards if name in eligible]
 
 
 RUNNER_TOOL = "tools/ci/rxci_runner.py"
@@ -435,7 +441,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         if not pattern:
             variants.extend(build_variant(test, registry) for test in registry.get("experimental_tests", []))
 
-    bench_entries = [entry for entry in registry.get("benchmarks", []) if entry["board"] in (benchmarks or [])]
+    bench_entries = [entry for entry in benchmark_entries(registry, profile) if entry["board"] in (benchmarks or [])]
     shared_builds = {variant for entry in bench_entries for variant in benchmark_parent_builds(entry["board"])}
     variants = sorted(set(variants) | shared_builds)
 
