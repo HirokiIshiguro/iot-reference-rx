@@ -237,7 +237,7 @@
       "variant": "speed",
       "project_id": 146,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
-      "commit": "67e4368b82c1bc558c32bbd62234c9b2a14cf3bb",
+      "commit": "e70ed9fc6b269cc347f00fc5740ed752406b5187",
       "conditions": [
         "BENCH-13",
         "BENCH-14",
@@ -247,6 +247,42 @@
         "BENCH-18",
         "BENCH-19",
         "BENCH-20",
+        "BENCH-21",
+        "BENCH-22",
+        "BENCH-23",
+        "BENCH-24"
+      ]
+    },
+    {
+      "name": "rx65n:tsip:tls12:speed",
+      "board": "rx65n",
+      "backend": "tsip",
+      "tls": "tls12",
+      "variant": "tsip-tls12",
+      "project_id": 146,
+      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
+      "commit": "e70ed9fc6b269cc347f00fc5740ed752406b5187",
+      "conditions": [
+        "BENCH-13",
+        "BENCH-14",
+        "BENCH-15",
+        "BENCH-16",
+        "BENCH-17",
+        "BENCH-18",
+        "BENCH-19",
+        "BENCH-20"
+      ]
+    },
+    {
+      "name": "rx65n:tsip:tls13:speed",
+      "board": "rx65n",
+      "backend": "tsip",
+      "tls": "tls13",
+      "variant": "tsip-tls13",
+      "project_id": 146,
+      "project": "oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench",
+      "commit": "893bde15e1c203b0d4858d42e6bb92cfda834132",
+      "conditions": [
         "BENCH-21",
         "BENCH-22",
         "BENCH-23",
@@ -326,24 +362,7 @@
       ]
     }
   ],
-  "benchmark_unavailable": {
-    "rx65n:tsip:tls12": [
-      "BENCH-13",
-      "BENCH-14",
-      "BENCH-15",
-      "BENCH-16",
-      "BENCH-17",
-      "BENCH-18",
-      "BENCH-19",
-      "BENCH-20"
-    ],
-    "rx65n:tsip:tls13": [
-      "BENCH-21",
-      "BENCH-22",
-      "BENCH-23",
-      "BENCH-24"
-    ]
-  },
+  "benchmark_unavailable": {},
   "ready": [
     "rx72n:sw:tls12:mqtt",
     "rx72n:sw:tls13:mqtt",

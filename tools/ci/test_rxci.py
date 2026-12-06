@@ -1,4 +1,5 @@
 """Tests for the planning logic of tools/ci/rxci.py."""
+import os
 import json
 import re
 import socket
@@ -923,6 +924,81 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not match"):
             normalized_speeds(entry, data)
 
+    def test_cellular_tsip_profiles_share_a_separate_peer(self):
+        registry = rxci.load_registry()
+        jobs, _ = rxci.child_pipeline(registry, "benchmark", "", 1, benchmarks=["rx65n"])
+        variants = [e for e in registry["benchmarks"] if e["board"] == "rx65n" and e["backend"] == "tsip"]
+        self.assertEqual([f"BENCH-{n}" for n in range(13, 25)],
+                         [condition for entry in variants for condition in entry["conditions"]])
+        start, stop = "start TSIP benchmark peer", "stop TSIP benchmark peer"
+        self.assertIn("ef-saffti-001-rpi-linux-004", jobs[start]["tags"])
+        self.assertIn("out/benchmarks/peer-tsip.json", jobs[start]["artifacts"]["paths"])
+        stop_needs = {need["job"] for need in jobs[stop]["needs"]}
+        for entry in variants:
+            name = entry["name"]
+            self.assertIn({"job": start, "artifacts": True}, jobs[f"measure benchmark {name}"]["needs"])
+            self.assertIn(f"measure benchmark {name}", stop_needs)
+            self.assertNotIn(start, {need["job"] for need in jobs[f"build benchmark {name}"]["needs"]})
+
+    def test_cellular_measure_and_record_keep_units_fairness_and_profile_order(self):
+        from rxci_benchmark import measured_speeds, records
+
+        registry = rxci.load_registry()
+        for entry in (item for item in registry["benchmarks"] if item["project_id"] == 146):
+            with self.subTest(profile=entry["name"]):
+                conditions = entry["conditions"]
+                numbers = [int(condition.split("-")[1]) for condition in reversed(conditions)]
+                summary = {
+                    "passed": True,
+                    "measurements": [{"direction": {13: "SINK", 15: "SOURCE"}[n], "device_payload_bps": n}
+                                     for n in numbers if n in (13, 15)],
+                    "tls_throughput": {str(n): {"condition": f"BENCH-{n}", "kbps": n}
+                                       for n in numbers if n >= 17 and n % 2},
+                    "dual_directions": {str(n): {"condition": f"BENCH-{n}", "aggregate_kbps": {"median": n},
+                                                 "fairness_x10000": {"median": 9876}}
+                                        for n in numbers if n % 2 == 0},
+                }
+                speeds, failures = measured_speeds(registry, entry, summary)
+                self.assertEqual([], failures)
+                parent = "a" * 40
+                data = {"parent_sha": parent, "benchmark_sha": entry["commit"], "speeds": speeds}
+                rows = records(entry, data, parent, "123")
+                self.assertEqual(conditions, [row["condition"] for row in rows])
+                self.assertEqual(list(reversed(numbers)), [row["value"] for row in rows])
+                for row in rows:
+                    n = row["value"]
+                    self.assertEqual("bps" if n in (13, 15) else "kbps", row["unit"])
+                    self.assertEqual(None if n % 2 else 0.9876, row.get("fairness"))
+                    self.assertNotIn("minimum_kbps", row)
+                summary["passed"] = False
+                with self.assertRaisesRegex(ValueError, "Benchmark did not pass"):
+                    measured_speeds(registry, entry, summary)
+
+    def test_tsip_ca_files_require_a_directory_and_both_readable_files(self):
+        from rxci_benchmark_profiles import lanbench_ca_files
+
+        with mock.patch.dict(os.environ, {"LANBENCH_CA_DIR": ""}):
+            with self.assertRaisesRegex(RuntimeError, "LANBENCH_CA_DIR is required"):
+                lanbench_ca_files()
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ, {"LANBENCH_CA_DIR": temporary}):
+            folder = Path(temporary)
+            ca, key = folder / "rootca.crt", folder / "rootca.key"
+            ca.touch()
+            with self.assertRaisesRegex(RuntimeError, "missing or not readable: .*rootca.key"):
+                lanbench_ca_files()
+            key.touch()
+            self.assertEqual((ca, key), lanbench_ca_files())
+
+    def test_peer_error_shows_only_aws_operation_and_error_code(self):
+        from rxci_benchmark_profiles import peer_error_detail
+
+        error = RuntimeError("secret error body")
+        error.operation_name = "RunInstances"
+        error.response = {"Error": {"Code": "InstanceLimitExceeded", "Message": "secret request data"}}
+        self.assertEqual("AWS operation RunInstances, error InstanceLimitExceeded", peer_error_detail(error))
+        error.response["Error"]["Code"] = "secret invalid code"
+        self.assertEqual("RuntimeError", peer_error_detail(error))
+
     def test_221_combined_profile_records_eight_conditions_with_distinct_floors(self):
         from rxci_benchmark import measured_speeds, records
 
@@ -1019,15 +1095,19 @@ class BenchmarkTests(unittest.TestCase):
                     comparisons.append((row["condition"], row["backend"], row["benchmark_project_id"]))
             else:
                 primary.extend((number, entry["backend"], entry["project_id"]) for number in entry["conditions"])
-        self.assertEqual(60, len(primary))
+        self.assertEqual(72, len(primary))
         self.assertEqual(len(primary), len({row[:2] for row in primary}))
-        expected_rx671 = {f"BENCH-{number}" for number in range(25, 37)}
-        for backend, project in (("sw", 212), ("tsip", 221)):
-            self.assertEqual(expected_rx671, {condition for condition, mode, source in primary
-                                             if (mode, source) == (backend, project)})
+        self.assertEqual({(f"BENCH-{number:02d}", backend)
+                          for number in range(1, 37) for backend in ("sw", "tsip")},
+                         {row[:2] for row in primary})
+        for first, last, backend, project in ((13, 24, "sw", 146), (13, 24, "tsip", 146),
+                                               (25, 36, "sw", 212), (25, 36, "tsip", 221)):
+            self.assertEqual({f"BENCH-{number}" for number in range(first, last + 1)},
+                             {condition for condition, mode, source in primary
+                              if (mode, source) == (backend, project)})
         self.assertEqual(len(primary) + len(comparisons), len(set(primary + comparisons)))
         self.assertTrue({row[:2] for row in comparisons} <= {row[:2] for row in primary})
-        self.assertEqual(2, len(registry["benchmark_unavailable"]))
+        self.assertEqual({}, registry["benchmark_unavailable"])
 
     def test_178_records_all_twelve_conditions_in_bench_order(self):
         from rxci_benchmark import normalized_speeds, records

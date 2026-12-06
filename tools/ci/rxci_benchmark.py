@@ -180,6 +180,11 @@ def build(registry, entry):
             if not overlays.is_dir():
                 raise ValueError("Pinned benchmark overlay is missing")
             shutil.copytree(overlays, parent, dirs_exist_ok=True)
+        if entry["project_id"] == 146 and entry["backend"] == "tsip":
+            # The shared checkout normally has the runtime TSIP fork. Ensure it is
+            # materialized in this isolated build checkout if prepare left it empty.
+            if not (parent / "Middleware/3rdparty/mbedtls_with_TSIP/include/mbedtls/ssl.h").is_file():
+                update_submodules(parent, "Middleware/3rdparty/mbedtls_with_TSIP")
         build_firmware(repo, parent, firmware, entry, registry)
         keep = ("build.json", "public_signer_provisioner.mot", "signer.crt.pem", "signer.pub.pem")
         (firmware / "common").mkdir()
@@ -223,8 +228,12 @@ def write_json(path, data):
 PEER = ROOT / "out/benchmarks/peer.json"
 
 
+def peer_path(entry):
+    return PEER.with_name("peer-tsip.json") if entry["backend"] == "tsip" else PEER
+
+
 def benchmark_peer(entry):
-    return read_json(PEER) if entry["project_id"] == 146 else None
+    return read_json(peer_path(entry)) if entry["project_id"] == 146 else None
 
 
 def digest(path):
@@ -452,7 +461,9 @@ def main():
         enter_venv()
         repo, output = paths(entry)
         benchmark_checkout(repo, entry)
-        peer_action(repo, args.action, PEER, os.environ["CI_PIPELINE_ID"], output / "tls")
+        tsip = entry["backend"] == "tsip"
+        pipeline = os.environ["CI_PIPELINE_ID"] + ("-tsip" if tsip else "")
+        peer_action(repo, args.action, peer_path(entry), pipeline, output / "tls", tsip=tsip)
     else:
         _, output = paths(entry)
         summary = read_json(output / "measurement/results.json")

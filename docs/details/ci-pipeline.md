@@ -191,6 +191,9 @@ CI の定義と道具は、次の file に分かれています。何を流す�
 
 146 の EC2 対向は親と同じ /oss 共通の OIDC ロールで起動し、子パイプライン番号で追跡して終了処理で破棄します。対向の接続情報と計測用ファームウェアの成果物はジョブ間で渡します。計測結果として公開するのは BENCH 番号・数値・単位・ビルドと実行の識別情報です。 実機ジョブは成否にかかわらず `measurement/diagnostics/` を保存します。秘密鍵、パスワード、トークン、Wi-Fi のパスフレーズなど、認証に使える値を伏せます。時刻、計測の段、結果、エラーと、IP・MAC・接続先・機器識別子は診断に残します。失敗時は伏せた後の末尾をジョブのログにも出します。元のログと集計は、基板の既存 File 変数で暗号化できる場合に `diagnostics.zip.enc` に入れます。復号には `tools/ci/protect_secret_artifact.py decrypt`、`--context benchmark-measurement`、`--secret-env` を使います。変数名は RX72N では `AWS_PRIVATE_KEY_RX72N_02`、RX671 では `RX671_EK_AWS_IOT_PRIVATE_KEY_PEM` です。RX671 の計測用ファームウェアは、親と同じ仕組みで暗号化して渡します。
 
+146 の TSIP で共有する EC2 対向は RPi #4 の `start TSIP benchmark peer` で起動します。起動変数 `LANBENCH_CA_DIR=/etc/lanbench-ca` を指定し、同じディレクトリの `rootca.crt` と `rootca.key` をジョブから読みます。
+CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した短期サーバー証明書とその秘密鍵だけです。
+
 | 対象 | 変数名 | 定義元と親のジョブでの利用 |
 |---|---|---|
 | 178 | — | 固定したベンチマークと親の設定を使用 |
