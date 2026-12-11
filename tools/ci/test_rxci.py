@@ -943,15 +943,25 @@ class BenchmarkTests(unittest.TestCase):
         variants = [e for e in registry["benchmarks"] if e["board"] == "rx65n" and e["backend"] == "tsip"]
         self.assertEqual([f"BENCH-{n}" for n in range(13, 25)],
                          [condition for entry in variants for condition in entry["conditions"]])
-        start, stop = "start TSIP benchmark peer", "stop TSIP benchmark peer"
+        start = "start TSIP benchmark peer"
         self.assertIn("ef-saffti-001-rpi-linux-004", jobs[start]["tags"])
         self.assertIn("out/benchmarks/peer-tsip.json", jobs[start]["artifacts"]["paths"])
-        stop_needs = {need["job"] for need in jobs[stop]["needs"]}
         for entry in variants:
             name = entry["name"]
             self.assertIn({"job": start, "artifacts": True}, jobs[f"measure benchmark {name}"]["needs"])
-            self.assertIn(f"measure benchmark {name}", stop_needs)
             self.assertNotIn(start, {need["job"] for need in jobs[f"build benchmark {name}"]["needs"]})
+
+    def test_cellular_peers_use_stage_order_even_if_a_measurement_is_skipped(self):
+        registry = rxci.load_registry()
+        jobs, _ = rxci.child_pipeline(registry, "full", "", 1, benchmarks=["rx65n"])
+        for name in ("stop benchmark peer", "stop TSIP benchmark peer"):
+            with self.subTest(job=name):
+                stop = jobs[name]
+                self.assertEqual("cleanup", stop["stage"])
+                self.assertEqual([{"when": "always"}], stop["rules"])
+                self.assertNotIn("needs", stop)
+                self.assertEqual([], stop["dependencies"])
+                self.assertLess(jobs["stages"].index("test"), jobs["stages"].index(stop["stage"]))
 
     def test_cellular_measure_and_record_keep_units_fairness_and_profile_order(self):
         from rxci_benchmark import measured_speeds, records

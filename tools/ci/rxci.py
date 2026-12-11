@@ -345,11 +345,11 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
                 jobs[stop_peer] = {
                     "stage": "cleanup", "tags": registry["runners"]["check"], "variables": shallow,
                     "id_tokens": OIDC, "when": "always", "interruptible": False,
-                    "needs": [{"job": start_peer, "artifacts": False}],
+                    # A skipped need can release a when:always DAG job early (GitLab #496174).
+                    "dependencies": [],
                     "script": [f"python3 {BENCHMARK_TOOL} peer-down {name}"],
                 }
             measure_dependencies.append({"job": start_peer, "artifacts": True})
-            jobs[stop_peer]["needs"].append({"job": measure, "artifacts": False})
         elif cellular:
             peer_path = "out/benchmarks/peer.json"
             jobs["start benchmark peer"] = {
@@ -364,7 +364,7 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
             jobs["stop benchmark peer"] = {
                 "stage": "cleanup", "tags": registry["runners"]["check"], "variables": shallow,
                 "id_tokens": OIDC, "when": "always", "interruptible": False,
-                "needs": [{"job": job, "artifacts": False} for job in ("start benchmark peer", measure)],
+                "dependencies": [],
                 "script": [f"python3 {BENCHMARK_TOOL} peer-down {name}"],
             }
         build_outputs = [f"{output}/firmware/"]
