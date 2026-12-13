@@ -1,5 +1,11 @@
 # boot_loader_rx72n_envision_kit
 
+The pinned bootloader supports `RX_BOOTLOADER_REQUIRE_NEWER_RELEASE=1` for
+products that always start with a signed VALID factory image and a positive
+release number. This project leaves it disabled so that standalone UART
+installation on a blank board remains available. See the [bootloader
+configuration](e2studio_ccrx/lib/rx_bootloader/README.md).
+
 Legacy RX72N Envision Kit bootloader project imported from:
 - `rx72n-envision-kit/projects/renesas/rx72n_envision_kit/e2studio/boot_loader`
 
