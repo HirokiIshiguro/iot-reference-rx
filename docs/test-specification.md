@@ -55,6 +55,10 @@ flowchart TB
 
 部品の一覧は [`.gitmodules`](../.gitmodules) と、[機能仕様書のコードの地図](architecture.md#8-コードの地図c4-の-4-段目)にあります。
 
+### RX72N Envision Kit のブートローダの版
+
+RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した `boot_version.h` と起動ログの `Bootloader:` を照合する。共通コードと使う側のコミットがそれぞれの先頭 12 桁に一致し、日時の末尾が UTC を表す `Z` であることを確かめる。
+
 ## テスト番号の体系
 
 - テスト番号は `IREF-<仕様書キー>-<連番 3 桁>` です。仕様書キーは `MQTT`・`OTA`・`FLEET` で、実装仕様書 1 つに 1 つです。決め方は[機能仕様書のテスト番号の体系](architecture.md#23-テスト番号の体系)にあります。

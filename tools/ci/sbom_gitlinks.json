@@ -1,5 +1,5 @@
 {
-  "created": "2026-12-13T11:36:35Z",
+  "created": "2026-12-13T15:51:45Z",
   "repositories": {
     "github.com/amazon-freertos/pkcs11@9304ef6842d08d881ccd1daa8d3a428f3a9671ee": {
       "children": {},
@@ -1586,11 +1586,11 @@
         "v4.7.0"
       ]
     },
-    "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule@b46927ea19b6b0a3b69d4790c13ca50a67b9c155": {
+    "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule@5fa7de7893c80b7e35f4f03599704de0a2c6a78e": {
       "children": {},
       "tags": []
     },
-    "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule@e2bfceb6b31b3df4264d79dddc96aac7fbc5cfb8": {
+    "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule@b46927ea19b6b0a3b69d4790c13ca50a67b9c155": {
       "children": {},
       "tags": []
     },

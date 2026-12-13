@@ -1,5 +1,14 @@
 # boot_loader_rx72n_envision_kit
 
+The HardwareDebug pre-build step runs [boot_version.py](e2studio_ccrx/boot_version.py)
+with Python 3 and Git. It writes the core commit and a UTC build ID to
+`HardwareDebug/boot_version.h`. The ID includes the consumer commit and
+`.dirty` for a modified checkout. When building a temporary project, pass the
+consumer checkout as the script's argument. An exported tree without Git
+metadata reports `unknown` for the core or just the timestamp for the build.
+Read the `Bootloader:` line on startup or use the
+[ROM record](e2studio_ccrx/lib/rx_bootloader/docs/architecture.md#版の記録).
+
 The pinned bootloader supports `RX_BOOTLOADER_REQUIRE_NEWER_RELEASE=1` for
 products that always start with a signed VALID factory image and a positive
 release number. This project leaves it disabled so that standalone UART

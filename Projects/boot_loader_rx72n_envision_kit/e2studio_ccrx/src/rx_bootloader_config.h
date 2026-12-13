@@ -9,6 +9,7 @@
 #define RX_BOOTLOADER_CONFIG_H
 
 #include "rx72n.h"
+#include "../HardwareDebug/boot_version.h"
 
 #define RX_BOOTLOADER_USE_LCD                   (1)
 #define RX_BOOTLOADER_USE_DUAL_BANK             (1)
