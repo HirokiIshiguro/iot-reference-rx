@@ -208,10 +208,18 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 
 ## build
 
-機能試験のビルドでは、e² studio のプロジェクト設定で除外している次のソースを取得しません。
+### 機能試験の依存先
+
+機能試験のビルドが複数ある場合、同じ Windows Runner の `prepare functional sources` が、子パイプラインごとに一度だけ依存先を取得します。親と submodule のコミットを照合した後で、`C:\ai\codex\ws\rxci-build-src-<子パイプライン番号>` に準備完了の印を付けます。取得や照合に失敗した場合は、このジョブの Git の出力を確認してください。各ビルドは準備が成功するまで開始しません。
+
+各ビルドは、過去の成果物を使えない場合だけ、親のコミットと準備完了の印を確認して、必要なソースと submodule の Git 管理情報を自分の作業フォルダにコピーします。共用ソースは編集しません。`retire functional sources` が後片付けのステップで共用ソースを削除します。ビルドが 1 本だけの場合は、そのビルドが直接取得します。
+
+ベンチマークの共用ソースは別に準備します。機能試験では次のように、e² studio のプロジェクト設定に合わせて取得とコピーの範囲を絞ります。
 
 - RX65N と RX72N の TSIP 版は `Middleware/3rdparty/mbedtls_with_TSIP` を使うので、通常版の `Middleware/3rdparty/mbedtls` を省きます。RX72N の互換版は通常版を使います。
 - RX 用の FreeRTOS-Kernel では `portable/ThirdParty` 以下の移植コードを省きます。ほかの入れ子の submodule の取得に失敗した場合は、ジョブのログに Git の出力と親のパスが残ります。
+
+### ビルドの種類と並列数
 
 - build は `build <基板>/<名前>` という名前の job です。`<名前>` は `common`（基板ごとに commit に 1 つ。provisioner の image と署名者の証明書・公開鍵。RX671 は boot loader も）、`software/app`・`software/fleet`・`software/ota`、`tsip-<tls>/<種類>` のように決まります。
 - RX72N と RX65N の software は、1 つの build が TLS 1.2 と 1.3 の両方に使えます。TSIP は TLS の版を build に含めるので、`tsip-tls12` と `tsip-tls13` に分かれます。RX671 は software も TLS の版ごとです（`tests.json` の `software_build_per_tls`）。

@@ -34,9 +34,11 @@ class BenchmarkCliTests(unittest.TestCase):
                 argv = shlex.split(command)
                 if argv[1:2] == [rxci.BENCHMARK_TOOL]:
                     # Prefer the RX65N spelling so measure and finish take the virtualenv path.
-                    if argv[2] not in commands or argv[-1] == "rx65n:sw:tls12:speed":
-                        commands[argv[2]] = argv
-        self.assertEqual({"prepare", "retire", "build", "measure", "finish", "record", "peer-up", "peer-down"},
+                    key = argv[2] + (" --functional" if "--functional" in argv else "")
+                    if key not in commands or argv[-1] == "rx65n:sw:tls12:speed":
+                        commands[key] = argv
+        self.assertEqual({"prepare", "retire", "prepare --functional", "retire --functional",
+                          "build", "measure", "finish", "record", "peer-up", "peer-down"},
                          commands.keys())
         with tempfile.TemporaryDirectory() as directory:
             fixtures = Path(directory)
@@ -54,7 +56,8 @@ class BenchmarkCliTests(unittest.TestCase):
                     if parsed.action in {"measure", "finish", "peer-up", "peer-down"}:
                         from rxci import enter_venv
                         enter_venv()
-                    print(json.dumps([parsed.action, parsed.names, parser.prog, os.environ.get("RXCI_VENV")]))
+                    print(json.dumps([parsed.action, parsed.functional, parsed.names, parser.prog,
+                                      os.environ.get("RXCI_VENV")]))
                     raise SystemExit(0)
 
                 argparse.ArgumentParser.parse_args = probe
@@ -73,7 +76,9 @@ class BenchmarkCliTests(unittest.TestCase):
                                             capture_output=True, text=True, timeout=30)
                     self.assertEqual(0, result.returncode, result.stderr)
                     expected_venv = "1" if os.name != "nt" and action in VENV_ACTIONS else None
-                    self.assertEqual([action, argv[3:], TOOL.name, expected_venv], json.loads(result.stdout))
+                    functional = "--functional" in argv
+                    self.assertEqual([argv[2], functional, [] if functional else argv[3:], TOOL.name, expected_venv],
+                                     json.loads(result.stdout))
 
 
 class RetiredBenchmarkSourceTests(unittest.TestCase):

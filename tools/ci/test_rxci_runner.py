@@ -126,6 +126,75 @@ class RunnerDiskTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "At least 50 GB"):
                 runner.check_free_space(self.root)
 
+    def test_functional_sources_are_private_and_work_offline(self):
+        import rxci_benchmark
+
+        def git(repo, *args):
+            return subprocess.check_output(["git", "-C", repo, *args], text=True).strip()
+
+        def repository(name, links):
+            repo = self.root / name
+            repo.mkdir()
+            git(repo, "init", "-q")
+            (repo / "body.c").write_text(name)
+            git(repo, "add", "body.c")
+            for key, path, origin in links:
+                git(repo, "config", "-f", ".gitmodules", f"submodule.{key}.path", path)
+                git(repo, "config", "-f", ".gitmodules", f"submodule.{key}.url", origin.as_uri())
+                git(repo, "add", ".gitmodules")
+                git(repo, "update-index", "--add", "--cacheinfo", f"160000,{git(origin, 'rev-parse', 'HEAD')},{path}")
+            git(repo, "-c", "user.name=Codex", "-c", "user.email=codex@openai.com", "commit", "-qm", "fixture")
+            return repo
+
+        leaf = repository("leaf", [])
+        library = repository("library", [("third", "nested", leaf)])
+        plain = "Middleware/3rdparty/mbedtls"
+        parent = repository("parent", [("plain", plain, leaf), ("library", "Middleware/lib", library)])
+        commit = git(parent, "rev-parse", "HEAD")
+        registry = {"workspace_root": str(self.root)}
+        env = {"CI": "true", "CI_PIPELINE_ID": "42", "CI_COMMIT_SHA": commit,
+               "RXCI_SHARED_SOURCES": "1", "RXCI_BENCHMARK_COMMON": "", "GIT_ALLOW_PROTOCOL": "file"}
+        with patch.dict(os.environ, env):
+            seed = rxci_build.source_path(registry, functional=True)
+            self.assertNotEqual(seed, rxci_build.source_path(registry, functional=False))
+            for dest in (seed, self.root / "tsip", self.root / "software"):
+                rxci_benchmark.fetch_source(dest, commit, str(parent))
+            git(seed, "submodule", "update", "--init", "--recursive", "--depth", "1")
+            ready = seed / ".git" / rxci_build.SOURCE_READY
+            ready.write_text("a" * 40)
+            with self.assertRaisesRegex(ValueError, "not prepared"):
+                rxci_build.copy_dependencies(seed, self.root / "tsip", [])
+            ready.write_text(commit)
+            os.environ["GIT_ALLOW_PROTOCOL"] = ""
+            for job, variant in (("tsip", "rx72n/tsip-tls12/fleet"), ("software", "rx65n/software/app")):
+                root = self.root / job
+                with patch.object(rxci_build, "ROOT", root):
+                    rxci_build.fetch_dependencies(variant, registry)
+                self.assertEqual((root / plain / "body.c").exists(), job == "software")
+                dep = root / "Middleware/lib"
+                git(dep, "submodule", "update", "--init", "--recursive", "--depth", "1")
+                self.assertEqual(git(dep / "nested", "rev-parse", "HEAD"), git(leaf, "rev-parse", "HEAD"))
+                self.assertEqual(git(root, "remote", "get-url", "origin"), str(parent))
+                self.assertEqual(git(root, "status", "--porcelain"), "")
+                self.assertEqual((dep / "nested/body.c").read_text(), "leaf")
+                (dep / "nested/body.c").write_text(job)
+            self.assertEqual((seed / "Middleware/lib/nested/body.c").read_text(), "leaf")
+
+    def test_shared_source_lifetime_and_single_build(self):
+        registry = rxci.load_registry()
+        jobs, plan = rxci.child_pipeline(registry, "full", "", 1, rebuild=True)
+        for variant in plan["builds"]:
+            job = jobs[f"build {variant}"]
+            self.assertEqual(job["needs"], [{"job": rxci.BUILD_SOURCES, "artifacts": False}])
+            self.assertEqual(job["variables"]["RXCI_SHARED_SOURCES"], "1")
+        retire = jobs["retire functional sources"]
+        self.assertEqual(retire["stage"], "cleanup")
+        self.assertEqual(retire["rules"], [{"when": "always"}])
+        self.assertNotIn("needs", retire)
+        single, _ = rxci.child_pipeline(registry, "build", rxci.RX72N_COMPAT_PATTERN, 1)
+        self.assertNotIn(rxci.BUILD_SOURCES, single)
+        self.assertEqual(single["build rx72n/compat-tls12/app"]["variables"]["RXCI_SHARED_SOURCES"], "0")
+
     def test_generated_build_jobs_keep_artifacts_and_cleanup(self):
         registry = rxci.load_registry()
         jobs, _ = rxci.child_pipeline(registry, "benchmark", "", 1, benchmarks=["rx72n"])
@@ -142,7 +211,8 @@ class RunnerDiskTests(unittest.TestCase):
             self.assertTrue(job["artifacts"]["paths"])
         for name, job in jobs.items():
             if name.startswith("build ") and not name.startswith("build benchmark"):
-                self.assertIn({"job": sweep, "artifacts": False}, job["needs"])
+                self.assertIn({"job": rxci.BUILD_SOURCES, "artifacts": False}, job["needs"])
+        self.assertIn({"job": sweep, "artifacts": False}, jobs[rxci.BUILD_SOURCES]["needs"])
 
 
     def test_windows_doctor_cleans_its_checkout(self):

@@ -164,7 +164,7 @@ class PlanTests(unittest.TestCase):
                     continue
                 self.assertNotIn("when", job, name)
                 self.assertEqual(len(job["rules"]), 1, name)
-                expected = "always" if name == "sweep" else "on_success"
+                expected = "always" if name in ("sweep", "retire functional sources") else "on_success"
                 self.assertEqual(job["rules"][0], {"when": expected}, name)
 
     def test_hand_started_pipeline_is_not_cancelled_by_newer_commits(self):
@@ -483,7 +483,7 @@ class BuildDependencyTests(unittest.TestCase):
         import rxci_build
 
         plain = "Middleware/3rdparty/mbedtls"
-        with (mock.patch.dict(os.environ, {"CI": "true", "RXCI_BENCHMARK_COMMON": ""}),
+        with (mock.patch.dict(os.environ, {"CI": "true", "RXCI_BENCHMARK_COMMON": "", "RXCI_SHARED_SOURCES": "0"}),
               mock.patch.object(rxci_build, "dependency_include", return_value=""),
               mock.patch.object(rxci_build, "run") as run):
             for variant, needs_plain in (("rx65n/tsip-tls12/fleet", False), ("rx72n/tsip-tls12/fleet", False),
@@ -491,7 +491,7 @@ class BuildDependencyTests(unittest.TestCase):
                                          ("rx72n/compat-tls12/app", True), ("rx671/tsip-tls12/ota", True),
                                          ("rx65n/common", True)):
                 with self.subTest(variant=variant):
-                    rxci_build.fetch_dependencies(variant)
+                    rxci_build.fetch_dependencies(variant, {})
                     command = run.call_args.args[0]
                     paths = command[command.index("--"):] if "--" in command else []
                     files = subprocess.check_output(["git", "ls-files", *paths], cwd=rxci_build.ROOT,
@@ -530,12 +530,17 @@ class BuildDependencyTests(unittest.TestCase):
             add_child("portable/ThirdParty/Community-Supported-Ports")
             ports = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True)
             self.assertEqual(ports.returncode, 0, ports.stderr)
+            verify = [*command[:-1], command[-1] + " -VerifyPins -Functional"]
+            verified = subprocess.run(verify, cwd=root, env=env, text=True, capture_output=True)
+            self.assertEqual(verified.returncode, 0, verified.stderr)
             add_child("required")
-            failed = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True)
-            self.assertNotEqual(failed.returncode, 0)
-            self.assertIn("fatal:", failed.stderr)
-            self.assertIn("unavailable://fixture/required", failed.stderr)
-            self.assertIn("Pinned nested dependency initialization failed", failed.stderr)
+            for args, reason in ((command, "Pinned nested dependency initialization failed"),
+                                 (verify, "Missing or mismatched submodules")):
+                failed = subprocess.run(args, cwd=root, env=env, text=True, capture_output=True)
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn("fatal:", failed.stderr)
+                self.assertIn("unavailable://fixture/required", failed.stderr)
+                self.assertIn(reason, failed.stderr)
 
 
 class BenchmarkTests(unittest.TestCase):
@@ -569,7 +574,7 @@ class BenchmarkTests(unittest.TestCase):
                 nested.side_effect = None
                 rxci_benchmark.prepare({"workspace_root": str(root)})
                 fetch.assert_called_with(seed, depth=1)
-                nested.assert_called_with(seed, verify=True)
+                nested.assert_called_with(seed, verify=True, functional=False)
                 self.assertEqual(commit, ready.read_text(encoding="ascii"))
 
     def test_recursive_git_status_logs_missing_required_submodule(self):

@@ -544,10 +544,12 @@ function Assert-RxSubmodulePins {
     param(
         [Parameter(Mandatory = $true)][string]$Repository,
         [string[]]$Access = @(),
-        [switch]$Recursive
+        [switch]$Recursive,
+        [string[]]$Paths = @()
     )
     $arguments = @('-C', $Repository) + $Access + @('submodule', 'status')
     if ($Recursive) { $arguments += '--recursive' }
+    $arguments += $Paths
     $rows = @(& git @arguments)
     if ($LASTEXITCODE -ne 0) { throw "Cannot read submodule status: $Repository" }
     $invalid = @(
@@ -586,7 +588,8 @@ function Initialize-RxBuildDependencies {
     param(
         [Parameter(Mandatory = $true)][string]$ProjectRoot,
         [string]$GitConfigInclude,
-        [switch]$VerifyPins
+        [switch]$VerifyPins,
+        [switch]$Functional
     )
     $root = (Resolve-Path -LiteralPath $ProjectRoot -ErrorAction Stop).Path
     $gitRoot = & git -C $root rev-parse --show-toplevel 2>$null
@@ -609,17 +612,17 @@ function Initialize-RxBuildDependencies {
         if ($sourceOnly -contains $relative) { continue }
         $dependency = Join-Path $root $relative
         if (-not (Test-Path -LiteralPath (Join-Path $dependency '.gitmodules') -PathType Leaf)) { continue }
-        # RX projects exclude ThirdParty ports. Keep the complete checkout for pin verification.
+        # Verify the same paths we fetch. Benchmark preparation includes the third-party ports.
         $paths = @()
-        if (-not $VerifyPins -and $relative -eq 'Middleware/FreeRTOS/FreeRTOS-Kernel') {
+        if (($Functional -or -not $VerifyPins) -and $relative -eq 'Middleware/FreeRTOS/FreeRTOS-Kernel') {
             $paths = @('--', ':(exclude)portable/ThirdParty')
         }
         & git -C $dependency @access submodule update --init --recursive --depth 1 @paths | Out-Host
         if ($LASTEXITCODE -ne 0) {
-            if ($VerifyPins) { Assert-RxSubmodulePins -Repository $dependency -Access $access -Recursive }
+            if ($VerifyPins) { Assert-RxSubmodulePins -Repository $dependency -Access $access -Recursive -Paths $paths }
             throw "Pinned nested dependency initialization failed: $relative"
         }
-        if ($VerifyPins) { Assert-RxSubmodulePins -Repository $dependency -Access $access -Recursive }
+        if ($VerifyPins) { Assert-RxSubmodulePins -Repository $dependency -Access $access -Recursive -Paths $paths }
     }
 }
 

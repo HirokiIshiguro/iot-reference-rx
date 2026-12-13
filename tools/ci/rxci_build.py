@@ -44,6 +44,7 @@ SIGNING_KEY = ROOT / "sample_keys" / "secp256r1.privatekey"
 
 
 CACHE_ENTRIES = 80
+SOURCE_READY = "rxci-benchmark-source.ready"
 # Committed files that do not change what a build produces.
 NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxci_board.py", "tools/ci/rxci_aws.py",
                     "tools/ci/test_rxci.py", "tools/ci/tests.json", "tools/ci/requirements.txt", "tools/ci/tests/",
@@ -73,7 +74,7 @@ def dependency_include():
                           capture_output=True, text=True).stdout.strip()
 
 
-def init_nested_dependencies(root: Path = ROOT, *, verify: bool = False) -> None:
+def init_nested_dependencies(root: Path = ROOT, *, verify: bool = False, functional: bool = False) -> None:
     """Fetch nested sources with the same helper that starts the headless builds."""
     env = {**os.environ, "RXCI_DEPENDENCY_ROOT": str(root), "RXCI_DEPENDENCY_INCLUDE": dependency_include()}
     command = (
@@ -81,8 +82,11 @@ def init_nested_dependencies(root: Path = ROOT, *, verify: bool = False) -> None
         "Initialize-RxBuildDependencies -ProjectRoot $env:RXCI_DEPENDENCY_ROOT "
         "-GitConfigInclude $env:RXCI_DEPENDENCY_INCLUDE"
     )
-    run(["pwsh", "-NoProfile", "-Command", command + (" -VerifyPins" if verify else "")],
-        timeout=900, env=env)
+    if verify:
+        command += " -VerifyPins"
+    if functional:
+        command += " -Functional"
+    run(["pwsh", "-NoProfile", "-Command", command], timeout=900, env=env)
 
 
 def keep_logs(folder: Path, out: Path) -> None:
@@ -465,21 +469,60 @@ def trim_cache(folder: Path) -> None:
             retained += 1
 
 
-def fetch_dependencies(variant: str) -> None:
-    """Clone the pinned dependencies of this build in the fresh CI checkout."""
+def source_path(registry: dict, *, functional: bool) -> Path:
+    pipeline = os.environ["CI_PIPELINE_ID"]
+    if not re.fullmatch(r"[0-9]+", pipeline):
+        raise ValueError("Expected a numeric child pipeline ID")
+    kind = "build" if functional else "bench"
+    return Path(registry["workspace_root"]) / f"rxci-{kind}-src-{pipeline}"
+
+
+def copy_dependencies(seed: Path, root: Path, paths: list[str]) -> None:
+    """Copy initialized gitlinks, keeping the runner's own parent checkout and config."""
+    commit = os.environ["CI_COMMIT_SHA"]
+    if (seed / ".git" / SOURCE_READY).read_text(encoding="ascii") != commit:
+        raise ValueError("Functional sources were not prepared for this commit")
+    for repo in (seed, root):
+        if subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip() != commit:
+            raise ValueError("Source checkout differs from the pipeline commit")
+    # The submodule name need not be the worktree path. Both .git files and
+    # core.worktree are relative, so keep the layout under .git/modules intact.
+    entries = subprocess.check_output(["git", "-C", root, "config", "-f", ".gitmodules",
+                                       "--get-regexp", r"^submodule\..*\.path$"], encoding="utf-8")
+    modules = {path: key[len("submodule."):-len(".path")] for key, path in
+               (line.split(" ", 1) for line in entries.splitlines())}
+    rows = subprocess.check_output(["git", "-C", root, "ls-files", "--stage", "-z", *paths], encoding="utf-8")
+    for row in rows.split("\0"):
+        if not row.startswith("160000 "):
+            continue
+        path = row.split("\t", 1)[1]
+        metadata = Path(".git/modules") / modules[path]
+        if not (seed / path / ".git").is_file():
+            raise ValueError(f"Missing prepared dependency: {path}")
+        shutil.copytree(seed / metadata, root / metadata)
+        shutil.copytree(seed / path, root / path, dirs_exist_ok=True)
+    run(["git", "-C", root, "submodule", "init", *paths], timeout=120)
+    print(f"Copied pinned dependencies from {seed.name} at {commit}", flush=True)
+
+
+def fetch_dependencies(variant: str, registry: dict) -> None:
+    """Populate the pinned dependencies of this build in the fresh CI checkout."""
     if not os.environ.get("CI") or os.environ.get("RXCI_BENCHMARK_COMMON"):
         return          # local and benchmark checkouts already have their dependencies
     # These TSIP projects filter out plain mbedtls and use mbedtls_with_TSIP.
     # RX671's build tools and the RX72N compatibility project still require it.
     tsip_only = variant.startswith(("rx65n/tsip-", "rx72n/tsip-"))
-    fetch_source_dependencies(ROOT, depth=20, tsip_only=tsip_only)
+    paths = ["--", ":(exclude)Middleware/3rdparty/mbedtls"] if tsip_only else []
+    if os.environ.get("RXCI_SHARED_SOURCES") == "1":
+        copy_dependencies(source_path(registry, functional=True), ROOT, paths)
+    else:
+        fetch_source_dependencies(ROOT, depth=20, paths=paths)
 
 
-def fetch_source_dependencies(root: Path, *, depth: int, tsip_only: bool = False) -> None:
+def fetch_source_dependencies(root: Path, *, depth: int, paths=()) -> None:
     """Fetch the parent's top-level gitlinks without recursing into them."""
     include = dependency_include()
     access = ["-c", f"include.path={include}"] if include else []
-    paths = ["--", ":(exclude)Middleware/3rdparty/mbedtls"] if tsip_only else []
     run(["git", "-C", root, *access, "submodule", "update", "--init",
          "--depth", depth, "--jobs", "8", *paths], timeout=1500)
 
@@ -494,7 +537,7 @@ def build(registry: dict, variant: str, out: Path) -> None:
             if entry.is_dir() and not is_link(entry.lstat()) and os.environ.get("RXCI_REBUILD") != "1":
                 if restore(entry, out):
                     return
-    fetch_dependencies(variant)
+    fetch_dependencies(variant, registry)
     build_from_source(registry, variant, out)
     if entry:
         with cache_lock(entry.parent):

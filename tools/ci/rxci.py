@@ -270,9 +270,18 @@ RUNNER_PREPARE = [
     "$env:TMPDIR = $rxTemp",
 ]
 RUNNER_CLEAN_CHECKOUT = {"FF_ENABLE_JOB_CLEANUP": "true", "GIT_STRATEGY": "clone"}
+# The shared dependencies and private project sources must have the same line endings for CC-RX.
+BUILD_CHECKOUT = {
+    **RUNNER_CLEAN_CHECKOUT, "GIT_SUBMODULE_STRATEGY": "none",
+    "GIT_CONFIG_COUNT": "3",
+    "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
+    "GIT_CONFIG_KEY_1": "core.autocrlf", "GIT_CONFIG_VALUE_1": "false",
+    "GIT_CONFIG_KEY_2": "core.eol", "GIT_CONFIG_VALUE_2": "lf",
+}
 
 
 BENCHMARK_TOOL = "tools/ci/rxci_benchmark.py"
+BUILD_SOURCES = "prepare functional sources"
 
 
 def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) -> list[str]:
@@ -471,6 +480,23 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             "script": [f"python {RUNNER_TOOL} sweep"],
         }
 
+    share_sources = len(variants) > 1
+    if share_sources:
+        windows = {
+            "tags": registry["runners"]["build"], "resource_group": lane(0), "timeout": "50 minutes",
+            "variables": {**BUILD_CHECKOUT, "GIT_DEPTH": "1"},
+        }
+        jobs[BUILD_SOURCES] = {
+            **windows, "stage": "build", "needs": [{"job": RUNNER_SWEEP, "artifacts": False}],
+            "script": [*RUNNER_PREPARE, f"python {BENCHMARK_TOOL} prepare --functional"],
+            "after_script": RUNNER_CLEANUP,
+        }
+        # Wait for the entire build stage, including consumers still running after a failure.
+        jobs["retire functional sources"] = {
+            **windows, "stage": "cleanup", "when": "always", "dependencies": [],
+            "script": [f"python {BENCHMARK_TOOL} retire --functional"],
+        }
+
     for index, variant in enumerate(variants):
         jobs[f"build {variant}"] = {
             "stage": "build",
@@ -478,16 +504,11 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             # The build machine takes a few builds at a time. A lane is a resource group, so the
             # limit also holds across pipelines.
             "resource_group": lane(index),
-            "needs": [{"job": RUNNER_SWEEP, "artifacts": False}],
-            # A fresh clone keeps the line endings as committed (CC-RX needs them). The job checks out
-            # only this repository: the build clones the dependencies itself, and only when it cannot
-            # reuse an earlier build with the same inputs (rxci_build.py).
-            "variables": {**RUNNER_CLEAN_CHECKOUT, "GIT_SUBMODULE_STRATEGY": "none",
-                          "RXCI_REBUILD": "1" if rebuild or variant in shared_builds else "0",
-                          "GIT_CONFIG_COUNT": "3",
-                          "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
-                          "GIT_CONFIG_KEY_1": "core.autocrlf", "GIT_CONFIG_VALUE_1": "false",
-                          "GIT_CONFIG_KEY_2": "core.eol", "GIT_CONFIG_VALUE_2": "lf"},
+            "needs": [{"job": BUILD_SOURCES if share_sources else RUNNER_SWEEP, "artifacts": False}],
+            # Preserve the runner's checkout. Only a cache miss needs a private copy of dependencies.
+            "variables": {**BUILD_CHECKOUT,
+                          "RXCI_SHARED_SOURCES": "1" if share_sources else "0",
+                          "RXCI_REBUILD": "1" if rebuild or variant in shared_builds else "0"},
             "script": [*RUNNER_PREPARE, f"python {TOOL} build {variant} --out out/{variant}"],
             "after_script": RUNNER_CLEANUP,
             "artifacts": {"when": "always", "paths": [f"out/{variant}/"], "expire_in": "3 days"},

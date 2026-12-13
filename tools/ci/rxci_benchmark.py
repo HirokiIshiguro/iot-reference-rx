@@ -36,16 +36,7 @@ def git(repo, *args, capture=False):
     return result.stdout.strip("\r\n") if capture else None
 
 
-def source_path(registry):
-    pipeline = os.environ["CI_PIPELINE_ID"]
-    if not re.fullmatch(r"[0-9]+", pipeline):
-        raise ValueError("Expected a numeric child pipeline ID")
-    return Path(registry["workspace_root"]) / f"rxci-bench-src-{pipeline}"
-
-
-
-# This retry is limited to benchmark caches whose retire job attempted removal.
-# General Runner cleanup also handles caches that never reached that job.
+# This retry is limited to source caches whose retire job attempted removal.
 RETIRED_SOURCE_AGE = 60 * 60
 
 
@@ -62,7 +53,7 @@ def remove_source(destination):
         operation(path)
 
     if destination.is_symlink():
-        raise ValueError(f"Refusing to remove a linked benchmark source: {destination.name}")
+        raise ValueError(f"Refusing to remove a linked source: {destination.name}")
     if destination.exists():
         shutil.rmtree(destination, onerror=remove_readonly)
 
@@ -77,9 +68,10 @@ def retire_source(destination):
 
 def retry_retired_sources(destination):
     cutoff = time.time() - RETIRED_SOURCE_AGE
-    for marker in destination.parent.glob("rxci-bench-src-*.retired"):
+    prefix = destination.name.rsplit("-", 1)[0]
+    for marker in destination.parent.glob(f"{prefix}-*.retired"):
         candidate = marker.with_suffix("")
-        if (candidate == destination or not re.fullmatch(r"rxci-bench-src-[0-9]+", candidate.name)
+        if (candidate == destination or not re.fullmatch(r"rxci-(?:bench|build)-src-[0-9]+", candidate.name)
                 or marker.is_symlink()):
             continue
         try:
@@ -88,7 +80,7 @@ def retry_retired_sources(destination):
             remove_source(candidate)
             marker.unlink(missing_ok=True)
         except (OSError, ValueError) as error:
-            print(f"Could not remove retired benchmark source {candidate.name}: {error}", file=sys.stderr)
+            print(f"Could not remove retired source {candidate.name}: {error}", file=sys.stderr)
 
 def server_url(project):
     # Sources are public. Do not put a job token in a fetch URL or a copied Git config.
@@ -119,10 +111,10 @@ def update_submodules(repo, *paths, recursive=False):
         *(["--recursive"] if recursive else []), "--", *paths)
 
 
-def prepare(registry):
-    destination = source_path(registry)
+def prepare(registry, *, functional=False):
+    destination = rxci_build.source_path(registry, functional=functional)
     retry_retired_sources(destination)
-    ready = destination / ".git" / "rxci-benchmark-source.ready"
+    ready = destination / ".git" / rxci_build.SOURCE_READY
     retired = destination.with_suffix(".retired")
     commit = check_parent(ROOT)
     if ready.is_file() and ready.read_text(encoding="ascii") == commit:
@@ -134,7 +126,7 @@ def prepare(registry):
     fetch_source(destination, commit, str(ROOT))
     git(destination, "remote", "set-url", "origin", server_url(os.environ["CI_PROJECT_PATH"]))
     rxci_build.fetch_source_dependencies(destination, depth=1)
-    rxci_build.init_nested_dependencies(destination, verify=True)
+    rxci_build.init_nested_dependencies(destination, verify=True, functional=functional)
     ready.write_text(commit, encoding="ascii")
 
 
@@ -161,9 +153,9 @@ def artifact_commit(directory, expected):
 def build(registry, entry):
     repo, output = paths(entry)
     parent = benchmark_checkout(repo, entry, building=True)
-    seed = source_path(registry)
+    seed = rxci_build.source_path(registry, functional=False)
     commit = check_parent(seed)
-    if (seed / ".git" / "rxci-benchmark-source.ready").read_text(encoding="ascii") != commit:
+    if (seed / ".git" / rxci_build.SOURCE_READY).read_text(encoding="ascii") != commit:
         raise ValueError("Parent source cache was not fully initialized")
     shutil.copytree(seed, parent, dirs_exist_ok=True)
     check_parent(parent)
@@ -420,13 +412,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "retire", "build", "measure", "finish", "record", "peer-up", "peer-down"))
     parser.add_argument("names", nargs="*")
+    parser.add_argument("--functional", action="store_true")
     args = parser.parse_args()
     registry = load_registry()
     if args.action == "prepare":
-        prepare(registry)
+        prepare(registry, functional=args.functional)
         return
     if args.action == "retire":
-        retire_source(source_path(registry))
+        retire_source(rxci_build.source_path(registry, functional=args.functional))
         return
     if len(args.names) != 1:
         parser.error("Choose one benchmark")
