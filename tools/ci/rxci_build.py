@@ -465,19 +465,23 @@ def trim_cache(folder: Path) -> None:
             retained += 1
 
 
-def fetch_dependencies() -> None:
-    """Clone the pinned dependencies. The job checked out only this repository."""
+def fetch_dependencies(variant: str) -> None:
+    """Clone the pinned dependencies of this build in the fresh CI checkout."""
     if not os.environ.get("CI") or os.environ.get("RXCI_BENCHMARK_COMMON"):
         return          # local and benchmark checkouts already have their dependencies
-    fetch_source_dependencies(ROOT, depth=20)
+    # These TSIP projects filter out plain mbedtls and use mbedtls_with_TSIP.
+    # RX671's build tools and the RX72N compatibility project still require it.
+    tsip_only = variant.startswith(("rx65n/tsip-", "rx72n/tsip-"))
+    fetch_source_dependencies(ROOT, depth=20, tsip_only=tsip_only)
 
 
-def fetch_source_dependencies(root: Path, *, depth: int) -> None:
+def fetch_source_dependencies(root: Path, *, depth: int, tsip_only: bool = False) -> None:
     """Fetch the parent's top-level gitlinks without recursing into them."""
     include = dependency_include()
     access = ["-c", f"include.path={include}"] if include else []
+    paths = ["--", ":(exclude)Middleware/3rdparty/mbedtls"] if tsip_only else []
     run(["git", "-C", root, *access, "submodule", "update", "--init",
-         "--depth", depth, "--jobs", "8"], timeout=1500)
+         "--depth", depth, "--jobs", "8", *paths], timeout=1500)
 
 
 def build(registry: dict, variant: str, out: Path) -> None:
@@ -490,7 +494,7 @@ def build(registry: dict, variant: str, out: Path) -> None:
             if entry.is_dir() and not is_link(entry.lstat()) and os.environ.get("RXCI_REBUILD") != "1":
                 if restore(entry, out):
                     return
-    fetch_dependencies()
+    fetch_dependencies(variant)
     build_from_source(registry, variant, out)
     if entry:
         with cache_lock(entry.parent):

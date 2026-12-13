@@ -477,6 +477,67 @@ class RunVariableTests(unittest.TestCase):
         self.assertEqual(["true", "false"], options("BENCHMARK"))
 
 
+class BuildDependencyTests(unittest.TestCase):
+    def test_only_rx65n_and_rx72n_tsip_exclude_plain_mbedtls(self):
+        import subprocess
+        import rxci_build
+
+        plain = "Middleware/3rdparty/mbedtls"
+        with (mock.patch.dict(os.environ, {"CI": "true", "RXCI_BENCHMARK_COMMON": ""}),
+              mock.patch.object(rxci_build, "dependency_include", return_value=""),
+              mock.patch.object(rxci_build, "run") as run):
+            for variant, needs_plain in (("rx65n/tsip-tls12/fleet", False), ("rx72n/tsip-tls12/fleet", False),
+                                         ("rx72n/tsip-tls13/app", False), ("rx72n/software/fleet", True),
+                                         ("rx72n/compat-tls12/app", True), ("rx671/tsip-tls12/ota", True),
+                                         ("rx65n/common", True)):
+                with self.subTest(variant=variant):
+                    rxci_build.fetch_dependencies(variant)
+                    command = run.call_args.args[0]
+                    paths = command[command.index("--"):] if "--" in command else []
+                    files = subprocess.check_output(["git", "ls-files", *paths], cwd=rxci_build.ROOT,
+                                                    text=True).splitlines()
+                    self.assertIn(plain + "_with_TSIP", files)
+                    self.assertEqual(plain in files, needs_plain)
+
+    def test_kernel_ports_are_excluded_but_required_fetch_errors_reach_the_log(self):
+        import shutil
+        import subprocess
+
+        pwsh = shutil.which("pwsh")
+        if not pwsh:
+            self.skipTest("PowerShell is required for the dependency helper")
+        helper = Path(__file__).resolve().parents[1] / "rx_e2studio_cli.ps1"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel = root / "Middleware/FreeRTOS/FreeRTOS-Kernel"
+            kernel.mkdir(parents=True)
+
+            def git(repo, *args):
+                subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+            def add_child(path):
+                with (kernel / ".gitmodules").open("a", encoding="utf-8") as modules:
+                    modules.write(f'[submodule "{path}"]\n path = {path}\n url = unavailable://fixture/{path}\n')
+                git(kernel, "update-index", "--add", "--cacheinfo", f"160000,{'a' * 40},{path}")
+
+            git(root, "init", "-q")
+            git(kernel, "init", "-q")
+            (root / ".gitmodules").write_text(
+                '[submodule "kernel"]\n path = Middleware/FreeRTOS/FreeRTOS-Kernel\n', encoding="utf-8")
+            env = {**os.environ, "GIT_ALLOW_PROTOCOL": "file", "RXCI_TEST_HELPER": str(helper)}
+            command = [pwsh, "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; . $env:RXCI_TEST_HELPER; "
+                       "Initialize-RxBuildDependencies -ProjectRoot $PWD"]
+            add_child("portable/ThirdParty/Community-Supported-Ports")
+            ports = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True)
+            self.assertEqual(ports.returncode, 0, ports.stderr)
+            add_child("required")
+            failed = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("fatal:", failed.stderr)
+            self.assertIn("unavailable://fixture/required", failed.stderr)
+            self.assertIn("Pinned nested dependency initialization failed", failed.stderr)
+
+
 class BenchmarkTests(unittest.TestCase):
     def test_prepare_uses_parent_dependency_scope_and_only_marks_success_ready(self):
         import os
@@ -533,9 +594,11 @@ class BenchmarkTests(unittest.TestCase):
             git("add", ".gitmodules")
             git("update-index", "--add", "--cacheinfo", f"160000,{'a' * 40},expected")
             env = {**os.environ, "RXCI_TEST_REPO": directory, "RXCI_TEST_HELPER": str(helper)}
+            # Compare the exception itself, before PowerShell wraps it at the console width.
             command = [pwsh, "-NoProfile", "-Command",
-                       ". $env:RXCI_TEST_HELPER; Assert-RxSubmodulePins "
-                       "-Repository $env:RXCI_TEST_REPO -Recursive"]
+                       ". $env:RXCI_TEST_HELPER; try { Assert-RxSubmodulePins "
+                       "-Repository $env:RXCI_TEST_REPO -Recursive } "
+                       "catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"]
             missing = subprocess.run(command, env=env, text=True, capture_output=True)
             self.assertNotEqual(0, missing.returncode)
             self.assertIn(f"-{'a' * 40} expected", missing.stderr)

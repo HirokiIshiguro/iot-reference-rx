@@ -609,7 +609,12 @@ function Initialize-RxBuildDependencies {
         if ($sourceOnly -contains $relative) { continue }
         $dependency = Join-Path $root $relative
         if (-not (Test-Path -LiteralPath (Join-Path $dependency '.gitmodules') -PathType Leaf)) { continue }
-        $messages = & git -C $dependency @access submodule update --init --recursive --depth 1 2>&1
+        # RX projects exclude ThirdParty ports. Keep the complete checkout for pin verification.
+        $paths = @()
+        if (-not $VerifyPins -and $relative -eq 'Middleware/FreeRTOS/FreeRTOS-Kernel') {
+            $paths = @('--', ':(exclude)portable/ThirdParty')
+        }
+        & git -C $dependency @access submodule update --init --recursive --depth 1 @paths | Out-Host
         if ($LASTEXITCODE -ne 0) {
             if ($VerifyPins) { Assert-RxSubmodulePins -Repository $dependency -Access $access -Recursive }
             throw "Pinned nested dependency initialization failed: $relative"

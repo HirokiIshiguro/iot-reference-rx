@@ -169,7 +169,7 @@ CI の定義と道具は、次の file に分かれています。何を流す�
 
 測る物とビルドの対応は、[試験仕様の「ベンチマークのビルドの単位」](../test-specification.md#ベンチマークのビルドの単位)に従います。
 
-1. ベンチマークのビルドは親の子パイプラインに置き、親と同じ `windows-ccrx-build-1`〜`-5` の枠で動かします。ビルド用 Runner で親と依存を一度だけ取り出し、各ベンチマークのビルドはその写しを使います。依存の取得範囲は親のビルドと同じです。旧 FreeRTOS の 2 ツリーは直下だけ取得します。Git の `update=none` が設定された子 submodule は飛ばし、必要な submodule の未初期化やコミットの不一致はパスをログに出します。
+1. ベンチマークのビルドは親の子パイプラインに置き、親と同じ `windows-ccrx-build-1`〜`-5` の枠で動かします。ビルド用 Runner で親と依存を一度だけ取り出し、各ベンチマークのビルドはその写しを使います。共用ソースの準備では、通常版と TSIP 版の Mbed TLS と、FreeRTOS-Kernel の `portable/ThirdParty` も取得して、固定したコミットと照合します。旧 FreeRTOS の 2 ツリーは直下だけ取得します。Git の `update=none` が設定された子 submodule は飛ばし、必要な submodule の未初期化やコミットの不一致はパスをログに出します。
 2. 基板の試験と同じ資源グループと基板の lock を使います。一つのファームウェアを書き込んだ後、そのファームウェアで測れる条件を続けて測ります。
 3. 結果は BENCH 番号と software・TSIP の組ごとに 1 件残します。同じ組を別の project で比較する場合は `benchmark_project_id` で区別し、比較用の記録に `comparison_only` を付けます。速度は kbps で記録します。146 の BENCH-13・15 は `device_payload_bps` を 1,000 で割り、小数部を切り捨てます。ベンチマークのビルドとコミット、親のコミット、子パイプライン番号も記録します。2 本の条件は合計の速度と公平さを同じ記録に入れます。
 
@@ -207,6 +207,11 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 [変数台帳](https://gitlab.saffti.jp/oss/infra/hardware-config/-/blob/main/docs/ci-variables.md)
 
 ## build
+
+機能試験のビルドでは、e² studio のプロジェクト設定で除外している次のソースを取得しません。
+
+- RX65N と RX72N の TSIP 版は `Middleware/3rdparty/mbedtls_with_TSIP` を使うので、通常版の `Middleware/3rdparty/mbedtls` を省きます。RX72N の互換版は通常版を使います。
+- RX 用の FreeRTOS-Kernel では `portable/ThirdParty` 以下の移植コードを省きます。ほかの入れ子の submodule の取得に失敗した場合は、ジョブのログに Git の出力と親のパスが残ります。
 
 - build は `build <基板>/<名前>` という名前の job です。`<名前>` は `common`（基板ごとに commit に 1 つ。provisioner の image と署名者の証明書・公開鍵。RX671 は boot loader も）、`software/app`・`software/fleet`・`software/ota`、`tsip-<tls>/<種類>` のように決まります。
 - RX72N と RX65N の software は、1 つの build が TLS 1.2 と 1.3 の両方に使えます。TSIP は TLS の版を build に含めるので、`tsip-tls12` と `tsip-tls13` に分かれます。RX671 は software も TLS の版ごとです（`tests.json` の `software_build_per_tls`）。
