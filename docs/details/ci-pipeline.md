@@ -12,6 +12,8 @@
 
 ## 流れ
 
+利用側と一緒に CI を実行する場合は、Draft MR の説明に `<!-- manual-ci -->` を入れると MR 作成時と更新時の自動実行を省けます。対象のブランチで `PROFILE=build` を手で実行し、合格を確認してから Draft を外します。通常の MR にはこの指定は効きません。
+
 ```mermaid
 flowchart LR
     subgraph PARENT["親 pipeline"]
