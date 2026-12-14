@@ -61,6 +61,10 @@
 
 要求は 26 件です。`FUNC` が 10 件、`NFUNC` が 16 件です。
 
+### RX72N Envision Kit のブートローダの版
+
+RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx72n_envision_kit/e2studio_ccrx/boot_version.py) で共通コードのコミットと、UTC の日時を含むビルドの識別子を取得する。ブートローダはこれをコードフラッシュに記録し、起動ログにも出す。[ビルドの手順と記録の読み方](../Projects/boot_loader_rx72n_envision_kit/README.md)
+
 ## 2. 機能と実装仕様書
 
 ### 2.1 機能の一覧
