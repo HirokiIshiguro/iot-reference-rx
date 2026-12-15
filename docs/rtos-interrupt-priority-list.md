@@ -58,7 +58,7 @@ RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART
 
 ### openai-live の観測
 
-2026-11-27 に共有された実機観測では、`R_SIMPLE_GRAPHIC_Open()` が `R_CMT_CreatePeriodic()` で CMT1 を 60 Hz、IPL 4 で使用していた。コールバックは 80×34 セル、2,720 byte を `memcmp` で比較し、差分があれば描き直す。多重割り込みの再許可は無効。ISR 時間は未測定で、数十 µs は見積もりである。CMT1 停止版は3回とも取りこぼし0。稼働版は約6,000文字で毎回1〜3文字を落とした。この結果は openai-live の構成に対応する。
+2026-11-27 に共有された実機観測では、`R_SIMPLE_GRAPHIC_Open()` が `R_CMT_CreatePeriodic()` で CMT1 を 60 Hz、IPL 4 で使用していた。コールバックは 80×34 セル、2,720 byte を `memcmp` で比較し、差分があれば描き直す。多重割り込みの再許可は無効。ISR 時間は未測定で、数十 µs は見積もりである。CMT1 停止版は3回とも取りこぼし0。稼働版は約6,000文字で毎回1〜3文字の受信に失敗した。この結果は openai-live の構成に対応する。
 
 共有された IER・IPR の読み出しは、`SWINT2`（26）1、`SWINT`（27）1、`CMT0`（28）1、`CMT1`（29）4、SCI7 RXI（98）15、TXI（99）1、GROUPBL0（110）15 で有効な要因なし、GROUPAL0（112）15 で SCI7 ERI、GROUPAL1（113）4 で Ether EINT と GLCDC VPOS。SCI7 RXI 15 は openai-live の試験設定である。［根拠］依頼時に共有された観測記録。CMT の呼び出し、コールバック、ベクタは L・C・V。
 
@@ -66,7 +66,7 @@ RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART
 
 921600 bps・8N1 で約10.85 µs/文字。ハードウェアの保持容量を超える前に RXI が受信レジスタを読み出す必要がある。表示は通常、次周期への遅延を許容できる。UART は長文の連続受信時には遅延を許容しにくい。FreeRTOS アプリでは IPL 1 と 3 のどちらの受信経路も ceiling 4 のクリティカルセクションでマスクされる。ソースでは、iot-reference-rx の SCI7 を IPL 1 で開いた後、CLI の受信キュー初期化で IPL 3 を書く。実機でどちらになっているかは対象版の IPR を読む必要がある。[SCI7 Open](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L146)・[CLI の Control](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L270)
 
-| RX72N の構成 | r_simple_graphic と SCI RXI | 遅延を許すか・評価 |
+| RX72N の構成 | r_simple_graphic と SCI RXI | 遅延を許容するか・評価 |
 |---|---|---|
 | 親 `aws_ether_rx72n_envision_kit`、`aws_ether_rx72n_envision_kit_tsip`、!286 互換構成 | LCD 有効時に描画 CMT 4。CMT0 が tick なので描画は CMT1 と見込む。SCI7 は Open 1、CLI 初期化後 3 | 描画側は許容。SCI は連続貼り付けで許容しにくい。同種の描画との競合とクリティカルセクションによる遅延があり得る。取りこぼしと時間は未測定 |
 | `mbedtls`、`tsip_mbedtls`、`tsip_mbedtls13` | LCD 有効時の描画 CMT は 4。SCI7 は共通 CLI。描画チャネルは空き順から CMT1 と見込む | 親と同じ条件で競合があり得る。欠落の発生と上限は未測定 |
@@ -79,7 +79,7 @@ RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART
 | 選択肢 | 確認する点 |
 |---|---|
 | 描画を止める、または連続入力中だけ保留する | 画面表示の用途と更新停止時間。openai-live には CMT 停止時の比較結果がある |
-| 描画 CMT の優先度を変える | 同時に保留中の割り込みの順序が変わる。先に走り始めた描画 ISR が RXI を待たせる時間は残る |
+| 描画 CMT の優先度を変える | 同時に保留中の割り込みの順序が変わる。先に実行を開始した描画 ISR による RXI の待ち時間は残る |
 | 描画 ISR の処理を短くする | 差分比較と描き直しをタスクへ移す、または1回の描画量を制限する案。通常・最大差分時の ISR 時間、表示の追従、連続受信時の ORER を比較する |
 | 連続入力を分割する | 送信側が制御できる用途で、文字間隔やブロック間の同期が表示と受信を両立できるか確認する |
 

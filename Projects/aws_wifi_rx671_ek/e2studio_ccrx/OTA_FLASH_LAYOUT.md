@@ -259,7 +259,7 @@ handleと保護なしBYTEQへ到達していた。`R_SCI_Control`のfree-space�
 - SCI6 TXI priority 3を設定とguardの単一定義にし、PSW.Iがclear、または
   `PSW.IPL >= 3`でTXIがmaskされるcontextはFreeRTOS APIへ入る前にdropする。
   RX700v3_DPFPUのstack-overflow hookはcontext-switch ISR内のIPL 4なのでwire出力を
-  諦め、kernel再入・TX idle待ちを防ぐ
+  省略し、kernel再入・TX idle待ちを防ぐ
 - ISRからの通常呼出しは禁止し、TX progress / idle waitはboundedにして全exitでlockを解放する
 
 `debug_uart_stdio_charput()`のline bufferはC library側で同時に1 writerであることを
@@ -374,7 +374,7 @@ pipeline #9580は失敗診断であり、OTA成功証跡には数えない。har
 chip erase後に通常claim-free imageをprogram / verifyし、AWS cleanupもOTA update、
 IoT Job、S3 source、一時Thing / policyの不存在まで完了した。cleanup job #61334自体の
 failed判定はcleanup前snapshotのJob executionが`IN_PROGRESS`だったためであり、
-後始末処理の失敗を意味しない。
+後処理の失敗を意味しない。
 
 通常profileとOTA成果物profileは、いずれも同じdual-bank配置を使う。
 OTA helperは版数と実行時の役割を選択し、署名対象の固定配置を検証する。

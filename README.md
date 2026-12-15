@@ -68,14 +68,14 @@ SessionTicketを発行しないため、resumption / 0-RTTはLANBENCHで確認�
 
 ## IoT Device Tester（IDT）
 
-IDTは3ターゲットが対象です。現在のCI（[CI/CD運用](docs/details/ci-pipeline.md)）は、IDTを流しません。
+IDTは3ターゲットが対象です。現在のCI（[CI/CD運用](docs/details/ci-pipeline.md)）は、IDTを実行しません。
 過去の結果、試験条件、終了状態は[IDT検証](docs/details/idt/idt-validation.md)を参照してください。
 
 | 環境 | `IDT_TARGET` | 実機IDTの証跡 |
 |---|---|---|
 | RX72N Envision Kit / Ethernet | `rx72n-ethernet` | 以下の限定試験 |
 | CK-RX65N V1 / BG96 | `rx65n-bg96` | 旧構成で PKCS #11 Core 10/10 PASS、Transport・MQTT・OTA PAL に FAIL |
-| EK-RX671 / Type 1YN Wi-Fi | `rx671-wifi` | 旧構成で Transport 9 件 PASS、必須 5 件の結果なし（未完走） |
+| EK-RX671 / Type 1YN Wi-Fi | `rx671-wifi` | 旧構成で Transport 9 件 PASS、必須 5 件の結果なし（未完了） |
 
 RX65N・RX671 は現行基盤での実機 IDT が未確認です。実行ごとの結果とソースのコミットは[RX65N・RX671 の過去の実機結果](docs/details/idt/idt-validation.md#rx65nrx671-の過去の実機結果)を参照してください。
 
@@ -106,7 +106,7 @@ git clone --recursive https://github.com/HirokiIshiguro/iot-reference-rx.git
 
 ## 詳細資料
 
-[試験仕様（36試験の合否の基準）](docs/test-specification.md) / [CI/CD運用（pipelineを手で起こす時の変数の表）](docs/details/ci-pipeline.md) / [検証証跡](docs/details/validation/validation-evidence.md) /
+[試験仕様（36試験の合否の基準）](docs/test-specification.md) / [CI/CD運用（pipelineを手動で起動する時の変数の表）](docs/details/ci-pipeline.md) / [検証証跡](docs/details/validation/validation-evidence.md) /
 [TSIP構成](docs/details/tsip/tsip-integration-plan.md) / [変更履歴](Changelog.md) /
 [ハードウェア・ツール現行値](https://gitlab.saffti.jp/oss/infra/hardware-config)
 

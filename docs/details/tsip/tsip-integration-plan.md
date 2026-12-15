@@ -27,7 +27,7 @@ RX72N Envision Kit と CK-RX65N + BG96 のリファレンスアプリで、TLS b
 - `Projects/boot_loader_ck_rx65n/e2studio_ccrx/`
 
 ただし、ブートローダ実装そのものは次の共通ブートローダプロジェクトを
-Git submoduleとして参照する構成へ寄せる。
+Git submoduleとして参照する構成に統一する。
 
 `https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule`
 
@@ -101,7 +101,7 @@ TSIP版の切り替えをbuild profileの差分に閉じ込める。
 TSIP jobではruntime provisioning payload用のmasked CI/CD Variablesを追加で要求する。
 software TLS jobでは既存のAWS IoT証明書・秘密鍵変数を継続利用する。
 
-TSIP実機provisioningは次の2段に分ける。
+TSIP実機provisioningは次の2ステップに分ける。
 
 1. 既存CLIでAWS IoT endpoint / thing name / client certificate / OTA code
    signer certificateを投入する。このときclient private key PEMは投入しない。
@@ -146,7 +146,7 @@ TSIP blobの組み合わせで検証する。
 
 最初のTSIP取り込みでは、次の順に検証する。
 
-1. software TLS版プロジェクトが既存どおりビルド・実機テストを通る
+1. software TLS版プロジェクトが既存どおりビルドに成功し、実機テストに合格する
 2. TSIP版アプリケーションプロジェクトがビルドできる
 3. RX72N TSIP版firmwareへUARTでprovisioningできる
 4. RX72N TSIP版firmwareがTLS 1.2でAWS IoT Coreへ接続できる
@@ -177,7 +177,7 @@ TSIP経路は通常のMR pipelineへ全直積で載せず、focused pipelineとs
    `RX72N_REQUIRE_TLS_VERSION=TLSv1.3` を指定する。
 4. RX65N/BG96 TSIPは、focused pipeline
    [#4744](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/4744)
-   でOTA完走確認済みのため、毎日06:20 JSTのfocused scheduleへ昇格済み。
+   でOTAの完了を確認済みのため、毎日06:20 JSTのfocused scheduleへ昇格済み。
    GitLab schedule #7として登録している。
    推奨変数は `RX65N_BG96_TLS_BACKEND=tsip`、
    `RX65N_BG96_TEST_SCOPE=ota`、`RUN_RX72N_BUILD=false`、

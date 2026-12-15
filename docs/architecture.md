@@ -11,13 +11,13 @@
 | [README.md](../README.md) | repo の入口。対応ターゲット、代表性能、検証状態 |
 | [docs/details/mqtt.md](details/mqtt.md)、[ota.md](details/ota.md)、[fleet-provisioning.md](details/fleet-provisioning.md) | 機能ごとの実装仕様書（2 節） |
 | [docs/test-specification.md](test-specification.md) | 36 試験のテスト番号、期待値、合否の基準 |
-| [docs/details/ci-pipeline.md](details/ci-pipeline.md) | CI の流れ、pipeline を起こす変数、基板ごとの試験の流れ |
+| [docs/details/ci-pipeline.md](details/ci-pipeline.md) | CI の流れ、pipeline を起動する時に指定する変数、基板ごとの試験の流れ |
 | [docs/details/cellular/rx65n-cellular.md](details/cellular/rx65n-cellular.md) | RX65N の Cellular 通信の実装 |
 | [Changelog.md](../Changelog.md) | リリースごとの変更 |
 
 ## 1. 要求の一覧
 
-要求は、[README.md](../README.md)、[Changelog.md](../Changelog.md)、[docs/test-specification.md](test-specification.md)、[tools/ci/tests.json](../tools/ci/tests.json) に書かれている事から拾いました。新しく作った要求はありません。
+要求は、[README.md](../README.md)、[Changelog.md](../Changelog.md)、[docs/test-specification.md](test-specification.md)、[tools/ci/tests.json](../tools/ci/tests.json) の記述から抽出しました。新しく作った要求はありません。
 
 分類は、大分類が `FUNC`（機能要件）と `NFUNC`（非機能要件）、中分類が次の 6 つです。
 
@@ -43,7 +43,7 @@
 | `REQ-09` | TLS 1.2 と TLS 1.3 の両方で接続でき、要求した版で handshake する | `NFUNC` | `INTERNAL` | test-specification「TLS の版の見方」、tests.json の `tls` |
 | `REQ-10` | boot loader が、署名者の公開鍵で ECDSA の署名を検証し、合わないファームウェアを起動しない | `FUNC` | `LIMIT` | test-specification「O3」、「OTA の判定（共通）」 |
 | `REQ-11` | 2 面（dual bank）に更新用のファームウェアを書き、再起動で切り替える | `NFUNC` | `INTERNAL` | Changelog「v…-saffti-1.0.0」、test-specification「O1〜O3」 |
-| `REQ-12` | 証明書・鍵・接続先などの認証情報を、基板に設定できる（UART の CLI、provisioner、build への組み込み、Fleet Provisioning） | `FUNC` | `OP` | test-specification「基板で形が違う所」 |
+| `REQ-12` | 証明書・鍵・接続先などの認証情報を、基板に設定できる（UART の CLI、provisioner、build への組み込み、Fleet Provisioning） | `FUNC` | `OP` | test-specification「基板ごとの違い」 |
 | `REQ-13` | 認証情報を、repo・文書・ログに書かない | `FUNC` | `LIMIT` | README「最短の開始方法」、test-specification「試験の前提」 |
 | `REQ-14` | TSIP の構成では、秘密鍵を平文のまま基板へ渡さない（TSIP 用に包んだ鍵を使う） | `FUNC` | `LIMIT` | test-specification「M1」 |
 | `REQ-15` | RX65N の Cellular は、`r_cellular` の BG96 対応 fork を使い、FreeRTOS Cellular Interface へ移行しない | `NFUNC` | `INTERNAL` | README「対応ターゲット」 |
@@ -51,10 +51,10 @@
 | `REQ-17` | TLS 1.3 の session resumption と 0-RTT を確かめられる（旧構成の LANBENCH 対向。共通化後の TSIP の 0-RTT は未対応。CI の対象外） | `NFUNC` | `INTERNAL` | README「現在の検証状態」、Changelog「v…-saffti-1.3.0」、test-specification「非対象」 |
 | `REQ-18` | 通信の速度（TCP・software TLS・TSIP TLS の送信と受信）を測れる | `NFUNC` | `PERF` | README「代表性能」 |
 | `REQ-19` | OTA の時間（ダウンロード、更新確定まで）を測れる | `NFUNC` | `PERF` | README「OTA」 |
-| `REQ-20` | RX671 の OTA で、更新後の heap・network buffer・Wi-Fi の buffer の余裕を見る | `NFUNC` | `PERF` | test-specification「O3」、「基板で形が違う所」 |
+| `REQ-20` | RX671 の OTA で、更新後の heap・network buffer・Wi-Fi の buffer の余裕を見る | `NFUNC` | `PERF` | test-specification「O3」、「基板ごとの違い」 |
 | `REQ-21` | 基板の UART のログの行だけで、試験の合否を決められる | `NFUNC` | `DIAG` | test-specification「位置づけ」、「合否の基準」 |
-| `REQ-22` | 基板 3 種 × TLS の実装 2 種 × TLS の版 2 種 × 機能 3 種の 36 試験を、実機の CI で自動で流せる | `NFUNC` | `DIAG` | test-specification「位置づけ」、tests.json の `ready` |
-| `REQ-23` | 同じ基板の試験は同時に 1 本だけ動き、試験が AWS に作った資源は終わりに消える | `NFUNC` | `INTERNAL` | test-specification「試験の前提」 |
+| `REQ-22` | 基板 3 種 × TLS の実装 2 種 × TLS の版 2 種 × 機能 3 種の 36 試験を、実機を使う CI で自動実行できる | `NFUNC` | `DIAG` | test-specification「位置づけ」、tests.json の `ready` |
+| `REQ-23` | 同じ基板を使う試験は同時に 1 件だけ実行し、試験用に AWS に作成した資源は試験終了時に削除される | `NFUNC` | `INTERNAL` | test-specification「試験の前提」 |
 | `REQ-24` | IoT Device Tester（IDT）を 3 ターゲットで実行できる（CI の対象外。全 IDT は未合格） | `NFUNC` | `DIAG` | README「IoT Device Tester（IDT）」、test-specification「非対象」 |
 | `REQ-25` | TSIP の network transport が、接続ごとに Maximum Fragment Length 拡張を無効にできる | `NFUNC` | `INTERNAL` | Changelog「v…-saffti-1.4.0」 |
 | `REQ-26` | RX671 で、Tracealyzer と J-Link RTT による CPU 負荷の測定ができる | `NFUNC` | `DIAG` | Changelog「v…-saffti-1.4.0」 |
@@ -73,7 +73,7 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 
 | 仕様書キー | 機能 | 働き | 実装仕様書 | 満たす要求 |
 |---|---|---|---|---|
-| `MQTT` | AWS IoT Core への接続 | 通信路を上げ、TLS で AWS IoT Core につなぎ、MQTT で接続し、topic を購読し、publish する | [details/mqtt.md](details/mqtt.md) | `REQ-01`〜`REQ-04`、`REQ-07`〜`REQ-09`、`REQ-12`、`REQ-14` |
+| `MQTT` | AWS IoT Core への接続 | 通信路を確立し、TLS で AWS IoT Core につなぎ、MQTT で接続し、topic を購読し、publish する | [details/mqtt.md](details/mqtt.md) | `REQ-01`〜`REQ-04`、`REQ-07`〜`REQ-09`、`REQ-12`、`REQ-14` |
 | `OTA` | OTA による更新 | AWS IoT Jobs で更新の指示を受け、MQTT で新しい版を受け取り、署名を確かめ、面を切り替えて新しい版で起動する | [details/ota.md](details/ota.md) | `REQ-05`、`REQ-10`、`REQ-11`、`REQ-20` |
 | `FLEET` | Fleet Provisioning | claim 証明書で接続し、CSR で新しい証明書と thing の名前を受け取り、その証明書で接続し直す | [details/fleet-provisioning.md](details/fleet-provisioning.md) | `REQ-06`、`REQ-13`（UART に機密の payload を出さない部分） |
 
@@ -88,7 +88,7 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 
 次の決まりは、3 つの機能のすべてに掛かります。独立した仕様書キーを持たず、各機能の試験の全項目で確かめます。同じ観測を 2 つの番号で数えないためです。
 
-| 決まり | 内容 | 実装の置き場 | 確かめ方 |
+| 決まり | 内容 | 実装の置き場 | 確認方法 |
 |---|---|---|---|
 | TLS の版 | 要求した版（1.2 か 1.3）で handshake し、ほかの版でつながない（`REQ-09`）。接続ごとに `TLS handshake successful: version <版>` を UART に出す。RX671 の software の MQTT の smoke のアプリは、`AWS TLS version=<版>` も出す | `CP-06`・`CP-07` の `transport_mbedtls_pkcs11*.c` | 各試験の期待値に「出た版の行がすべて要求した版」を含める |
 | 認証情報の設定 | 証明書・鍵・接続先を基板に入れる（`REQ-12`）。入れ方は基板と機能で違い、各実装仕様書に書く | `CP-09`・`CP-14`・`CP-15`、`CT-04` | 各試験の前提の step。失敗すると、その試験は不合格 |
@@ -98,7 +98,7 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 
 - コンポーネントコードは `IREF`（この repo）です。テスト番号は `IREF-<仕様書キー>-<連番 3 桁>` です。
 - 連番は、仕様書キーの中で、基板（RX72N → RX65N → RX671）、TLS の実装（software → TSIP）、TLS の版（1.2 → 1.3）の順に 001 から振ります。
-- 番号は [`tools/ci/tests.json`](../tools/ci/tests.json) の `ids` に書いて固定します。軸の並びを変えても番号は変わりません。正式にした番号は変えず、使い回しません。
+- 番号は [`tools/ci/tests.json`](../tools/ci/tests.json) の `ids` に書いて固定します。軸の並びを変えても番号は変わりません。正式にした番号は変えず、再利用しません。
 - 番号ごとの期待値と状態は、[試験仕様](test-specification.md)の一覧表にあります。
 
 - `IREF` iot-reference-rx: [docs/test-specification.md](test-specification.md)
@@ -116,13 +116,13 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 | `REQ-15`（`r_cellular` の BG96 対応 fork を使う）、`REQ-16`（ベースの版） | 構成の決まり。submodule の参照で決まり、`MQTT`・`OTA`・`FLEET` の RX65N の試験が、その構成で動く事を確かめる |
 | `REQ-17`（TLS 1.3 の再開と 0-RTT） | CI の対象外（[試験仕様](test-specification.md#非対象)） |
 | `REQ-18`（通信の速度）、`REQ-19`（OTA の時間） | 測定であり、合否の試験ではない。測った値は [README](../README.md) と [OTA 性能](details/validation/ota-performance.md) |
-| `REQ-22`（36 試験を CI で流せる）、`REQ-23`（基板の排他と AWS の資源の片付け） | CI 自身の決まり。CI の道具の単体試験（`tools/ci/test_rxci*.py`）で確かめる |
+| `REQ-22`（36 試験を CI で実行できる）、`REQ-23`（基板の排他と AWS の資源の削除） | CI 自身の決まり。CI のスクリプトの単体試験（`tools/ci/test_rxci*.py`）で確かめる |
 | `REQ-24`（IDT） | CI の対象外（[IDT 検証](details/idt/idt-validation.md)） |
 | `REQ-25`（Maximum Fragment Length の無効化）、`REQ-26`（Tracealyzer と RTT） | 個別の機能で、CI の試験が無い |
 
 ## 3. コンテナ（C4 の 2 段目）
 
-別々に動く物、または別々に置かれる物を、コンテナと呼びます。基板の上のコンテナ、AWS 側のコンテナ、CI のコンテナがあります。
+独立して動作する構成要素、または個別に配置する構成要素をコンテナと呼びます。基板の上のコンテナ、AWS 側のコンテナ、CI のコンテナがあります。
 
 | 番号 | コンテナ | 置かれる場所 | 役割 |
 |---|---|---|---|
@@ -144,7 +144,7 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 | boot loader の project | `boot_loader_rx72n_envision_kit` | `boot_loader_ck_rx65n` | `boot_loader_rx671_ek` |
 | アプリ（software 版） | `aws_ether_rx72n_envision_kit` | `aws_bg96_ck_rx65n` | `aws_wifi_rx671_ek` |
 | アプリ（TSIP 版） | `aws_ether_rx72n_envision_kit_tsip` | `aws_bg96_ck_rx65n_tsip` | `aws_wifi_rx671_ek_tsip` |
-| provisioner | CI が `tools/build_public_signer_provisioner.py` で、アプリの source から作る | 同左 | 同左（OTA の束にも入る） |
+| provisioner | CI が `tools/build_public_signer_provisioner.py` で、アプリの source から作る | 同左 | 同左（OTA 用の成果物一式にも含まれる） |
 | 通信路 | Ethernet | BG96 の Cellular | Type 1YN の Wi-Fi |
 
 ```mermaid
@@ -165,7 +165,7 @@ flowchart LR
     APP -->|"IP 通信"| LINK
     LINK -->|"MQTT over TLS"| IOT
     IOT -->|"OTA の job"| APP
-    S3 -->|"更新用ファームウェアを配る"| IOT
+    S3 -->|"更新用ファームウェアを配布する"| IOT
 ```
 
 アプリと provisioner は、同じ領域に別々に書かれ、同時には動きません。アプリは `CT-02` と `CT-03` のどちらか 1 つです。
@@ -179,16 +179,16 @@ flowchart LR
     PR["CT-09 基板用 runner<br/>Raspberry Pi"]
     BD["基板"]
     AWS["CT-05 AWS IoT Core<br/>CT-06 Amazon S3"]
-    GL -->|"子 pipeline を起こす"| BR
-    GL -->|"子 pipeline を起こす"| PR
+    GL -->|"子 pipeline を起動する"| BR
+    GL -->|"子 pipeline を起動する"| PR
     BR -->|"ファームウェア（artifact）"| PR
     PR -->|"書き込み・UART"| BD
-    PR -->|"試験用の資源を作る・消す"| AWS
+    PR -->|"試験用の資源を作成・削除する"| AWS
     BD -->|"MQTT"| AWS
 ```
 
 - build 用 runner と基板用 runner は、別の機体です。ファームウェアは artifact として渡します。
-- AWS への入り口は、GitLab が job ごとに発行する ID token です。使う role は group 変数が決めます。詳しくは [CI/CD 運用](details/ci-pipeline.md)にあります。
+- AWS への入り口は、GitLab が job ごとに発行する ID token です。使う role は group 変数で指定します。詳しくは [CI/CD 運用](details/ci-pipeline.md)にあります。
 
 ## 4. コンポーネント（C4 の 3 段目）
 
@@ -226,17 +226,17 @@ boot loader の本体は submodule（`lib/rx_bootloader`）です。この repo 
 | `BL-01` | ファームウェアの受信と書き込み | `Projects/boot_loader_*/e2studio_ccrx/lib/rx_bootloader` | UART で `userprog.rsu` を受け、install 領域に書く |
 | `BL-02` | 署名の検証 | 同上、`rx_bootloader_config.h`（`RX_BOOTLOADER_REQUIRE_ECDSA_SIGNATURE=1`、tinycrypt） | ECDSA（`sig-sha256-ecdsa`）で署名を確かめる |
 | `BL-03` | 署名者の公開鍵の読み出し | 同上（`RX_BOOTLOADER_USE_LITTLEFS_KEY_STORE=1`、`ALLOW_BUILTIN_PUBLIC_KEY_FALLBACK=0`） | data flash の LittleFS から読む。組み込みの鍵へは戻らない |
-| `BL-04` | 起動 | 同上、`src/bootloader.c`（RX65N）、`src/rx72n_boot_loader.c`（RX72N） | 検証が通ったアプリへ jump する |
+| `BL-04` | 起動 | 同上、`src/bootloader.c`（RX65N）、`src/rx72n_boot_loader.c`（RX72N） | 検証に合格したアプリへ jump する |
 
 ### 4.3 CI のコンポーネント
 
 | 番号 | コンポーネント | 主な場所 | 役割 |
 |---|---|---|---|
-| `CI-01` | 計画と起動 | `.gitlab-ci.yml`、`tools/ci/rxci.py`、`tools/ci/tests.json` | 変数から試験を選び、子 pipeline の定義を作って起こす |
-| `CI-02` | build | `tools/ci/rxci_build.py`、`tools/build_headless_*.ps1`、`tools/build_public_signer_provisioner.py`、`tools/build_rx671_ota_images.py` | ファームウェアの build と使い回し。認証情報を含む image は使い回さず、暗号化して artifact にする |
-| `CI-03` | 基板の試験 | `tools/ci/rxci_board.py`、`tools/test_*.py`、`tools/uart_download.py` | 基板の lock、全消去、書き込み、設定、UART の観測、片付け |
+| `CI-01` | 計画と起動 | `.gitlab-ci.yml`、`tools/ci/rxci.py`、`tools/ci/tests.json` | 変数から試験を選び、子 pipeline の定義を作って起動する |
+| `CI-02` | build | `tools/ci/rxci_build.py`、`tools/build_headless_*.ps1`、`tools/build_public_signer_provisioner.py`、`tools/build_rx671_ota_images.py` | ファームウェアの build と再利用。認証情報を含む image は再利用せず、暗号化して artifact にする |
+| `CI-03` | 基板の試験 | `tools/ci/rxci_board.py`、`tools/test_*.py`、`tools/uart_download.py` | 基板の lock、全消去、書き込み、設定、UART の観測、後処理 |
 | `CI-04` | AWS の試験用資源 | `tools/ci/rxci_aws.py`、`tools/cleanup_*.py` | thing・証明書・OTA の更新・S3 のファイルの作成と削除、`sweep` |
-| `CI-05` | IDT の道具 | `tools/idt/` | IoT Device Tester の build・書き込み・実行・報告の確認 |
+| `CI-05` | IDT のスクリプト | `tools/idt/` | IoT Device Tester の build・書き込み・実行・報告の確認 |
 
 ### 4.4 アプリの図
 
@@ -269,7 +269,7 @@ flowchart TB
     HW --> OS
 ```
 
-OTA の部品（`CP-12`）は、`r_flash_rx` を通して反対側の面に書き、面を切り替えます。MQTT agent は、OTA の job の受信と PubSub の publish を同じ接続で扱います。Fleet Provisioning（`CP-13`）は、claim 証明書で別に TLS を張るので、MQTT agent を使わない流れです（RX72N の `main.c` は、Fleet を有効にした時は MQTT agent の task を起こさない）。
+OTA の部品（`CP-12`）は、`r_flash_rx` を通して反対側の面に書き、面を切り替えます。MQTT agent は、OTA の job の受信と PubSub の publish を同じ接続で扱います。Fleet Provisioning（`CP-13`）は、claim 証明書で別に TLS を張るので、MQTT agent を使わない流れです（RX72N の `main.c` は、Fleet を有効にした時は MQTT agent の task を起動しない）。
 
 | 項目 | RX72N Envision Kit | CK-RX65N V1 | EK-RX671 |
 |---|---|---|---|
@@ -277,7 +277,7 @@ OTA の部品（`CP-12`）は、`r_flash_rx` を通して反対側の面に書�
 | socket の入口 | `sockets_wrapper/ports/freertos_plus_tcp` | `sockets_wrapper/ports/cellular_ryz014a` | `sockets_wrapper/ports/freertos_plus_tcp` |
 | FreeRTOS の port | `RX700v3_DPFPU` | `RX600v2` | `RX700v3_DPFPU` |
 | UART の端末 | SCI7、921600 bps | SCI0、921600 bps | SCI6、921600 bps |
-| 認証情報の入れ方 | `CP-14`（CLI） | `CP-14`（CLI。Cellular の設定は専用の道具） | build に入れる、または `CT-04` provisioner |
+| 認証情報の入れ方 | `CP-14`（CLI） | `CP-14`（CLI。Cellular には専用の設定スクリプトを使用） | build に入れる、または `CT-04` provisioner |
 | 表示（`CP-18`） | あり | なし | なし |
 | 検証用の部品（`CP-17`） | multi TLS | BG96 の benchmark | TCP の速度、MQTT の smoke、Fleet の bootstrap |
 
@@ -307,7 +307,7 @@ sequenceDiagram
     APP->>APP: MQTT agent の初期化
     APP->>APP: CLI の入力待ち（認証情報の設定）
     APP->>NET: network を起動
-    NET-->>APP: network が上がる
+    NET-->>APP: network が利用可能になる
     APP->>IOT: TLS の handshake
     APP->>IOT: MQTT の接続
     APP->>IOT: 購読 と publish
@@ -318,22 +318,22 @@ sequenceDiagram
 1. 電源投入で、boot loader（`CT-01`）が動く。基板のリセット vector は boot loader の領域にある。
 2. boot loader が、署名者の公開鍵を data flash の LittleFS から読む。鍵が無ければ起動しない（組み込みの鍵へは戻らない）。
 3. main 面にアプリが無ければ、`send "userprog.rsu" via UART.` を出して、UART で受け取り、書く。
-4. 署名（ECDSA）を検証する。通れば `jump to user program` でアプリへ制御を渡す。通らなければ起動しない。
+4. 署名（ECDSA）を検証する。検証に成功すれば `jump to user program` でアプリへ制御を渡す。検証に失敗すればアプリを起動しない。
 5. アプリの reset vector は、各 project の linker 設定のとおり `0xFFFEFFFC` にある。BSP が初期化し、FreeRTOS が `MAIN_TASK` を作ってから scheduler が始まる。
 6. `main_task` が、初期化（`UserInitialization`）、LittleFS と KVS の初期化、MQTT agent の初期化を行う。
-7. CLI の task を起こし、約 10 秒、認証情報の入力を待つ（RX72N）。時間が過ぎたら CLI の task を消す。
+7. CLI の task を起動し、約 10 秒、認証情報の入力を待つ（RX72N）。時間が過ぎたら CLI の task を削除する。
 8. network を起動する。基板ごとに違う。
-   - RX72N: `FreeRTOS_IPInit` を呼び、Ethernet のリンクが上がるのを待つ。
+   - RX72N: `FreeRTOS_IPInit` を呼び、Ethernet のリンクが確立するのを待つ。
    - RX65N: `r_cellular` で BG96 を起動して、携帯網につなぐ（`r_cellular_network.c`）。
    - RX671: SDIO で Type 1YN を起動し、WHD でアクセスポイントに join してから、`FreeRTOS_IPInit` を呼ぶ（`whd_bringup_run`）。
-9. network が上がったら、MQTT agent の task を起こす。TLS の handshake、MQTT の接続のあと、PubSub と OTA の task が、購読と publish を始める。
-10. Fleet Provisioning を有効にしたアプリは、手順 9 の代わりに Fleet の task を起こし、claim 証明書で接続して、証明書を受け取る。
+9. network が利用可能になったら、MQTT agent の task を起動する。TLS の handshake、MQTT の接続のあと、PubSub と OTA の task が、購読と publish を始める。
+10. Fleet Provisioning を有効にしたアプリは、手順 9 の代わりに Fleet の task を起動し、claim 証明書で接続して、証明書を受け取る。
 
 OTA で面を切り替えたあとは、手順 1 から同じ流れで、新しい面が起動します。
 
 ## 6. 要求から構成要素への対応
 
-1 節の要求が、どの構成要素で満たされるかを示します。構成要素の番号は、3 節（`CT-`）と 4 節（`CP-`・`BL-`・`CI-`）にあります。満たす構成要素が無い所は「無し」と書きます。
+1 節の要求が、どの構成要素で満たされるかを示します。構成要素の番号は、3 節（`CT-`）と 4 節（`CP-`・`BL-`・`CI-`）にあります。対応する構成要素のない要求は「無し」と書きます。
 
 | 要求 | 満たす構成要素 | 補足 |
 |---|---|---|
@@ -349,22 +349,22 @@ OTA で面を切り替えたあとは、手順 1 から同じ流れで、新し�
 | `REQ-10` | `BL-02`、`BL-03`、`CP-12` | アプリ側（`ota_pal.c`）も、書いたあとに署名を確かめる |
 | `REQ-11` | `BL-04`、`CP-12`、`CP-02` | 面の切り替えは `CP-12` が `r_flash_rx` で行う |
 | `REQ-12` | `CP-14`、`CP-09`、`CT-04`、`CP-13` | |
-| `REQ-13` | `CI-02`、`CI-03` | 認証情報は CI 変数から job に渡し、認証情報を含む image は使い回さず暗号化する。文書の側の決めは、構成要素に無い（運用の決め） |
+| `REQ-13` | `CI-02`、`CI-03` | 認証情報は CI 変数から job に渡し、認証情報を含む image は再利用せず暗号化する。文書に認証情報を書かない部分は運用の決まりで、対応する構成要素はない |
 | `REQ-14` | `CP-15`、`CP-07` | |
 | `REQ-15` | `CP-04` | |
 | `REQ-16` | `CP-01`、`Middleware/` の submodule 全体 | |
 | `REQ-17` | `CP-17`、`CP-06`、`CP-07` | TSIP の 0-RTT（共通化後）を満たす構成要素は無し。CI の試験も無し |
-| `REQ-18` | `CP-03`、`CP-04`、`CP-05`、`CP-06`、`CP-07`、`CP-17` | `CP-17` は RX671 の TCP の速度の部品だけ。測定の道具と結果は、別の repo にある（この repo には無し） |
+| `REQ-18` | `CP-03`、`CP-04`、`CP-05`、`CP-06`、`CP-07`、`CP-17` | `CP-17` は RX671 の TCP の速度の部品だけ。測定用ソフトウェアと結果は、別の repo にある（この repo には無し） |
 | `REQ-19` | `CP-12`、`CP-03`、`CP-04`、`CP-05` | |
-| `REQ-20` | `CP-12`、`CI-03` | アプリが出す資源のログを、`tools/test_rx671_ota.py` が見る。RX671 だけ |
+| `REQ-20` | `CP-12`、`CI-03` | アプリが出す資源のログを、`tools/test_rx671_ota.py` が検査する。RX671 だけ |
 | `REQ-21` | `CP-16`、`CI-03` | |
 | `REQ-22` | `CI-01`、`CI-02`、`CI-03`、`CI-04` | |
 | `REQ-23` | `CI-03`、`CI-04` | 基板の lock と `resource_group`、`sweep` |
 | `REQ-24` | `CI-05`、`CP-17` | `CP-17` の `ENABLE_IDT_*` の移植層 |
 | `REQ-25` | `CP-07` | |
-| `REQ-26` | `CP-16` | `Middleware/3rdparty/TraceRecorderSource`。測定の道具は別の repo |
+| `REQ-26` | `CP-16` | `Middleware/3rdparty/TraceRecorderSource`。測定用ソフトウェアは別の repo |
 
-「無し」を含む要求は、`REQ-17`（TSIP の 0-RTT の部分）と `REQ-18`（測定の道具の部分）です。`REQ-13` の文書の側の決めは、構成要素に置いていません。26 件のすべてに、1 つ以上の構成要素があります。
+「無し」を含む要求は、`REQ-17`（TSIP の 0-RTT の部分）と `REQ-18`（測定用ソフトウェアの部分）です。`REQ-13` のうち、文書に認証情報を書かない部分には、対応する構成要素がありません。26 件のすべてに、1 つ以上の構成要素があります。
 
 ## 7. 資源の配分
 
@@ -393,7 +393,7 @@ OTA で面を切り替えたあとは、手順 1 から同じ流れで、新し�
 | exception vector・reset vector | `0xFFFEFF80`・`0xFFFEFFFC` | 同左 | 同左 |
 | boot loader の vector | `0xFFFFFF80`・`0xFFFFFFFC` | 同左 | 同左 |
 | 書き込みの単位・block | 128 B・`0x8000`（`RX_OTA_CFG_CF_W_UNIT_SIZE`、`CF_BLK_SIZE`） | 同左 | 同左 |
-| buffer 面の末尾（boot loader の相当位置）の使い方 | RX72N は `0xFFDF0000`〜`0xFFDFFFFF` に boot loader の写し（`bootloader_information.md`） | 未記載 | 未記載 |
+| buffer 面の末尾（boot loader の相当位置）の使い方 | RX72N は `0xFFDF0000`〜`0xFFDFFFFF` に boot loader の複製（`bootloader_information.md`） | 未記載 | 未記載 |
 
 - main 面と buffer 面の 2 面で OTA を行います。更新を書いたあと、面を切り替えます（`FLASH_CMD_BANK_TOGGLE`、`Common/ports/ota_pal/ota_pal.c`）。
 - `rx_ota_config.h` の `RX_OTA_CFG_SIGNATURE_VERIFICATION` は、RX72N・RX65N で `0` です。署名の検証は、boot loader の設定（`RX_BOOTLOADER_REQUIRE_ECDSA_SIGNATURE=1`）と、`ota_pal.c` が行います。
@@ -501,7 +501,7 @@ submodule の一覧は [`.gitmodules`](../.gitmodules) です。project の中�
 | `tools/test_*.py`、`tools/uart_download.py` | UART の観測と判定（MQTT・OTA・Fleet）、ファームウェアの UART 送信 |
 | `tools/provision*.py`、`tools/provisioning/`（submodule） | 認証情報の設定 |
 | `tools/flash.*`、`tools/rfp_cli_locked.sh` | 書き込み |
-| `tools/idt/` | IoT Device Tester の道具 |
+| `tools/idt/` | IoT Device Tester のスクリプト |
 | `tools/aws/`、`tools/create_*.py`、`tools/cleanup_*.py`、`tools/iot_policy.json` | AWS の資源の作成・削除 |
 | `tools/fwup/`、`tools/test_keys/` | OTA の image の設定、開発用の署名鍵 |
 
@@ -521,7 +521,7 @@ submodule の一覧は [`.gitmodules`](../.gitmodules) です。project の中�
 - 実機の動作と pipeline の結果は、この作業で確かめていません。試験の合否と性能の値は、既存の文書の記述に従います。
 - RAM の実使用量、code flash の実使用量（map file）は見ていません。
 - `rx_ota_config.h` の定義が、アプリのどこで使われるか（`r_fwup` の FIT module をリンクしているか）は確かめていません。`.project` の link には `r_fwup` がありません。
-- RX65N と RX671 の buffer 面の末尾に、boot loader の写しがあるかは未記載です。
+- RX65N と RX671 の buffer 面の末尾に、boot loader の複製があるかは未記載です。
 - 「build は全 31 種類」「試験 36 本」は、[CI/CD 運用](details/ci-pipeline.md)と `tests.json` の記述を使いました。`python3 tools/ci/rxci.py list` は実行していません。
 - software 版と TSIP 版の source の差は、`smc_gen` のファイル名と `.cproject` の include だけで比べました。全ファイルの差分は見ていません。
 - `docs/details/` の個別の文書（IDT、TSIP、検証証跡、OTA 性能）の中身は、この文書の根拠にしていません。
