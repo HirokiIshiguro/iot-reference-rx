@@ -1,8 +1,8 @@
 # 全体の試験結果
 
 対象 commit は `93e7d837`（pipeline 17303）と `f71cac4d`（pipeline 17336）で、ref はどちらも `212-ci-rewrite` です。
-pipeline 17303 では 36 試験を各 3 回、計 108 job 流し、再試行（retry）を含めて 108 job すべてが成功しました。初回で失敗した job は 2 件あり、再試行で成功しました。
-OTA の 12 試験は、17303 の後の修正の確認として pipeline 17336 で流し直し、12 job すべてが成功しました。修正の中身は [MR 264](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/merge_requests/264) の説明にあります。
+pipeline 17303 では 36 試験を各 3 回、計 108 job を実行し、再試行（retry）を含めて 108 job すべてが成功しました。初回で失敗した job は 2 件あり、再試行で成功しました。
+OTA の 12 試験は、17303 の後の修正の確認として pipeline 17336 で再実行し、12 job すべてが成功しました。修正の中身は [MR 264](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/merge_requests/264) の説明にあります。
 テスト番号の体系と合否の基準は[試験仕様書](../../test-specification.md)で定めています。
 
 ## 記録した pipeline

@@ -1781,7 +1781,7 @@ def analyze(
             ok = len(areas) == 1 and not outside and not map_size_errors
             detail = f"code-flash section bytes={byte_count}; areas={sorted(areas)}"
             if outside:
-                detail += f"; area外/境界跨ぎ={len(outside)}"
+                detail += f"; 領域外または領域の境界をまたぐ範囲の件数={len(outside)}"
             if map_size_errors:
                 detail += "; " + "; ".join(map_size_errors)
             if provenance_gate.status == "PASS":
@@ -1806,7 +1806,7 @@ def analyze(
             ok = len(areas) == 1 and not outside
             detail = f"code-flash load bytes={byte_count}; areas={sorted(areas)}"
             if outside:
-                detail += f"; area外/境界跨ぎ={len(outside)}"
+                detail += f"; 領域外または領域の境界をまたぐ範囲の件数={len(outside)}"
             if provenance_gate.status == "PASS":
                 status = "PASS" if ok else "FAIL"
             else:

@@ -8,7 +8,7 @@
 
 | 番号 | 決まり | 対象 |
 |---|---|---|
-| 1 | 基板の通信路（Ethernet・Cellular・Wi-Fi）を上げ、IP で通信できる状態にする | 全基板 |
+| 1 | 基板の通信路（Ethernet・Cellular・Wi-Fi）を確立し、IP で通信できる状態にする | 全基板 |
 | 2 | 接続先（AWS IoT Core の endpoint）へ、要求した版（TLS 1.2 か 1.3）で TLS の handshake をする。ほかの版でつながない（[共通の決まり](../architecture.md#22-機能に共通の決まり)） | 全基板 |
 | 3 | 基板の証明書と鍵で、MQTT の接続をする | 全基板 |
 | 4 | topic を購読する | RX72N・RX65N |
@@ -23,7 +23,7 @@
 
 1. 認証情報（接続先、thing の名前、証明書、鍵）を基板に入れる。入れ方は 3 節。
 2. アプリを起動する（boot loader が署名を確かめて起動する。[起動シーケンス](../architecture.md#5-起動シーケンス)）。
-3. 通信路を上げる（決まり 1）。
+3. 通信路を確立する（決まり 1）。
 4. MQTT agent（`CP-10`）が、TLS（`CP-06` か `CP-07`）で AWS IoT Core につなぎ、MQTT の接続をする（決まり 2・3）。
 5. PubSub の demo（`CP-11`）が購読と publish をする（決まり 4・5）。OTA の demo（`CP-12`）も同じ接続で job の topic を購読する（決まり 6・7）。
 
@@ -48,23 +48,23 @@
 
 - アプリ: `aws_wifi_rx671_ek` を、MQTT の smoke のアプリとして build したもの。TLS の版ごとに build が分かれます。
 - 認証情報: Wi-Fi の情報と AWS の認証情報を build に入れる。認証情報を含む image は、CI の中で暗号化して受け渡す（[CI/CD 運用](ci-pipeline.md)）。
-- 通信路: SDIO で Type 1YN を起こし、WHD でアクセスポイントに join し、FreeRTOS+TCP を上げる。
+- 通信路: SDIO で Type 1YN を起動し、WHD でアクセスポイントに join し、FreeRTOS+TCP を起動する。
 - MQTT: smoke のアプリ（`src/application_code/aws_iot_mqtt_smoke.c`）が、TLS でつなぎ、MQTT の接続をして、topic `<thing の名前>/smoke` へ QoS 0 で 1 回 publish する。購読はしない。
 
 ### 3.4 EK-RX671 の TSIP
 
-- アプリ: MQTT 専用の build を持たない。OTA 用の束（provisioner、boot loader、基準のアプリ）を使う（[OTA の実装仕様](ota.md)）。
+- アプリ: MQTT 専用の build を持たない。OTA 用の成果物一式（provisioner、boot loader、基準のアプリ）を使う（[OTA の実装仕様](ota.md)）。
 - 認証情報: provisioner の CLI で、Wi-Fi の情報、接続先、基板に固定の thing と証明書、署名者の公開鍵を入れ、包んだ鍵を `tsipprov` で送る（決まり 8）。そのあと、基準のアプリを UART で boot loader へ送る。
 - 通信路: software と同じ。
 - MQTT: MQTT agent が接続し、OTA の task が最初の job の要求を出す。基準のアプリは PubSub の demo を持たないので、購読と publish はしない。
 
 ## 4. UART に出す行
 
-試験の合否は、次の行で決めます（[試験仕様](../test-specification.md#合否の基準)）。行の文字列を変える時は、この表と試験の道具を同じ MR で直します。
+試験の合否は、次の行で決めます（[試験仕様](../test-specification.md#合否の基準)）。行の文字列を変える時は、この表と試験のスクリプトを同じ MR で直します。
 
-| 決まり | 行の文字列 | 出す基板 | 出す所 |
+| 決まり | 行の文字列 | 出す基板 | ログの出力元 |
 |---|---|---|---|
-| 1 | `IP Address:` | RX72N | network が上がった時の hook（`Common/FreeRTOS_common/network_support/onchip_rx_ether/freertos_ip_hook.c`） |
+| 1 | `IP Address:` | RX72N | network が利用可能になった時の hook（`Common/FreeRTOS_common/network_support/onchip_rx_ether/freertos_ip_hook.c`） |
 | 1 | `whd_wifi_join=00000000`、`WHD bring-up done`、`FreeRTOS+TCP network up` | RX671 | `src/whd_bringup.c`、`src/freertos_tcp_hooks.c` |
 | 1 | `AWS MQTT smoke: network ready` | RX671 の software | smoke のアプリ |
 | 2 | `TLS handshake successful: version <版>` | 全基板 | `transport_mbedtls_pkcs11.c`、`transport_mbedtls_pkcs11_with_tsip.c` |
@@ -79,16 +79,16 @@
 
 ## 5. 決まりと試験の対応
 
-| 決まり | 確かめるテスト番号 | 確かめない所 |
+| 決まり | 確かめるテスト番号 | 試験対象外の項目 |
 |---|---|---|
-| 1 | `IREF-MQTT-001`〜`012` | RX65N は通信路の上がった行を見ず、MQTT の行で代える |
+| 1 | `IREF-MQTT-001`〜`012` | RX65N は通信路の確立を示す行の代わりに MQTT の行で判定する |
 | 2 | `IREF-MQTT-001`〜`012` | 版の指定と食い違う接続を、相手が拒む事 |
 | 3 | `IREF-MQTT-001`〜`012` | RX72N・RX65N は接続の行を見ず、購読・publish の行で代える |
 | 4 | `IREF-MQTT-001`〜`008` | RX65N は、購読の行か PubSub の終わりの行のどちらかでよい |
 | 5 | `IREF-MQTT-001`〜`010` | publish が AWS IoT に届いた事（AWS 側は見ない） |
 | 6 | `IREF-MQTT-001`〜`004` | 受け取った publish の中身 |
 | 7 | `IREF-MQTT-011`・`012` | — |
-| 8 | `IREF-MQTT-003`・`004`・`007`・`008`・`011`・`012` | CI の道具が平文の鍵を送らない事で守る。基板の側で平文の鍵を拒む事は見ない |
+| 8 | `IREF-MQTT-003`・`004`・`007`・`008`・`011`・`012` | CI のスクリプトが平文の鍵を送らない事で守る。基板の側で平文の鍵を拒む事は見ない |
 
 ## 6. 確かめていない事
 

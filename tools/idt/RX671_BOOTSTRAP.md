@@ -29,9 +29,9 @@
 4. 両bankのapplication領域だけを消去し、Data Flashとbootloader領域を保持して、bank0とbank1のbootloaderを書き込みます。
 5. 署名付きCode FlashのみのRSUをstrict UART downloaderで導入します。Data Flashは同梱せず、実署名検査と起動成功を必須にします。
 
-bootloaderはLittleFS公開鍵・ECDSA必須・built-in fallback無効・旧Data Flash鍵ストア無効・raw Data Flash install無効です。bank1の画像はbank0の正確なアドレス移動として確認します。ローカルの計画は`runtime_trust=not_established`を記録し、実機署名検査が完了するまで信頼設定済みとは扱いません。
+bootloaderはLittleFS公開鍵・ECDSA必須・built-in fallback無効・旧Data Flash鍵ストア無効・raw Data Flash install無効です。bank1のバイナリが、bank0のバイナリのアドレスだけを正しく移動したものと一致するか確認します。ローカルの計画は`runtime_trust=not_established`を記録し、実機署名検査が完了するまで信頼設定済みとは扱いません。
 
-RSUは3環境とも従来の連続形式です。`0x200` byteのheaderに続く`0x100` byteのmetadataは、little endianの`sequence・application start・application end・reset vector address・hardware ID`の5語を持ち、残りのCode Flash領域を含めてheader以後の全byteをECDSA P-256/SHA-256で署名します。UARTはheader付き、OTA PALへの転送は同じ画像からheaderだけを除いたbyte列です。`r_fwup`の`count・address・size`形式、疎なsegment、raw Data Flashは使いません。既存CI・remote stagingとの呼出し互換のため残る`build_fwup_v2_rsu.py`と`build_rx671_fwup_v2_rsu.py`というファイル名は旧名で、生成する形式を示しません。生成器・初期trust検査・通常app検査・RX671 OTA検査はいずれも同じ従来形式を要求します。
+RSUは3環境とも従来の連続形式です。`0x200` byteのheaderに続く`0x100` byteのmetadataは、little endianの`sequence・application start・application end・reset vector address・hardware ID`の5語を持ち、残りのCode Flash領域を含めてheader以後の全byteをECDSA P-256/SHA-256で署名します。UARTはheader付き、OTA PALへの転送は同じバイナリからheaderだけを除いたbyte列です。`r_fwup`の`count・address・size`形式、疎なsegment、raw Data Flashは使いません。既存CI・remote stagingとの呼出し互換のため残る`build_fwup_v2_rsu.py`と`build_rx671_fwup_v2_rsu.py`というファイル名は旧名で、生成する形式を示しません。生成器・初期trust検査・通常app検査・RX671 OTA検査はいずれも同じ従来形式を要求します。
 
 RX671 の LittleFS 2.11.3 の領域は `0x00100000` から 8 KiB です。RX65N・RX72N の新規フォーマット時の容量と既存の 16 KiB を開く条件は[フラッシュの配置](../../docs/architecture.md#73-data-flash-の使い方)を参照してください。実機での移行結果は試験ごとに記録してください。API・geometry・mutexのhost検証は[製品port](../../Common/littlefs_common/README.md)に記載しています。
 
@@ -39,13 +39,13 @@ RX671 の LittleFS 2.11.3 の領域は `0x00100000` から 8 KiB です。RX65N�
 
 全3環境のtransaction上限は[cleanup_budget.py](cleanup_budget.py)が算出する3245秒で、公開鍵投入CLIの絶対上限は200秒です。中断時resetの90秒は別枠(rfp-cli 1コマンドの上限300秒とは別)です。終了を確認できないRFP子processは`<rfp_lock>.unsafe.json`で再利用を停止し、失敗したSSH callbackのprivate stagingも保持します。個別scopeの成功を全IDT合格やAWS正式認定とは扱いません。
 
-RX671で確認した旧linear画像の起動不良は、現在の共通経路とは別の実機調査記録です。
+RX671で確認した旧linearバイナリの起動不良は、現在の共通経路とは別の実機調査記録です。
 
 <details>
 <summary>過去のRX671調査と開始状態の根拠</summary>
 
 [#168](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/issues/168)では、OTA後の起動bank状態からlinear provisionerを一括書込みすると、verify成功後も旧bootloaderを指す現象を実機で再現しました。同じ通常FWもdual/000からの初回と2回目で配置が変わったため、2回書込みによる収束には依存せず、chip eraseを先に完了する経路を採用しました。
 
-この調査は過去のsourceと画像に対する証拠です。保守用を含む現在のdual-bank統一、新しいLittleFS領域、全3環境の初期trust経路の実機合格には流用しません。過去IDTの対象SHAと結果は[検証記録](../../docs/details/idt/idt-validation.md)を参照してください。
+この調査は過去のsourceとバイナリに対する証拠です。保守用を含む現在のdual-bank統一、新しいLittleFS領域、全3環境の初期trust経路の実機合格には流用しません。過去IDTの対象SHAと結果は[検証記録](../../docs/details/idt/idt-validation.md)を参照してください。
 
 </details>

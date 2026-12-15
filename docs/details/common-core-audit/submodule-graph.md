@@ -8,18 +8,18 @@
 
 ## 証拠取得方法・時刻
 
-local/APIの数はpin/treeを確認した **graph entryの延べ数** です。canonical checkoutで初期化されているcomponent数や、新しくdownloadしたobject数ではありません。IDT親の44 entryは既存local object cache、27 entryはpublic APIで確認しています。27 API entryは4つのrepo/pin snapshotへdedupされます。
+local/APIの数はpin/treeを確認した **graph entryの延べ数** です。canonical checkoutで初期化されているコンポーネント数や、新しくdownloadしたobject数ではありません。IDT親の44 entryは既存local object cache、27 entryはpublic APIで確認しています。27 API entryは4つのrepo/pin snapshotへdedupされます。
 
 Cellular/coreHTTP/coreSNTPのcanonical working directoryが未初期化でも、登録済み別worktreeの `.git/worktrees/126-rx671-marker-guard/modules/Middleware/FreeRTOS/<component>` に今回のpinが残っていました。本監査はこのcacheから内容比較とversion照合を行いました。core-versions監査のpublic固定manifest照合と取得経路が異なるだけで、読み取るpinは同じです。実際のobject-store絶対パス、manifest blob SHAはJSONに記録しています。
 
 | 確認 | 時刻（JST） | 範囲 |
 |---|---|---|
-| 既存通常RX671 childのfetch | 2026-10-07 13:31:19 | child main refの鮮度確認。componentのfetch/initなし |
+| 既存通常RX671 childのfetch | 2026-10-07 13:31:19 | child main refの鮮度確認。コンポーネントのfetch/initなし |
 | 初回graph保存 | 2026-10-07 13:32:46 | 固定pinと既存object cache |
 | public API leaf監査完了 | 2026-10-07 13:50:41 | host unit-test側CMock/CException/Unityのみ |
-| 3 componentのlocal manifest再照合 | 2026-10-07 14:15:16 | 同じpinと上記cacheを再読取り |
+| 3 コンポーネントのlocal manifest再照合 | 2026-10-07 14:15:16 | 同じpinと上記cacheを再読取り |
 
-cacheの元のdownload時刻は未確認です。この監査でcomponent objectを新規fetch/initしたとは記録しません。
+cacheの元のdownload時刻は未確認です。この監査でコンポーネントの objectを新規fetch/initしたとは記録しません。
 
 ## 実際のproject参照位置
 
@@ -50,7 +50,7 @@ RX65N flat treeとrootのpinを再帰展開したファイルをblob SHAで比�
 | mbedtls | `c765c831e5c2` | 通常tree copy。root全体と同一ではない | 46（44） |
 | littlefs | `6a53d76e90af` | 通常tree copy。root全体と同一ではない | 0（0） |
 
-比較は19のMiddleware component全てに実施しています。MD表は共通kernel/FreeRTOS/TLSの12 componentへ圧縮し、AWS SDK系6 componentと `mbedtls_with_TSIP` の全blob/path比較はJSONへ記録しています。coreHTTP/coreSNTPは当初のcompact表から落ちていたため追加しました。**coreSNTPはroot v2.0.0とRX65N v1.3.1でmajor版も異なります。** libraryを保持することと、各buildでコンパイル対象になることは別途照合します。
+比較は19のMiddleware コンポーネント全てに実施しています。MD表は共通kernel/FreeRTOS/TLSの12 コンポーネントへ圧縮し、AWS SDK系6 コンポーネントと `mbedtls_with_TSIP` の全blob/path比較はJSONへ記録しています。coreHTTP/coreSNTPは当初のcompact表で欠けていたため追加しました。**coreSNTPはroot v2.0.0とRX65N v1.3.1でmajor版も異なります。** libraryを保持することと、各buildでコンパイル対象になることは別途照合します。
 
 root coreMQTT-Agentが持つ nested `source/dependency/coreMQTT@2beef047...` はv2.3.1です。root選択coreMQTT v5.0.2と区別します。`.project`のAgent/source filterはdependencyを除外しており、nestedの存在だけでcompile対象と断定しません。
 

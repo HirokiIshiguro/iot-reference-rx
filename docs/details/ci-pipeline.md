@@ -3,61 +3,61 @@
 この repo の CI は、3 種類の基板（RX72N・RX65N・RX671）に実際にファームウェアを書き込み、AWS IoT Core へつないで 36 通りの試験を自動で行います。
 
 - 試験は 36 通りです。基板 3 種 × TLS の実装 2 種（software と TSIP）× TLS 1.2 / 1.3 × 機能 3 種（MQTT・OTA・Fleet Provisioning）で、すべて実装済みです。
-- どの試験を流すかは、pipeline を手で起こす時の変数で選びます。何も選ばなければ、CI の道具の単体試験だけが動きます。基板は使いません。
-- 全体は親 pipeline と子 pipeline の 2 段です。親が子の定義を作って起こし、子が build・基板の試験・後始末を行います。
+- pipeline を手動で起動する時に、変数で実行する試験を選びます。何も選ばなければ、CI のスクリプトの単体試験だけが動きます。基板は使いません。
+- 全体は親 pipeline と子 pipeline の 2 段です。親が子の定義を作って起動し、子が build・基板の試験・後処理を行います。
 - 基板は 1 枚ずつ専用に使います。同じ基板の試験は同時に 1 本しか動きません。
-- AWS に作った試験用の資源は、試験が終わるたびに消します。
+- AWS に作った試験用の資源は、試験が終わるたびに削除します。
 
-[全 36 試験が 1 本の pipeline で通った実績](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/17168)があります。
+[全 36 試験が 1 本の pipeline で合格した実績](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/17168)があります。
 
 ## 流れ
 
-利用側と一緒に CI を実行する場合は、Draft MR の説明に `<!-- manual-ci -->` を入れると MR 作成時と更新時の自動実行を省けます。対象のブランチで `PROFILE=build` を手で実行し、合格を確認してから Draft を外します。通常の MR にはこの指定は効きません。
+利用側と一緒に CI を実行する場合は、Draft MR の説明に `<!-- manual-ci -->` を入れると MR 作成時と更新時の自動実行を省けます。対象のブランチで `PROFILE=build` を手動で実行し、合格を確認してから Draft を外します。通常の MR にはこの指定は適用されません。
 
 ```mermaid
 flowchart LR
     subgraph PARENT["親 pipeline"]
-        P["plan<br/>子の定義を作る"] --> R["run<br/>子を起こす"]
+        P["plan<br/>子の定義を作る"] --> R["run<br/>子を起動する"]
     end
     subgraph CHILD["子 pipeline"]
         CH["check<br/>単体試験"]
         B["build<br/>同時に 5 本まで"]
-        T["基板の試験<br/>書込み・設定<br/>・観測・片付け"]
-        S["sweep<br/>AWS の後始末"]
+        T["基板の試験<br/>書込み・設定<br/>・観測・後処理"]
+        S["sweep<br/>AWS の試験用資源の削除"]
         B --> T --> S
     end
     R --> CH
     R --> B
 ```
 
-- `plan`: 変数を読み、流す試験を決めて、子 pipeline の定義（`child-pipeline.yml`）と選択の記録（`plan.json`）を作ります。選択が不正なら、理由を出して止まります。
-- `run`: 子 pipeline を起こし、終わるまで待ちます。子の成否が親の成否になります。
-- `check`: CI の道具の単体試験です。build と並行して動き、基板の試験の開始を待たせません。
+- `plan`: 変数を読み、実行する試験を決めて、子 pipeline の定義（`child-pipeline.yml`）と選択の記録（`plan.json`）を作ります。選択が不正なら、理由を出して止まります。
+- `run`: 子 pipeline を起動し、終わるまで待ちます。子の成否が親の成否になります。
+- `check`: CI のスクリプトの単体試験を build と並行して実行します。基板の試験はこのジョブの終了を待たずに開始できます。
 - `build`: Windows の build 用 runner で、試験に必要なファームウェアを作ります。
 - 基板の試験: 基板につないだ Raspberry Pi の runner で、1 試験につき 1 job が動きます。
-- `sweep`: 基板の試験が成功しても失敗しても、取り消されても動き、AWS に残った試験用の thing を消します。
+- `sweep`: 基板の試験が成功しても失敗しても、取り消されても動き、AWS に残った試験用の thing を削除します。
 
 ## 試験の一覧
 
 試験の名前は `<基板>:<backend>:<tls>:<feature>` の形です。例は `rx72n:sw:tls12:mqtt` です。36 試験の番号・名前・確かめる事・合否の基準は、[試験仕様](../test-specification.md)にあります。
 
 - 一覧の正本は [`tools/ci/tests.json`](../../tools/ci/tests.json) で、`python3 tools/ci/rxci.py list` で番号と名前を確かめられます。
-- `PROFILE=smoke` が流す試験は、各基板の `sw:tls12:mqtt` の 3 試験です（`tests.json` の `smoke`）。
+- `PROFILE=smoke` で実行するのは、各基板の `sw:tls12:mqtt` の 3 試験です（`tests.json` の `smoke`）。
 
-## pipeline を手で起こす時の変数
+## pipeline を手動で起動する時の変数
 
 **Build > Pipelines > New pipeline** の画面に、次の変数が既定の値つきで出ます。値はプルダウンで選びます。定義は [`.gitlab-ci.yml`](../../.gitlab-ci.yml) の `variables` です。
 
 | 変数 | 既定 | 選べる値 | 意味 |
 |---|---|---|---|
-| `PROFILE` | `check` | `check` / `build` / `smoke` / `full` / `benchmark` / `doctor` | どこまで流すか |
-| `BOARD` | `all` | `all` / `rx72n` / `rx65n` / `rx671` | 試験する基板（`PROFILE=benchmark` では、ベンチマークを流す基板） |
+| `PROFILE` | `check` | `check` / `build` / `smoke` / `full` / `benchmark` / `doctor` | どこまで実行するか |
+| `BOARD` | `all` | `all` / `rx72n` / `rx65n` / `rx671` | 試験する基板（`PROFILE=benchmark` では、ベンチマークを実行する基板） |
 | `BACKEND` | `all` | `all` / `sw` / `tsip` | TLS の実装 |
 | `TLS` | `all` | `all` / `tls12` / `tls13` | TLS の版 |
 | `FEATURE` | `all` | `all` / `mqtt` / `ota` / `fleet` | 試験の種類 |
-| `REPEAT` | `1` | `1` / `2` / `3` / `5` / `10` | 選んだ各試験を何回流すか。1 回ごとに 1 job |
-| `REBUILD` | `false` | `false` / `true` | `true`: すべてのファームウェアを作り直す。`false`: 入力が同じ build を使い回す |
-| `BENCHMARK` | `true` | `true` / `false` | `true`: `PROFILE=full` で、選んだ基板の速度のベンチマークも流す（`BACKEND`・`TLS`・`FEATURE` が `all` で `TEST` が空の時だけ）。`false`: 試験だけ |
+| `REPEAT` | `1` | `1` / `2` / `3` / `5` / `10` | 選んだ各試験を何回実行するか。1 回ごとに 1 job |
+| `REBUILD` | `false` | `false` / `true` | `true`: すべてのファームウェアを作り直す。`false`: 入力が同じ build を再利用する |
+| `BENCHMARK` | `true` | `true` / `false` | `true`: `PROFILE=full` で、選んだ基板の速度のベンチマークも実行する（`BACKEND`・`TLS`・`FEATURE` が `all` で `TEST` が空の時だけ）。`false`: 試験だけ |
 | `TEST` | 空 | 正規表現 | 上の 4 つの選択で書けない選び方のためだけに使う。試験の名前に対する正規表現 |
 
 `PROFILE` の意味は次のとおりです。
@@ -67,15 +67,15 @@ flowchart LR
 | `check` | 単体試験だけ（基板も build も使わない） |
 | `build` | 単体試験と、すべてのファームウェアの build（基板は使わない） |
 | `smoke` | 単体試験、3 試験に必要な build、基板の 3 試験（各基板の `sw:tls12:mqtt`）、`sweep` |
-| `full` | 単体試験、選んだ試験に必要な build、基板の試験、`sweep`。選択（`BOARD`・`BACKEND`・`TLS`・`FEATURE`・`TEST`）は、この値の時だけ使える。基板を丸ごと選んだ時は、その基板の[ベンチマーク](#ベンチマークの-project)も試験の後に起こす |
+| `full` | 単体試験、選んだ試験に必要な build、基板の試験、`sweep`。選択（`BOARD`・`BACKEND`・`TLS`・`FEATURE`・`TEST`）は、この値の時だけ使える。基板の全試験を選択した時は、その基板の[ベンチマーク](#ベンチマークの-project)も試験の後に起動する |
 | `benchmark` | 単体試験と、ベンチマーク用およびその共用成果物のビルド、速度の計測。基板は `BOARD` で選ぶ |
-| `doctor` | 各 runner が道具・Python module・AWS へのアクセスを持つかを表示する。基板にも触れず、AWS の資源も変えない |
+| `doctor` | 各 runner で必要なソフトウェアと Python module が利用できるか、AWS へのアクセス権があるかを表示する。基板を操作せず、AWS の資源も変えない |
 
 ### 目的ごとの変数の値と、動く job
 
 | 目的 | `PROFILE` | 他の変数 | 動く job |
 |---|---|---|---|
-| CI の道具の単体試験だけ | `check` | なし | `check` |
+| CI のスクリプトの単体試験だけ | `check` | なし | `check` |
 | 基板なしで、すべてのファームウェアを build | `build` | なし | `check`、試験用 31 種類と互換方式の試作 1 種類の build |
 | 基板で少数の試験 | `smoke` | なし | `check`、build 6 本、基板の 3 試験、`sweep` |
 | 基板ですべての試験 | `full` | なし | `check`、全 31 種類の build、基板の 36 試験、ベンチマーク、`sweep` |
@@ -85,22 +85,22 @@ flowchart LR
 | 1 種類の試験を全基板で | `full` | `FEATURE=ota`（`BACKEND`・`TLS` も同様） | `check`、必要な build、条件に合う試験、`sweep` |
 | 1 つの試験を 3 回 | `full` | `BOARD=rx72n` `BACKEND=sw` `TLS=tls12` `FEATURE=mqtt` `REPEAT=3` | `check`、build 2 本、基板の試験 3 job（`#1`〜`#3`）、`sweep` |
 | 4 つの選択で書けない選び方 | `full` | `TEST=^rx72n:(sw\|tsip):tls12:ota$`（4 つの選択は `all` のまま） | `check`、必要な build、名前が一致した試験、`sweep` |
-| ファームウェアを作り直して試験 | `full` | `REBUILD=true` | build を使い回さず、すべて作り直す |
-| runner が持っている物を見る | `doctor` | なし | `check`、runner ごとの `doctor: …` |
+| ファームウェアを作り直して試験 | `full` | `REBUILD=true` | build を再利用せず、すべて作り直す |
+| runner の実行環境と AWS のアクセス権を確認する | `doctor` | なし | `check`、runner ごとの `doctor: …` |
 
-- 4 つの選択（`BOARD`・`BACKEND`・`TLS`・`FEATURE`）は、どれも `all` なら制限なし、値を選べばその値の試験だけを流します。複数の軸を選べば、すべてに合う試験だけです。
+- 4 つの選択（`BOARD`・`BACKEND`・`TLS`・`FEATURE`）は、どれも `all` なら制限なし、値を選べばその値の試験だけを実行します。複数の軸を選べば、すべてに合う試験だけです。
 - 試験の数は、`BOARD` を 1 つ選ぶと 12、`BACKEND` か `TLS` を 1 つ選ぶと 18、`FEATURE` を 1 つ選ぶと 12 です。
 
 ### 止まる組み合わせ
 
-合わない組み合わせは、`plan` が理由を出して止まります。基板にも AWS にも触れる前に止まるので、何も動かないのに緑になる pipeline は作られません。
+合わない組み合わせは、`plan` が理由を出して止まります。基板や AWS を操作する前に止まるので、試験を実行せずに成功と表示される pipeline は作られません。
 
 | 指定 | 結果 |
 |---|---|
 | `PROFILE` が表に無い値 | `plan` が止まる |
 | `BOARD`・`BACKEND`・`TLS`・`FEATURE` が選べる値に無い | `plan` が止まる |
 | `PROFILE` が `full` と `benchmark` 以外で、選択（4 つの選択か `TEST`）を指定 | `plan` が止まる（`PROFILE=full` にするか、選択を戻す） |
-| `PROFILE=benchmark` で、`BACKEND`・`TLS`・`FEATURE`・`TEST` を指定 | `plan` が止まる（ベンチマークは基板を丸ごと測る） |
+| `PROFILE=benchmark` で、`BACKEND`・`TLS`・`FEATURE`・`TEST` を指定 | `plan` が止まる（ベンチマークは基板単位で測定する） |
 | `PROFILE=benchmark` で、速度のベンチマークが無い基板を `BOARD` で指定 | `plan` が止まる（何も測らずに成功に見えるのを防ぐ） |
 | `TEST` と、`all` 以外の 4 つの選択を同時に指定 | `plan` が止まる |
 | `REPEAT` が 2 以上で、`PROFILE` が `full` と `smoke` 以外 | `plan` が止まる |
@@ -110,7 +110,7 @@ flowchart LR
 
 ## 起動元ごとの動き
 
-[`.gitlab-ci.yml`](../../.gitlab-ci.yml) の `workflow` の rules が、起動元ごとの既定を決めます。
+[`.gitlab-ci.yml`](../../.gitlab-ci.yml) の `workflow` の rules で起動元ごとの既定値を指定します。
 
 | 起動元 | `PROFILE` | 備考 |
 |---|---|---|
@@ -118,13 +118,13 @@ flowchart LR
 | merge request の pipeline | `build` | 基板は使わない |
 | 既定の branch（`main`）への push | `smoke` | 基板の 3 試験 |
 | merge request を開いていない branch への push | `check`（画面の既定） | 単体試験だけ |
-| schedule | `full`（`REBUILD=true`） | 新しい commit が来ても取り消さない |
-| 手で起こす（web）・API | 選んだ値（既定は `check`） | 新しい commit が来ても取り消さない |
+| schedule | `full`（`REBUILD=true`） | 新しい commit が追加されても取り消さない |
+| 手動で起動する（web）・API | 選んだ値（既定は `check`） | 新しい commit が追加されても取り消さない |
 | tag | `check` | 下の注を参照 |
 
 - tag の行は、`workflow` の rules から読み取った結果です。tag の pipeline では `CI_COMMIT_BRANCH` が空なので、どの rule にも一致せず、最後の「どれにも当たらない場合」の rule（`when: always`）で `variables` の既定（`PROFILE=check`）になります。tag を実際に push して確かめてはいません。
-- この project には保護された tag が無いので、tag の pipeline には保護された変数 `AWS_ROLE_ARN` が渡りません。tag の pipeline で基板の試験は動かせません。リリースの時は、`main` で `PROFILE=full` を流して通った commit に tag を打ちます。
-- 「取り消さない」は、`workflow` の `auto_cancel: on_new_commit: none` です。人や schedule が起こした実機の試験を、次の push が止めないためです。この時、子 pipeline にも同じ指定（内部の変数 `KEEP=true`）が渡ります。それ以外の pipeline では、新しい commit が来ると、古い pipeline の単体試験と build が取り消されます。基板を触っている試験 job は、取り消しの対象になりません。
+- この project には保護された tag が無いので、tag の pipeline には保護された変数 `AWS_ROLE_ARN` が渡りません。tag の pipeline で基板の試験は動かせません。リリースの時は、`main` で `PROFILE=full` を実行して試験に合格した commit に tag を付けます。
+- 「取り消さない」は、`workflow` の `auto_cancel: on_new_commit: none` です。人や schedule が起動した実機の試験を、次の push が止めないためです。この時、子 pipeline にも同じ指定（内部の変数 `KEEP=true`）が渡ります。それ以外の pipeline では、新しい commit が追加されると、古い pipeline の単体試験と build が取り消されます。基板を使用中の試験 job は、取り消しの対象になりません。
 - AWS を使う試験は、保護された変数 `AWS_ROLE_ARN` を使います。保護されていない branch の pipeline では、この変数が渡らず、AWS を使う job は理由を出して止まります（`rxci.py` のエラー文による）。
 
 以降は基本的にAI向けの網羅的資料です。人間が読む必要はありません。
@@ -132,34 +132,34 @@ flowchart LR
 
 ---
 
-## 道具と file の役割
+## スクリプトと file の役割
 
-CI の定義と道具は、次の file に分かれています。何を流すかを決めるのは `tests.json` だけです。
+CI の定義とスクリプトは、次の file に分かれています。何を実行するかを決めるのは `tests.json` だけです。
 
 | file | 役割 |
 |---|---|
-| [`.gitlab-ci.yml`](../../.gitlab-ci.yml) | 既定の範囲を決め、子 pipeline を 1 本起こす。`plan` と `run` の 2 job だけを持つ |
+| [`.gitlab-ci.yml`](../../.gitlab-ci.yml) | 既定の範囲を決め、子 pipeline を 1 本起動する。`plan` と `run` の 2 job だけを持つ |
 | [`tools/ci/rxci.py`](../../tools/ci/rxci.py) | 入口。`plan`（子 pipeline の定義を書く）、`list`、`doctor`、`build`、`test`、`finish`（試験 job の `after_script`）、`sweep` の各 command を持つ |
-| [`tools/ci/rxci_build.py`](../../tools/ci/rxci_build.py) | Windows の runner でのファームウェアの build と、build の使い回し |
-| [`tools/ci/rxci_board.py`](../../tools/ci/rxci_board.py) | 基板につないだ runner での、1 試験の流れ（排他・書き込み・設定・観測・片付け） |
+| [`tools/ci/rxci_build.py`](../../tools/ci/rxci_build.py) | Windows の runner でのファームウェアの build と、build の再利用 |
+| [`tools/ci/rxci_board.py`](../../tools/ci/rxci_board.py) | 基板につないだ runner での、1 試験の流れ（排他・書き込み・設定・観測・後処理） |
 | [`tools/ci/rxci_aws.py`](../../tools/ci/rxci_aws.py) | AWS の試験用資源の作成と削除 |
 | [`tools/ci/tests.json`](../../tools/ci/tests.json) | 試験の一覧（軸の値・テスト番号・実装済みの試験・smoke の試験）、ベンチマークの project（`benchmarks`）、基板ごとの設定、runner の tag、build の同時数 |
 
 - 子 pipeline の stage は `check`・`build`・`test`・`cleanup` です。試験 job は、必要な build job だけを `needs` で待ちます。
-- AWS の API へは、GitLab が job ごとに発行する ID token（OIDC）で入ります。使う role は、保護された group 変数 `AWS_ROLE_ARN` が決めます。共通の設定は[ハードウェア構成の台帳](https://gitlab.saffti.jp/oss/infra/hardware-config/-/blob/main/docs/ci-variables.md)にあります。
-- AWS の STS は、ID token を確かめる鍵を、その都度 GitLab から取ります。GitLab の応答が遅くて STS が鍵を取れなかった時（`IDPCommunicationError`、または `InvalidIdentityToken` の「Couldn't retrieve verification key」）だけ、job は 20 秒おきに 7 回まで聞き直し、聞き直すたびにログに 1 行出します。token や role の誤りでは聞き直しません。
-- 基板側の道具は、仮想環境を runner の利用者ごとに作って使います。仮想環境は [`tools/ci/requirements.txt`](../../tools/ci/requirements.txt) が変わった時だけ作り直します。
-- 単体試験は `python3 -m unittest discover -s tools/ci -p 'test_rxci*.py'` で、`check` job が流します。
+- AWS の API へは、GitLab が job ごとに発行する ID token（OIDC）で入ります。使う role は、保護された group 変数 `AWS_ROLE_ARN` で指定します。共通の設定は[ハードウェア構成の台帳](https://gitlab.saffti.jp/oss/infra/hardware-config/-/blob/main/docs/ci-variables.md)にあります。
+- AWS の STS は、ID token を確かめる鍵を、その都度 GitLab から取ります。GitLab の応答が遅くて STS が鍵を取れなかった時（`IDPCommunicationError`、または `InvalidIdentityToken` の「Couldn't retrieve verification key」）だけ、job は 20 秒おきに最大 7 回まで再試行し、再試行するたびにログを 1 行出力します。token や role の誤りでは再試行しません。
+- 基板側のスクリプトは、仮想環境を runner の利用者ごとに作って使います。仮想環境は [`tools/ci/requirements.txt`](../../tools/ci/requirements.txt) が変わった時だけ作り直します。
+- 単体試験は `python3 -m unittest discover -s tools/ci -p 'test_rxci*.py'` で、`check` job が実行します。
 
-### 試験を足す時に変える所
+### 試験を追加する時の変更箇所
 
-1. [`tools/ci/tests.json`](../../tools/ci/tests.json) の `axes` に値を足す（新しい基板なら `boards` に、基板の設定・runner の tag・`resource_group` も足す）。試験の名前は、4 つの軸の組み合わせから自動で作られます。テスト番号は、同じ file の `ids` に手で足します。番号の決め方は[機能仕様書のテスト番号の体系](../architecture.md#23-テスト番号の体系)にあり、正式にした番号は変えません。`ids` に番号の無い試験があると、`plan` が止まります。
-2. 同じ file の `ready` に、実装した試験の名前を足す。`ready` に無い試験は、選んでも実行されず、`plan` の表示に `todo` と出ます。選んだ試験がすべて `ready` に無いと、`plan` が止まります。
-3. 必要なら `smoke` に足す。
-4. [`tools/ci/rxci_board.py`](../../tools/ci/rxci_board.py) の `RECIPES` に、（基板, 機能）の流れを足す。
-5. build が新しいなら、[`tools/ci/rxci_build.py`](../../tools/ci/rxci_build.py) に build の流れを足す。
+1. [`tools/ci/tests.json`](../../tools/ci/tests.json) の `axes` に値を追加する（新しい基板なら `boards` に、基板の設定・runner の tag・`resource_group` も追加する）。試験の名前は、4 つの軸の組み合わせから自動で作られます。テスト番号は、同じ file の `ids` に手動で追加します。番号の決め方は[機能仕様書のテスト番号の体系](../architecture.md#23-テスト番号の体系)にあり、正式にした番号は変えません。`ids` に番号の無い試験があると、`plan` が止まります。
+2. 同じ file の `ready` に、実装した試験の名前を追加する。`ready` に無い試験は、選んでも実行されず、`plan` の表示に `todo` と出ます。選んだ試験がすべて `ready` に無いと、`plan` が止まります。
+3. 必要なら `smoke` に追加する。
+4. [`tools/ci/rxci_board.py`](../../tools/ci/rxci_board.py) の `RECIPES` に、（基板, 機能）の流れを追加する。
+5. build が新しいなら、[`tools/ci/rxci_build.py`](../../tools/ci/rxci_build.py) に build の流れを追加する。
 6. [`.gitlab-ci.yml`](../../.gitlab-ci.yml) の選択肢（`options`）も、軸の値と同じにする。単体試験が、この 2 つの一致を確かめます。
-7. [試験仕様](../test-specification.md)の一覧と合否の基準を足し、この文書の「目的ごとの変数」の数を合わせる。
+7. [試験仕様](../test-specification.md)の一覧に試験とその合否の基準を追加し、この文書の「目的ごとの変数」の数を合わせる。
 
 ## ベンチマークの project
 
@@ -169,9 +169,9 @@ CI の定義と道具は、次の file に分かれています。何を流す�
 
 ### 組み直す時の決まり
 
-測る物とビルドの対応は、[試験仕様の「ベンチマークのビルドの単位」](../test-specification.md#ベンチマークのビルドの単位)に従います。
+測定項目とビルドの対応は、[試験仕様の「ベンチマークのビルドの単位」](../test-specification.md#ベンチマークのビルドの単位)に従います。
 
-1. ベンチマークのビルドは親の子パイプラインに置き、親と同じ `windows-ccrx-build-1`〜`-5` の枠で動かします。ビルド用 Runner で親と依存を一度だけ取り出し、各ベンチマークのビルドはその写しを使います。依存の取得範囲は親のビルドと同じです。旧 FreeRTOS の 2 ツリーは直下だけ取得します。Git の `update=none` が設定された子 submodule は飛ばし、必要な submodule の未初期化やコミットの不一致はパスをログに出します。
+1. ベンチマークのビルドは親の子パイプラインに置き、親と同じ `windows-ccrx-build-1`〜`-5` の枠で動かします。ビルド用 Runner で親と依存を一度だけ取り出し、各ベンチマークのビルドはその複製を使います。依存の取得範囲は親のビルドと同じです。旧 FreeRTOS の 2 ツリーは直下だけ取得します。Git の `update=none` が設定された子 submodule は除外し、必要な submodule の未初期化やコミットの不一致はパスをログに出します。
 2. 基板の試験と同じ資源グループと基板の lock を使います。一つのファームウェアを書き込んだ後、そのファームウェアで測れる条件を続けて測ります。
 3. 結果は BENCH 番号と software・TSIP の組ごとに 1 件残します。同じ組を別の project で比較する場合は `benchmark_project_id` で区別し、比較用の記録に `comparison_only` を付けます。速度は kbps で記録します。146 の BENCH-13・15 は `device_payload_bps` を 1,000 で割り、小数部を切り捨てます。ベンチマークのビルドとコミット、親のコミット、子パイプライン番号も記録します。2 本の条件は合計の速度と公平さを同じ記録に入れます。
 
@@ -181,15 +181,15 @@ CI の定義と道具は、次の file に分かれています。何を流す�
 
 `PROFILE=full` の通信速度ベンチマークは、`comparison_only: true` の登録を除く 10 ビルドで 72 通りを測ります。190 の TSIP はこの範囲に含みます。190 の `software-throughput` で 178 の BENCH-09〜12 と比較する場合は、`PROFILE=benchmark` で RX72N を選びます。190 の再開と 0-RTT、234 の Cellular ドライバの試験はそれぞれの project で続けます。
 
-178 の UART 観測は、固定したベンチマークの単独・2 本の段数、ビルドの記録にある試行回数、ファームウェアの I/O 待ち時間と静穏時間から計算します。現在は 3,437 秒です。観測プロセスの終了待ちはさらに 10 秒取り、実機ジョブの 135 分の実行枠に収めます。
+178 の UART 観測時間は、固定したベンチマークの単独通信と 2 本同時通信のステップ数、ビルドの記録にある試行回数、ファームウェアの I/O 待ち時間と静穏時間から計算します。現在は 3,437 秒です。観測プロセスの終了待ちはさらに 10 秒取り、実機ジョブの 135 分の実行枠に収めます。
 
-ビルド 5 枠は一台の Windows Runner 上の実行枠です。共用ソースは子パイプライン番号ごとに同じディスクに置き、枠 2〜5 のビルドからも読み出します。取得と片付けは枠 1 に置き、依存の取得や削除を含めて同時に動く Windows ジョブを 5 本以内にします。各ジョブは共用ソースの写しを編集します。別の Windows 機でビルドする構成を採る場合は、先にソースの渡し方を決めます。
+ビルド 5 枠は一台の Windows Runner 上の実行枠です。共用ソースは子パイプライン番号ごとに同じディスクに置き、枠 2〜5 のビルドからも読み出します。共用ソースの取得と削除は枠 1 で実行し、依存の取得や削除を含めて同時に動く Windows ジョブを 5 本以内にします。各ジョブは共用ソースの複製を編集します。別の Windows 機でビルドする構成を採る場合は、先にソースの渡し方を決めます。
 
 221 の単独 TCP・TLS の速度下限は、この無線 LAN の設備で 212 と同じ考え方にそろえ、親では 22 Mbps とします。有効な測定の値は下限に届かなくても記録します。実機ジョブで値を採取し、記録ジョブは成果物を書いてから下限の判定を返します。2 本の合計速度と公平さは単独 CI の判定を使います。
 
 221 は枠 4・5 に分けます。それぞれの列の先頭は、その枠の親のビルドを待ちます。後続は、同じ枠の一つ前の 221 のビルドの後に動きます。実機ジョブはビルドがそろい次第、親と同じ `board-rx671` に入ります。
 
-146 の EC2 対向は親と同じ /oss 共通の OIDC ロールで起動し、子パイプライン番号で追跡して終了処理で破棄します。対向の接続情報と計測用ファームウェアの成果物はジョブ間で渡します。計測結果として公開するのは BENCH 番号・数値・単位・ビルドと実行の識別情報です。 実機ジョブは成否にかかわらず `measurement/diagnostics/` を保存します。秘密鍵、パスワード、トークン、Wi-Fi のパスフレーズなど、認証に使える値を伏せます。時刻、計測の段、結果、エラーと、IP・MAC・接続先・機器識別子は診断に残します。失敗時は伏せた後の末尾をジョブのログにも出します。元のログと集計は、基板の既存 File 変数で暗号化できる場合に `diagnostics.zip.enc` に入れます。復号には `tools/ci/protect_secret_artifact.py decrypt`、`--context benchmark-measurement`、`--secret-env` を使います。変数名は RX72N では `AWS_PRIVATE_KEY_RX72N_02`、RX671 では `RX671_EK_AWS_IOT_PRIVATE_KEY_PEM` です。RX671 の計測用ファームウェアは、親と同じ仕組みで暗号化して渡します。
+146 の EC2 対向は親と同じ /oss 共通の OIDC ロールで起動し、子パイプライン番号で追跡して終了処理で破棄します。対向の接続情報と計測用ファームウェアの成果物はジョブ間で渡します。計測結果として公開するのは BENCH 番号・数値・単位・ビルドと実行の識別情報です。 実機ジョブは成否にかかわらず `measurement/diagnostics/` を保存します。秘密鍵、パスワード、トークン、Wi-Fi のパスフレーズなど、認証に使える値を伏せます。時刻、計測のステップ、結果、エラーと、IP・MAC・接続先・機器識別子は診断に残します。失敗時は伏せた後の末尾をジョブのログにも出します。元のログと集計は、基板の既存 File 変数で暗号化できる場合に `diagnostics.zip.enc` に入れます。復号には `tools/ci/protect_secret_artifact.py decrypt`、`--context benchmark-measurement`、`--secret-env` を使います。変数名は RX72N では `AWS_PRIVATE_KEY_RX72N_02`、RX671 では `RX671_EK_AWS_IOT_PRIVATE_KEY_PEM` です。RX671 の計測用ファームウェアは、親と同じ仕組みで暗号化して渡します。
 
 146 の EC2 対向を停止するジョブは、後続の計測が使う対向を先に止めないよう、`cleanup` ステージの順序で前のステージの完了を待ちます。計測が失敗またはスキップされた場合も終了処理は実行します。[GitLab #496174](https://gitlab.com/gitlab-org/gitlab/-/issues/496174)
 
@@ -213,24 +213,24 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - build は `build <基板>/<名前>` という名前の job です。`<名前>` は `common`（基板ごとに commit に 1 つ。provisioner の image と署名者の証明書・公開鍵。RX671 は boot loader も）、`software/app`・`software/fleet`・`software/ota`、`tsip-<tls>/<種類>` のように決まります。
 - RX72N と RX65N の software は、1 つの build が TLS 1.2 と 1.3 の両方に使えます。TSIP は TLS の版を build に含めるので、`tsip-tls12` と `tsip-tls13` に分かれます。RX671 は software も TLS の版ごとです（`tests.json` の `software_build_per_tls`）。
 - OTA の試験は、通常のアプリと、版を上げた更新用のファームウェアの両方が要ります。RX671 の OTA は、provisioner・boot loader・基準のアプリ・更新用のファームウェアを 1 つの build にまとめます。
-- RX671 の TSIP の MQTT は、専用の build を持ちません。OTA の束（`tsip-<tls>/ota`）に入っている基準のアプリを使います。
+- RX671 の TSIP の MQTT は、専用の build を持ちません。OTA の成果物一式（`tsip-<tls>/ota`）に入っている基準のアプリを使います。
 - build の同時数は 5 本です（`tests.json` の `build_lanes`）。build を `resource_group`（`windows-ccrx-build-1`〜`-5`）に振り分けて、pipeline をまたいでも 5 本を超えないようにします。
 - build の時間の上限は 50 分です。build の artifact は `out/<build の名前>/` で、3 日間残ります。
 
 ### Windows Runner のディスク容量
 
 - 最初に Windows Runner で作業場を回収します。ビルドと共用ソースの取得は、その後で空き容量を測ります。作業場またはチェックアウトのドライブで空きが 50 GB 未満なら、依存の取得や e² studio の起動前に、ドライブと空き容量をジョブのログに出して停止します。
-- 各ビルドは、作業場と一時フォルダをジョブ番号入りの名前で作ります。終了時は、読み取り専用のファイルも含めて、そのジョブの作業場だけを片付けます。ビルド・回収・Windows の診断ジョブのチェックアウトは、Runner が成果物の転送後に片付けます。
-- 取消しや Runner の停止で残った作業場は、ジョブ専用の名前に一致し、配下のファイルとフォルダの作成・更新のうち、最も新しい時刻から 6 時間以上経っている場合に回収します。コピー元の更新時刻が引き継がれても、コピー直後の作業場は回収しません。共用ソースの寿命は子パイプライン単位で、片付けは `retire benchmark sources` が担います。Runner のチェックアウトは、後続のジョブも同じ場所を使うため、この回収の対象から外します。
+- 各ビルドは、作業場と一時フォルダをジョブ番号入りの名前で作ります。終了時は、読み取り専用のファイルも含めて、そのジョブの作業場だけを削除します。ビルド・回収・Windows の診断ジョブのチェックアウト先は、成果物の転送後に Runner が削除します。
+- 取消しや Runner の停止で残った作業場は、ジョブ専用の名前に一致し、配下のファイルとフォルダの作成・更新のうち、最も新しい時刻から 6 時間以上経っている場合に回収します。コピー元の更新時刻が引き継がれても、コピー直後の作業場は回収しません。共用ソースは子パイプラインごとに保持し、`retire benchmark sources` で削除します。Runner のチェックアウトは、後続のジョブも同じ場所を使うため、この回収の対象から外します。
 
-### build の使い回し
+### build の再利用
 
-build は、入力が同じなら、前に作った物を使い回します。
+ビルドの入力が同じなら、既存のビルド成果物を再利用します。
 
-- 入力は、commit に入っているファイル（依存する submodule は固定された commit で）、build の名前、`tests.json` の基板の設定、e² studio の command line の場所です。文書（`docs/`・`*.md`）、`.gitlab-ci.yml`、試験や基板側の道具など、build の結果を変えない物は入力に数えません。
-- 使い回す物は、build 用 runner の作業用フォルダの `rxci-build-cache` に、入力から作った名前で置きます。読み込み・書き込み・削除を排他し、最後に使った時刻が新しい順に最大 80 件、合計 2 GB まで残します。
-- 認証情報を含む image（RX671 の `app` と `fleet`）は、使い回しません。毎回作り、暗号化して artifact にします。
-- `REBUILD=true`、または schedule の pipeline は、使い回さず、作り直して置き換えます。コンパイラや e² studio を同じ場所のまま更新した時は、`REBUILD=true` で 1 回流します。
+- 入力は、commit に入っているファイル（依存する submodule は固定された commit で）、build の名前、`tests.json` の基板の設定、e² studio の command line の場所です。文書（`docs/`・`*.md`）、`.gitlab-ci.yml`、試験や基板側のスクリプトなど、ビルド結果に影響しないファイルは入力に数えません。
+- 再利用するビルド成果物は、build 用 runner の作業用フォルダの `rxci-build-cache` に、入力から作った名前で置きます。読み込み・書き込み・削除を排他し、最後に使った時刻が新しい順に最大 80 件、合計 2 GB まで残します。
+- 認証情報を含む image（RX671 の `app` と `fleet`）は、再利用しません。毎回作り、暗号化して artifact にします。
+- `REBUILD=true`、または schedule の pipeline は、再利用せず、作り直して置き換えます。コンパイラや e² studio を同じ場所のまま更新した時は、`REBUILD=true` で 1 回実行します。
 
 ## 基板の排他
 
@@ -240,11 +240,11 @@ build は、入力が同じなら、前に作った物を使い回します。
 
 ## 基板ごとの試験の流れ
 
-どの試験も、基板の lock を取り、書き込み・設定・観測を行い、最後に片付けます。
+どの試験も、基板の lock を取り、書き込み・設定・観測の順に実行し、最後に後処理を行います。
 
 共通の書き込み（`install`）の手順です。
 
-1. チップ全体を消す。
+1. チップ全体を消去する。
 2. provisioner を書き、署名者の公開鍵を基板に格納する。
 3. boot loader を書く（bank 1 用の boot loader がある基板は、それも書く）。
 4. 署名つきのアプリを、boot loader へ UART で送る。
@@ -254,32 +254,32 @@ build は、入力が同じなら、前に作った物を使い回します。
 | 基板 | 書き込み・設定 | 観測 | AWS 側の資源 |
 |---|---|---|---|
 | RX72N | 共通の書き込み。UART の CLI で、device の証明書・鍵・接続先を設定する | UART のログで MQTT・Fleet・OTA を観測する | MQTT は固定の thing と証明書。Fleet は claim 証明書で作られた thing を、試験の後で削除。OTA は試験専用の thing を作り、OTA の更新・job・S3 のファイルとともに削除 |
-| RX65N | 共通の書き込み。Cellular 用の設定（APN・接続先・証明書）を、専用の道具で入れる | UART のログで、Cellular への接続と MQTT・Fleet・OTA を観測する | software の MQTT と OTA は、試験ごとに thing と証明書を作って削除。TSIP の MQTT は固定の thing。TSIP の OTA は、固定の thing の証明書をひも付けた試験専用の thing を作って削除 |
+| RX65N | 共通の書き込み。Cellular 用の設定（APN・接続先・証明書）を、専用の設定スクリプトで入れる | UART のログで、Cellular への接続と MQTT・Fleet・OTA を観測する | software の MQTT と OTA は、試験ごとに thing と証明書を作って削除。TSIP の MQTT は固定の thing。TSIP の OTA は、固定の thing の証明書をひも付けた試験専用の thing を作って削除 |
 | RX671 | software の MQTT と Fleet は、Wi-Fi と AWS の認証情報を build に入れたアプリ（暗号化して受け渡す）を書く。OTA は、認証情報を build に入れず、provisioner 経由で基板に入れる | UART のログで、Wi-Fi・MQTT・Fleet・OTA を観測する | software の OTA は、試験ごとに thing と証明書を作って削除。TSIP は固定の thing |
 
 TSIP の試験では、次の決まりがあります。
 
 - 秘密鍵は、平文のまま基板に渡しません。TSIP 用に包んだ鍵（wrapped key）を、別の手順で UART から送ります。
 - 包んだ鍵は、基板に固定の証明書に結びついています。このため、TSIP の試験は、試験ごとに作った証明書を使えません。基板に固定の thing と証明書（CI 変数）を使います。
-- RX671 の TSIP の MQTT は、専用の build を使わず、OTA の束から起こします。基準のアプリを書き、provisioner 経由で Wi-Fi・接続先・固定の証明書・包んだ鍵を入れて、MQTT を観測します。
+- RX671 の TSIP の MQTT 試験では、専用の build を使わず、OTA 用の成果物一式から起動します。基準のアプリを書き込み、provisioner 経由で Wi-Fi・接続先・固定の証明書・包んだ鍵を設定して、MQTT を観測します。
 
-RX671 で認証情報を含むアプリを書いた試験は、終わりにアプリの領域を消します。OTA や TSIP の試験は、Wi-Fi のパスフレーズと鍵を持つ data flash があるため、終わりにチップ全体を消します。
+RX671 で認証情報を含むアプリを書き込んだ場合は、試験終了時にアプリの領域を消去します。OTA や TSIP の試験では、data flash に Wi-Fi のパスフレーズと鍵が残るため、試験終了時にチップ全体を消去します。
 
 ## AWS の試験用資源と `sweep`
 
-- 試験が作る thing は、名前が `rxci-p<pipeline>-j<job>-<ラベル>` の形で、持ち主の pipeline と job が分かります。名前だけで後始末ができるので、取り消された pipeline の分も消せます。
-- `sweep` job は、子 pipeline の最後に動きます（`when: always`）。自分の pipeline の名前の thing と、6 時間より古い、どの pipeline の thing も、証明書とともに削除します。基板の試験を 1 つも含まない pipeline には、この job は入りません。
-- Fleet Provisioning で基板が作った thing と証明書は、名前を template が決めます。試験の道具が、基板から報告された名前を、集計の file に書いておき、試験の最後に削除します。
-- OTA の更新・job・S3 のファイル・OTA 用の専用の thing は、試験の最後に削除します。名前が `rxci-p` で始まらない物があるため、`sweep` の対象ではなく、試験が記録した file を元に削除します。
-- 試験の process が終わりまで動けなかった時（取り消し・時間切れ）は、`after_script`（`rxci.py finish`）が、同じ後始末をやり直します。基板が別の job に使われている時は、基板を触りません。
+- 試験が作る thing は、名前が `rxci-p<pipeline>-j<job>-<ラベル>` の形で、作成元の pipeline と job が分かります。試験用資源の削除にはこの名前を使うため、取り消された pipeline の分も削除できます。
+- `sweep` job は、子 pipeline の最後に動きます（`when: always`）。実行中の pipeline の番号で識別した試験用の thing を、証明書とともに削除します。作成から 6 時間を超えた試験用の thing と証明書も、pipeline にかかわらず削除します。基板の試験を 1 つも含まない pipeline には、この job は入りません。
+- Fleet Provisioning で基板が作った thing と証明書は、template の指定に従って命名されます。試験スクリプトは基板から受け取った名前を集計ファイルに記録し、試験の最後に該当する thing と証明書を削除します。
+- OTA の更新・job・S3 のファイル・OTA 用の専用の thing は、試験の最後に削除します。名前が `rxci-p` で始まらない資源があるため、`sweep` の対象ではなく、試験が記録した file を元に削除します。
+- 試験の process が途中で停止した時（取り消し・時間切れ）は、`after_script`（`rxci.py finish`）が、同じ後処理をやり直します。基板が別の job に使われている時は、基板を操作しません。
 
 ## 試験のあとの基板
 
-- 片付けるのが原則です。試験が終わると、基板をリセットのまま止めます（`park`）。次の試験まで、基板は静かにしています。
+- 試験後に基板を停止するのが原則です（`park`）。次の試験まで、基板はリセット状態を維持します。
 - 例外は RX72N だけです。RX72N は表示があるため、試験のあとも動かしたままにして、人が表示で動きを確かめられるようにします（`tests.json` の `keep_running_after_test`）。
-- 試験の process は、終了前に `out/logs/finished` を書きます。この file が無い時だけ、`after_script` が後始末をやり直します。
+- 試験の process は、終了前に `out/logs/finished` を書きます。この file が無い時だけ、`after_script` が後処理をやり直します。
 
-## 落ちた時に見る file
+## 失敗した時に見る file
 
 試験 job の artifact は `out/logs/` に 14 日間残ります。
 
@@ -292,11 +292,11 @@ RX671 で認証情報を含むアプリを書いた試験は、終わりにア�
 | `ota/` | OTA の記録（UART の生ログ `ota_uart_raw.log`、結果 `ota_summary.json`、AWS 側の状態） |
 | `provisioner/` | 共通の書き込みで、provisioner が出した記録 |
 | `uart.log`・`uart-junit.xml` | RX671 の MQTT の観測 |
-| `finished` | 試験の process が片付けまで終えた印 |
+| `finished` | 試験プロセスが後処理まで完了したことを示すフラグファイル |
 
-build job の artifact は `out/<build の名前>/` で、`e2studio_build.log`、リンカの map、使い回した build の元の job を書いた `build.json` が入ります。`plan` job の artifact は `child-pipeline.yml` と `plan.json`（選んだ試験と build の一覧）で、14 日間残ります。
+build job の artifact は `out/<build の名前>/` で、`e2studio_build.log`、リンカの map、再利用した build の元の job を書いた `build.json` が入ります。`plan` job の artifact は `child-pipeline.yml` と `plan.json`（選んだ試験と build の一覧）で、14 日間残ります。
 
-- build が落ちた時は、job の log に、リンカの異常を示す行が出ます。
+- build が失敗した時は、job の log に、リンカの異常を示す行が出ます。
 - 子 pipeline が始まらない時は、`plan` job の log に、止まった理由が出ます。
 
 ## 使う CI 変数の名前
@@ -318,7 +318,7 @@ build job の artifact は `out/<build の名前>/` で、`e2studio_build.log`�
 
 ## 古い CI との関係
 
-この文書は、`PROFILE` を中心にした新しい CI だけを説明します。古い CI の変数（`PIPELINE_PROFILE`、基板ごとの `*_TEST_SCOPE`、`RUN_RX_IDT` など）と job（基板・機能ごとに分かれた `build_…`・`flash_…`・`test_…`）は、この CI にはありません。手で pipeline を起こす時は、上の変数だけを使います。古い CI の実行時の変数を指定すると、`plan` が変数の名前を出して止まります。黙って別の範囲を流さないためです（名前の形は [`tools/ci/rxci.py`](../../tools/ci/rxci.py) の `RETIRED_VARIABLE`）。変更の要約は [Changelog](../../Changelog.md) にあります。
+この文書は、`PROFILE` を中心にした新しい CI だけを説明します。古い CI の変数（`PIPELINE_PROFILE`、基板ごとの `*_TEST_SCOPE`、`RUN_RX_IDT` など）と job（基板・機能ごとに分かれた `build_…`・`flash_…`・`test_…`）は、この CI にはありません。手動で pipeline を起動する時は、上の変数だけを使います。古い CI の実行時の変数を指定すると、`plan` が変数の名前を出して止まります。警告を出さずに別の範囲の試験を実行しないようにするためです（名前の形は [`tools/ci/rxci.py`](../../tools/ci/rxci.py) の `RETIRED_VARIABLE`）。変更の要約は [Changelog](../../Changelog.md) にあります。
 
 ### RX671 単独 TLS SOURCE の対向ログ
 

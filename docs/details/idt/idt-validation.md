@@ -10,12 +10,12 @@ IDT の実機結果を試験時の構成とソースのコミットに対応付�
 
 | 対象・試験範囲 | 結果 | ソースのコミット・ジョブ |
 |---|---|---|
-| RX65N / BG96 Transport | 必須 14 件完走。13 PASS、1 FAIL（`TransportSend_RemoteDisconnect`） | `7536258a`、[ジョブ #70856](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/70856) |
-| RX65N / BG96 MQTT | 10 件完走。4 PASS、1 PASS_WITH_WARNINGS（TLS 暗号スイート）、5 FAIL | `7536258a`、[ジョブ #70858](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/70858) |
-| RX65N / BG96 OTA PAL | 15 件完走。14 PASS、1 FAIL（`otaPal_CloseFile_NonexistingCodeSignerCertificate`） | `44232ef6`、[ジョブ #70884](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/70884) |
+| RX65N / BG96 Transport | 必須 14 件の実行完了。13 PASS、1 FAIL（`TransportSend_RemoteDisconnect`） | `7536258a`、[ジョブ #70856](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/70856) |
+| RX65N / BG96 MQTT | 10 件の実行完了。4 PASS、1 PASS_WITH_WARNINGS（TLS 暗号スイート）、5 FAIL | `7536258a`、[ジョブ #70858](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/70858) |
+| RX65N / BG96 OTA PAL | 15 件の実行完了。14 PASS、1 FAIL（`otaPal_CloseFile_NonexistingCodeSignerCertificate`） | `44232ef6`、[ジョブ #70884](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/70884) |
 | RX65N / BG96 PKCS #11 Core | 再試験で 10 PASS、FAIL・ERROR・SKIP は各 0。ECC オブジェクトと署名の別グループは範囲外 | `0b5ac82f`、[ジョブ #71028](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/71028) |
-| RX671 / Type 1YN Wi-Fi Transport | 9 PASS。必須 14 件のうち 5 件が未報告で未完走。旧チェッカーではジョブ成功 | `44232ef6`、[ジョブ #70882](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/70882) |
-| RX671 / Type 1YN Wi-Fi Transport 再試験 | 9 PASS、必須 5 件が未報告。完走を検査するチェッカーでジョブ失敗 | `0b5ac82f`、[ジョブ #71029](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/71029) |
+| RX671 / Type 1YN Wi-Fi Transport | 9 PASS。必須 14 件のうち 5 件が未報告で未完了。旧チェッカーではジョブ成功 | `44232ef6`、[ジョブ #70882](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/70882) |
+| RX671 / Type 1YN Wi-Fi Transport 再試験 | 9 PASS、必須 5 件が未報告。全件の結果があるかを検査するチェッカーでジョブ失敗 | `0b5ac82f`、[ジョブ #71029](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/71029) |
 
 RX671 の MQTT・PKCS #11・OTA PAL と、両機種の OTA MQTT の選択 3 ケース（新版更新・同版・信頼されない証明書）は、実機で成立・完了した結果が未確認です。現行基盤では両機種とも、表にある範囲を含め実機 IDT の結果が未確認です。
 
@@ -23,7 +23,7 @@ RX671 の MQTT・PKCS #11・OTA PAL と、両機種の OTA MQTT の選択 3 ケ�
 <summary>ソースのコミットと終了状態</summary>
 
 - RX65N Transport・MQTT は `7536258a58caec99d6aae004f4f720edd4e83782`、RX65N OTA PAL と RX671 Transport の初回は `44232ef62ea5be65161b95ae9741c6da555c7f3b`。この 2 コミットの Git ツリーは同一。RX65N PKCS #11 Core と RX671 Transport の再試験は `0b5ac82fe18f28a20bf815d8950e064f15ec0a35`。RX671 Transport の再試験を除く表の 5 実行について、パイプラインと試験・ビルドのソースのコミットが一致し、未コミット差分はなかったことが !222 の旧版レビューに記録されている。
-- RX65N の旧 MQTT 実装は MQTT 3.1.1。5 件の FAIL の原因はこの表では特定していない。RX671 Transport の初回は当時の報告どおり 9 PASS と記録し、必須 14 件の完走判定では不合格となる。
+- RX65N の旧 MQTT 実装は MQTT 3.1.1。5 件の FAIL の原因はこの表では特定していない。RX671 Transport の初回は当時の報告どおり 9 PASS と記録し、必須 14 件すべての実行完了を求める判定では不合格となる。
 - RX65N Transport・MQTT・OTA PAL と RX671 Transport の初回は、リセットコマンド成功、直後の観測 1 秒間で UART 受信 0 バイト、`cleanupError=null`。Transport で実行が所有した EC2 インスタンスは終了を確認した。
 - RX65N PKCS #11 Core の再試験は、リセットコマンド成功、直後の観測 1 秒間で UART 受信 0 バイト、IDT の後処理完了を確認した。先行試験は 5 PASS、1 ERROR で後続グループの書き込み中に停止し、終了処理も ERROR、`end_state` は空だった。表の成功回を含め、物理 RESET 端子の電圧と AWS 全体の残存資源は未確認。[先行ジョブ #70910](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/70910)
 
@@ -87,7 +87,7 @@ MRの`idt_ci_contract`は共有host・target・終了処理・報告の単体検
 過去のRX671起動不良は、現行のdual-bank共通経路と区別して保存しています。
 
 <details>
-<summary>過去のlinear画像・起動bank調査</summary>
+<summary>過去のlinearバイナリ・起動bank調査</summary>
 
 OTA後の起動バンク000からlinear provisionerを一括書込みすると、verify成功後も旧bootloaderを指す起動不良を実機で再現しました（[#168](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/issues/168)）。同じ通常FWでもdual/000からの1回目は旧bootloaderのvectorが残り、2回目で正しい配置へ収束することを確認しました。2回書込みに依存せず、chip eraseを別コマンドで先に完了してから書き込む経路を採用しています。
 
@@ -102,7 +102,7 @@ OTA後の起動バンク000からlinear provisionerを一括書込みすると�
 RX72N Envision Kit / Ethernet / software TLSで、**TLS transportの14件が実機PASS**しました。
 OTA E2Eの**新しいバージョンへの更新と、1.9.1 → 1.9.2の起動識別子を、clean SHA `c9fcadb1`の実機CIで確認**しました。
 同版・非信頼証明書の試験もclean SHA `2e0c7a5b`でPASSしましたが、全13ケースは未完了です。
-MQTTのnative IDT試験は完走しましたが、IDT側のMQTT 3.1.1期待値と本実装のMQTT 5が一致せず、6件がFAILです。
+MQTTのnative IDT試験は全件の実行が完了しましたが、IDT側のMQTT 3.1.1期待値と本実装のMQTT 5が一致せず、6件がFAILです。
 FreeRTOS `202604.00-LTS`の版照合も不合格で、**全IDT合格・リリース要件充足には達していません**。
 新規リリースタグの保留方針を維持します。
 
@@ -114,7 +114,7 @@ FreeRTOS `202604.00-LTS`の版照合も不合格で、**全IDT合格・リリー
 |---|---|---|
 | `preflight`（既定） | `FreeRTOSVersion` | Version ERROR / Library FAIL。202604.00-LTS未対応 |
 | `transport` | `FullTransportInterfaceTLS` | **14/14 PASS**。[clean SHAのpipeline #11247](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/11247)で確認 |
-| `mqtt` | `FullCloudIoT` | native MQTT03: 10件完走、TLS 3 PASS・cipher 1 PASS_WITH_WARNINGS・MQTT 6 FAIL |
+| `mqtt` | `FullCloudIoT` | native MQTT03: 10件の実行完了、TLS 3 PASS・cipher 1 PASS_WITH_WARNINGS・MQTT 6 FAIL |
 | `pkcs11` | `FullPKCS11_Core` | **10件PASS / 0 FAIL / 0 ERROR / 0 SKIP**。capabilities、digest、random、初期化 / session |
 | `ota-pal` | `OTACore` | **14件のassertion PASS**、filesystem専用1件はIGNORE。native IDTはこのIGNOREをFAILと記録し、全体NG |
 | `ota-mqtt` | `OTADataplaneMQTT` | **GreaterVersion、SameVersion、UntrustedCertificateの3ケースPASS**。GreaterVersionは独立した起動判定もPASS。全13ケースは未完了。SHAと証跡は以下を参照 |
@@ -227,7 +227,7 @@ IDTによる検証と[AWSの正式認定](https://docs.aws.amazon.com/freertos/l
 
 この表は既存のWindows / WSL構成です。RPi #4への移行では、x86-64用のLinux版IDTをARM64上でQEMU経由で実行します。
 Windowsホストはprofileとrunner設定で移設可能にし、接続個体とツールの正本は[hardware-config](https://gitlab.saffti.jp/oss/infra/hardware-config)に従います。
-**既存PCの新規Windows / WSL venvでhost検査17項目PASS**を確認しました。e2 studioのproduct / release metadataとCC-RXの版も照合しています。新規PCでの再構築・実機完走は未検証です。
+**既存PCの新規Windows / WSL venvでhost検査17項目PASS**を確認しました。e2 studioのproduct / release metadataとCC-RXの版も照合しています。新規PCでの再構築と実機試験の全件実行は未検証です。
 
 ### RPi #4への移行とWindowsビルドの役割分担
 
@@ -272,7 +272,7 @@ $idtPython = 'C:\ai\codex\tools\venvs\rx72n-idt-windows\Scripts\python.exe'
 
 [setup_host.py](../../../tools/idt/setup_host.py)は専用venvとprofileを作り、OS、Renesas製品、AWS認証、SSH鍵、既存Python環境を変更しません。
 [check_host.py](../../../tools/idt/check_host.py)は選択profileで実行ユーザー、ツール配置・版、Python依存、WSL / Linux版、SSH接続先hostnameを記録します。
-`--check-aws`はread-onlyのSTS照会です。UART、flash、試験用AWS資源には触れません。
+`--check-aws`はread-onlyのSTS照会です。UART、flash、試験用AWS資源にはアクセスしません。
 WSL、SSH、AWSはWindowsユーザーごとの設定なので、GitLab Runnerサービスの実行ユーザーでも検査します。
 CC-RXライセンスとリンク可能サイズは実際のfirmwareビルドで確認します。
 
@@ -307,7 +307,7 @@ private runtimeと`<workspace_root>\idt-private-<run>`は、失敗解析とレ�
 private runtime内の`diagnostic-*`資料も同じ保持・削除対象です。
 
 試験用秘密鍵、注入済みsource / firmware、元のIDTログ、e2 studio workspaceはアクセスを制限したcheckout外の領域に保持します。
-試験後は共有lockを保持したままresetコマンド成功と新しい1秒間のUART静止を確認し、試験用AWS資源とRPiの一時firmwareを片付けます。
+試験後は共有lockを保持したままresetコマンド成功と新しい1秒間のUART静止を確認し、試験用AWS資源とRPiの一時firmwareを削除します。
 通常運用へ戻す際は既存のflash / provision CIで通常firmwareと認証情報を再設定します。
 
 <details>
@@ -325,7 +325,7 @@ TLS cipherの`PASS_WITH_WARNINGS`もそのまま保持します。
 
 **OTA PAL:** inactive bankの実flashに対する既存assertionを実行するportです。
 15 nominal caseのうち14件がassertion可能で、`otaPal_CloseFile_NonexistingCodeSignerCertificate`はfilesystem専用のためIGNOREです。
-実機では14件のassertionが通り、1件がIGNOREでした。nativeがFAILとして記録したIGNOREをPASSへ置き換えません。
+実機では14件のassertionが成功し、1件がIGNOREでした。nativeがFAILとして記録したIGNOREをPASSへ置き換えません。
 
 **版照合と認定:** [AWS対応版](https://docs.aws.amazon.com/freertos/latest/userguide/dev-test-versions-afr.html)と実CLIは202210-LTSまでを示し、現行202604.00-LTSは未対応です。
 manifestの偽装や古いLTSへの巻戻しは行っていません。
