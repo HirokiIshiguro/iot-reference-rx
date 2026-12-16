@@ -12,19 +12,18 @@ flowchart LR
 
 ## 1. 目的と適用範囲
 
-本文書は、EK-RX671 / Type 1YN向けsoftware OTAについて、通常ビルドとの差分、
+本文書は、EK-RX671 / Type 1YN向けtsip OTAについて、通常ビルドとの差分、
 固定フラッシュ配置、runtime CSPをbuild入力としない署名済み成果物、実行時
 provisioning、実機AWS OTAのCI証跡、および証明範囲を定義する。
 
-`Projects/aws_wifi_rx671_ek/e2studio_ccrx`の正規プロジェクトは、通常ビルドから
+`Projects/aws_wifi_rx671_ek_tsip/e2studio_ccrx`の正規プロジェクトは、通常ビルドから
 `bank.dual`を使用する。`tools/build_rx671_ota_images.py`はこの配置を検証したうえで、
 OTA用の役割・版数profileを一時適用する。保守用provisionerもdual-bankとし、
 処理の成否にかかわらず対象ファイルをバイト列単位（byte-for-byte）で復元する。
 
-package job単体は実機AWS OTA成功を証明しない。成果物生成、配置、provenance、
-署名の整合だけを検証する。
-実機AWS OTAの成功は、同一source SHAで実行するfocused hardware pipelineの
-provisioning、OTA、cleanup jobを合わせて判定する。
+ビルドでは成果物の生成、配置、生成元と署名の整合を検査する。
+実機での更新は [試験仕様の RX671 の OTA](../../../docs/test-specification.md#o3-rx671-の-ota) に従って判定する。
+第8節は旧 CI の software TLS 1.2 の実測記録である。以下の focused pipeline と package job は旧 CI を指す。
 
 ## 2. 通常profileとOTA成果物profile
 
@@ -68,7 +67,7 @@ PKCS #11 object生成、LittleFS/KVS commitという処理自体は維持する�
 ### OTA runtimeのSDIO clock margin境界
 
 正規projectのnetwork / MQTT / LANBENCHは、通信性能を維持するため
-`SDHI_DIV_2`（30 MHz）を使い続ける。formal software OTAのbaseline / candidateだけは、
+`SDHI_DIV_2`（30 MHz）を使い続ける。software・TSIP の OTA の baseline / candidate では、
 一時`.cproject`へ`SDIO_HOST_CFG_RUN_CLOCK_DIV=SDHI_DIV_8`を追加して7.5 MHzで動作させる。
 WHD/IPを開始しないprovisionerにはこのdefineを追加しない。
 
@@ -129,9 +128,9 @@ boot.`は従来どおり即時fail-closeとし、証明条件自体は緩めな�
 
 ### baseline UART転送のflow-control境界
 
-bootloaderは768 KiBのbaseline RSUを32 KiBのCode Flash単位で処理し、SCI受信には
+bootloaderは960 KiBのbaseline RSUを32 KiBのCode Flash単位で処理し、SCI受信には
 32 KiBのdouble bufferを使う。hostから921600 bpsで無応答連続送信するとflash
-state machineを追い越すことがあり、実機では24 block中23 block、すなわち
+state machineを追い越すことがあり、旧配置（768 KiB）の実機では24 block中23 block、すなわち
 `736/768KB`まで書込み完了した後、最終受信bufferが未充足のまま停止する現象を
 再現した。
 
@@ -140,9 +139,9 @@ RX671はICLK 120 MHz / PCLKB 60 MHz、RX72N参照実装はICLK 240 MHz / PCLKB
 buffer構造は同じでも、RX671の1受信byte当たりCPU cycleは半分になる。このため
 RX72Nで成立した無応答連続送信をtarget共通契約とはしない。
 
-hostは1 block（32 KiB）を送るごとに、bootloaderの`(N/768KB)`進捗を待ってから
+hostは1 block（32 KiB）を送るごとに、bootloaderの`(N/960KB)`進捗を待ってから
 次blockを送る。この進捗は該当blockのflash callback完了後に出力されるため、任意の
-sleepではなくapplication-level ACKとして扱える。最終blockでは`(768/768KB)`、
+sleepではなくapplication-level ACKとして扱える。最終blockでは`(960/960KB)`（旧配置では`(768/768KB)`）、
 続いて`completed installing firmware`、ECDSA方式、integrity `OK`、lifecycle更新、
 reset、application jumpをそれぞれ必須markerとして検査する。
 
@@ -171,15 +170,15 @@ OTA profileは次のように固定する。
 - `mqttFileDownloader` blocks/request: 1、OTA event data buffer: 2
 - 受信済みblock管理上限: 240（最大transfer payload 982,528 bytesを4 KiBで網羅）
 - network buffer descriptor: 24、WHD port buffer: 8
-- mbedTLS minimum / maximum: ともにTLS 1.2
+- Mbed TLS の最小・最大バージョンは、選択した TLS 1.2 または 1.3 に固定
 
 TCP RXを32 KiBにすると上記確定的下限は約105,440 bytesとなる。最初のstream
 request直後に下位TCP/MQTT受信処理が3 blockをburst受信してheapを枯渇させた実測を
 受け、要求を1 blockへ直列化し、静的OTA event bufferを3個から2個へ縮小して約8 KiBを
 回収した。その一方でFreeRTOS heapを192 KiBから208 KiBへ16 KiB拡張するため、
-旧map比の静的RAM増加は約8 KiBに抑えながら動的RAM余裕を16 KiB増やす。正式package
-jobではこの見積りではなく、再buildしたMAPの`ram_capacity` gate、effective
-`.cproject`の208/2/192 memory profile、および実機のminimum-ever-free heapを必須とする。
+旧map比の静的RAM増加は約8 KiBに抑えながら動的RAM余裕を16 KiB増やす。当時は MAP の `ram_capacity`、
+`.cproject` の 208/2/192 の設定、実機の最小空きヒープを確認した。
+現在の設定は 224 KiB、2 バッファー、240 ブロックである。
 
 ### 2026-11-18のheap拡張
 
@@ -213,10 +212,8 @@ effective `.cproject`から上記profileを一意に導出し、`mqtt_ota_buffer
 RAM high-water `0x00058A5B`、mapped 363,089 bytes、384 KiB末尾まで30,116 bytesを
 残した。candidate transfer payloadは785,920 bytesで192 block以内に収まる。
 
-CI側の期待文字列だけをTLS 1.2にしてもfirmwareのversion契約にはならないため、
-software OTA profileは`AWS_IOT_MQTT_REQUIRE_TLS_VERSION_1_2=1`をbuildへ注入し、
-mbedTLSのmin/maxとhandshake後のnegotiated versionを検査する。TLS 1.2と1.3の
-同時要求はcompile errorとする。
+OTA のビルドでは、`--tls-version` に従って `AWS_IOT_MQTT_REQUIRE_TLS_VERSION_1_2=1` または
+`AWS_IOT_MQTT_REQUIRE_TLS_VERSION_1_3=1` を指定する。両方を同時に指定するとコンパイルエラーになる。
 
 さらにOTA runtimeではmalloc failure、stack overflow、`configASSERT`の各hookが
 割込み停止前に`RX671 OTA fatal:` markerをSCI6へ出す。hostはこのprefixを即時
@@ -282,7 +279,7 @@ Job Document受信まで成功した。その直後、OTA demoが購読する
 Thing固有の`$aws/things/<thing>/*`を許可する一方、このAWS管理event namespaceを
 許可していないことと一致する。
 
-通常device policyを恒久的に広げない。focused pipelineはpreflightで決定した
+以下は旧 CI の手順である。通常device policyを恒久的に広げない。focused pipelineはpreflightで決定した
 1個のAWS IoT Job IDに対し、次の2権限だけを持つpipeline専用policyを一時生成する。
 
 - `iot:Subscribe`: 完全一致する`topicfilter/$aws/events/job/<jobId>/cancellation_in_progress`
@@ -348,8 +345,8 @@ lease、TLS 1.2、MQTT、Job Document、署名decode、OTA受信file作成、buf
 block必要だった一方、`MAX_NUM_OF_OTA_FILE_BLOCKS`は128固定だった。このためheap枯渇を
 回避してもblock 128以降をinvalidとして拒否する後続障害が確定していた。
 
-OTA profileはblocks/requestを1、OTA event data bufferを2、受信済みblock管理上限を
-192、FreeRTOS heapを208 KiBへ固定する。1要求を処理してbufferを解放した後にだけ次を
+当時の OTA 設定では blocks/request を 1、OTA event data buffer を 2、受信済みブロックの
+管理上限を 192、FreeRTOS のヒープを 208 KiB に変更した。1要求を処理してbufferを解放した後にだけ次を
 要求する既存state machineに合わせてburstを抑え、event bufferには予備1個を残す。
 incoming messageがevent buffer実容量を超えた場合は`memcpy`前に拒否する。layout
 analyzerはblock / MQTT buffer / blocks-per-requestに加え、heap / event buffer / file
@@ -427,13 +424,10 @@ KVStoreのWi-Fi RAM cache、およびjob終了時に削除確認する`.rx671-ot
 Python runtime / serial driver、WHD、mbedTLS / PKCS #11等が内部stack / heapへ作る
 一時copyすべてのzeroizeまでは証明しない。
 
-HILのEXIT trap / `after_script`は成否を問わずsecret directoryを除去し、RFP
-`-erase-chip`の後に通常のclaim-free imageをparkする。Data Flashのblank byte readbackは
-行わないため、device persistent CSPの全byte不存在を直接証明したとは主張しない。
-代わりにfull-chip erase成功とclaim-free imageのprogram / verify成功を、デバイス側の
-必須postconditionとして記録する。独立cleanup jobはpipeline専用Thing、OTA update /
-IoT Job、S3 object、event policyの不存在確認を担い、デバイス側の消去・parkとは別の
-AWS cleanup境界として検証する。
+現在の OTA 試験では、[rxci_board.py](../../../tools/ci/rxci_board.py) の `ota_rx671` が
+終了時にチップ全体を消去し、OTA の更新、ジョブ、S3 のファイルを削除する。
+software では試験用に作成した thing を削除し、TSIP では基板用の固定の thing を保持する。
+試験後は基板をリセット状態に保つ。第8節の通常アプリの再書き込みは旧 CI の手順である。
 
 ## 5. 一時profileと復元契約
 
@@ -463,27 +457,23 @@ OTA成果物へ実機ネットワーク秘密を混入させないため、OTA h
 共有Runnerに残ったignored JOIN headerはbuild中に隔離して終了時に削除し、生成した
 MOT / ABS / MAP / RSUに設定済みWi-Fi credentialが残っていないことも検査する。
 
-## 6. CI package job
+## 6. CI での OTA のビルドと実機試験
 
-OTA固有ファイルを変更したmerge requestは、一般RX671 network ruleより先に
-build-only workflowへ振り分ける。このworkflowでは既存のRX671 Wi-Fi buildと
-flash/UART/AWS/network jobを起動せず、次の順で処理する。
+[rxci_build.py](../../../tools/ci/rxci_build.py) の `build_rx671_ota` はブートローダをビルドしてから
+`tools/build_rx671_ota_images.py` を実行する。通常の MR は `PROFILE=build` で、基板を使わない。
+実機で tsip の OTA を確認する時は `PROFILE=full`、`BOARD=rx671`、`BACKEND=tsip`、
+`FEATURE=ota` を指定する。TLS 1.2 と 1.3 を個別に選ぶ時は `TLS=tls12` または `TLS=tls13` を指定する。
 
-1. `build_rx671_bootloader`が専用projectをビルドし、MOT / ABS / MAPを公開する。
-2. `package_rx671_ota_artifacts`が`needs`でbootloader成果物を受け取る。
-3. Python `cryptography`を導入し、layout、packer、profile、bootloaderのunit
-   testsを実行する。
-4. baseline `0.1.0`とcandidate `0.1.1`を同じ固定コマンドで生成する。
-5. `build/rx671-ota/`をpipeline artifactとして保存する。
+| TLS | ビルドジョブ | 実機ジョブ |
+|---|---|---|
+| 1.2 | `build rx671/tsip-tls12/ota` | `rx671:tsip:tls12:ota` |
+| 1.3 | `build rx671/tsip-tls13/ota` | `rx671:tsip:tls13:ota` |
 
-通常のMR pipelineはpackageまでのbuild-only gateとする。一方、
-`RUN_RX671_OTA_TEST=true`かつ`RX671_WIFI_TEST_SCOPE=ota`のfocused pipelineでは、
-`preflight_rx671_wifi_ota` → app/bootloader build →
-`package_rx671_ota_artifacts` → `create_rx671_wifi_ota` →
-`test_rx671_wifi_ota_atomic` → `cleanup_rx671_wifi_ota`を同一SHAで実行する。
+以下はブートローダをビルドした後に TLS 1.2 用の成果物を作る例である。
 
 ```powershell
 python tools/build_rx671_ota_images.py `
+  --tls-backend tsip --tls-version TLSv1.2 `
   --baseline-version 0.1.0 `
   --candidate-version 0.1.1 `
   --e2studio $env:E2STUDIO_CLI `
@@ -492,11 +482,8 @@ python tools/build_rx671_ota_images.py `
 
 このコマンドは常に資格情報を含まない正式成果物を生成する。manifestは
 `formal=true` / `credentials_embedded=false` /
-`wifi_credentials_source=littlefs_kvs_runtime_provisioning`を記録する。focused実機
-jobは同じ`build/rx671-ota/`を直接受け取り、firmwareのbuild後にSSID/passphraseを
-内容をログへ出さないmutable bufferでhex化し、SCI6からLittleFSへ保存する。host側
-の値・command bufferは送信後にzeroizeする。したがってOTA専用AES-GCM搬送鍵
-`RX671_OTA_ARTIFACT_KEY`は不要である。
+`wifi_credentials_source=littlefs_kvs_runtime_provisioning`を記録する。ビルドジョブは `build/rx671-ota/` から実機試験に必要なファイルを選び、
+`out/rx671/tsip-<tls>/ota/` に保存する。実機ジョブが SCI6 から Wi-Fi 設定を LittleFS に書き込む。
 
 `build/rx671-ota/`には少なくとも次を含める。
 
@@ -521,7 +508,7 @@ buildのMOT / MAP / RSU / signer certificate / effective config / provenanceを
 結び付ける。主な合格条件は次のとおり。
 
 - `.cproject=bank.dual`かつBSP Dual mode
-- main/buffer、768 KiB install area、`main+0x300`、vector、bootloader予約の一致
+- main/buffer、960 KiB install area、`main+0x300`、vector、bootloader予約の一致
 - CC-RX map上のRAM終端がRX671の384 KiB上限以内であること
 - OTA download blockのJSON/Base64最大応答がMQTT Agent受信buffer以内であること
 - アプリとWHD 3資材が1個のinstall area内に収まること
@@ -532,7 +519,7 @@ buildのMOT / MAP / RSU / signer certificate / effective config / provenanceを
 - ECDSA P-256 raw signatureのcertificate公開鍵による検証成功
 - `source_sha`、`dirty=false`、project path、全必須hashの一致
 
-いずれかが不一致ならpackage jobを失敗させる。古いMOT/MAP、別SHAの成果物、
+いずれかが不一致ならビルドを失敗させる。古いMOT/MAP、別SHAの成果物、
 manifestなしの成果物は正式証跡として扱わない。
 
 ## 8. 実機AWS OTAの証跡と適用範囲

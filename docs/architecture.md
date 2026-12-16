@@ -108,14 +108,15 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 
 ### 2.4 試験の番号を持たない要求
 
-次の要求は、3 つの機能のどれにも属さず、実機の CI の試験を持ちません。理由を付けて残します。
+次の要求には、MQTT・OTA・Fleet Provisioning の 36 試験のテスト番号を割り当てません。
 
-| 要求 | 試験を持たない理由 |
+| 要求 | 確認方法と、テスト番号を割り当てない理由 |
 |---|---|
 | `REQ-13`（repo・文書・ログに認証情報を書かない） | 運用の決まり。CI の側で、認証情報を CI 変数から渡し、image を暗号化して受け渡す（[CI/CD 運用](details/ci-pipeline.md)）。UART の部分だけ `FLEET` で確かめる |
 | `REQ-15`（`r_cellular` の BG96 対応 fork を使う）、`REQ-16`（ベースの版） | 構成の決まり。submodule の参照で決まり、`MQTT`・`OTA`・`FLEET` の RX65N の試験が、その構成で動く事を確かめる |
 | `REQ-17`（TLS 1.3 の再開と 0-RTT） | CI の対象外（[試験仕様](test-specification.md#非対象)） |
-| `REQ-18`（通信の速度）、`REQ-19`（OTA の時間） | 測定であり、合否の試験ではない。測った値は [README](../README.md) と [OTA 性能](details/validation/ota-performance.md) |
+| `REQ-18`（通信の速度） | 36 試験とは別に、CI で [BENCH-01〜36](test-specification.md#条件の一覧) を software と TSIP の両構成で測定する。測定値は [記録ジョブの成果物](test-specification.md#試験結果の置き場) に残す |
+| `REQ-19`（OTA の時間） | 合否の判定には使わない。測定値は [OTA 性能](details/validation/ota-performance.md) |
 | `REQ-22`（36 試験を CI で実行できる）、`REQ-23`（基板の排他と AWS の資源の削除） | CI 自身の決まり。CI のスクリプトの単体試験（`tools/ci/test_rxci*.py`）で確かめる |
 | `REQ-24`（IDT） | CI の対象外（[IDT 検証](details/idt/idt-validation.md)） |
 | `REQ-25`（Maximum Fragment Length の無効化）、`REQ-26`（Tracealyzer と RTT） | 個別の機能で、CI の試験が無い |

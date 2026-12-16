@@ -29,10 +29,9 @@ are compiled into the project. The project now contains:
 The WHD core itself is kept as an external submodule. The Type 1YN
 firmware/NVRAM/CLM source revisions are pinned under
 `../external/type1yn-blobs/sources`, while generated staging files are ignored
-by git and linked into the firmware image. Apply
-`../external/patches/whd-v1.70.0-ccrx-portability.patch` to the WHD submodule
-before building; the patch carries CC-RX packing fixes plus the SDIO CMD52/CMD53
-argument and Function 2 FIFO handling needed for WHD scan/JOIN.
+by git and linked into the firmware image. The pinned WHD fork includes
+the CC-RX and SDIO changes. Use the submodule as checked out. The former
+patch script is retired.
 
 ## Build-time bring-up switches
 
@@ -95,44 +94,22 @@ events and rejects the run if either event reports another protocol version.
 
 ## GitLab hardware CI
 
-The repository pipeline treats the RPi#1 EK-RX671 bench as the `rx671_wifi`
-environment. The jobs are serialized by the
-`ek-rx671-rpi1-hardware` resource group and routed with the
-`dev-ek-rx671` runner tag:
+The child pipeline runs each board test in a single job under the
+`board-rx671` resource group. For example, to run the TLS 1.3 MQTT test
+`rx671:sw:tls13:mqtt`, set `PROFILE=full`, `BOARD=rx671`, `BACKEND=sw`,
+`TLS=tls13` and `FEATURE=mqtt`. To run the 12 AWS IoT tests and the
+communication benchmarks for this board, set only `PROFILE=full` and
+`BOARD=rx671`. See [CI/CD](../../../docs/details/ci-pipeline.md).
 
-| Job | Host | Purpose |
-|---|---|---|
-| `build_rx671_wifi` | Windows CC-RX runner | Generate ignored Wi-Fi/AWS headers, run the e2 studio headless build, and publish `.mot`, `.abs`, and `.map` artifacts. |
-| `flash_rx671_wifi` | RPi#1 | Verify the exact onboard E2OB and SCI6 devices, then program and verify the image while leaving the target reset for observation. |
-| `test_rx671_wifi` | RPi#1 | Open SCI6 first, release the target with RFP CLI, and evaluate startup markers into raw UART and JUnit artifacts. |
-
-`RX671_WIFI_TEST_SCOPE=network` checks `whd_wifi_join=00000000`,
-`WHD bring-up done`, and `FreeRTOS+TCP network up`. The optional `mqtt` scope
-also checks `AWS TLS=0` and `AWS MQTT=0`. Setting
-`RX671_WIFI_REQUIRE_TLS_VERSION=TLSv1.3` additionally fixes the build to TLS
-1.3 and requires `AWS TLS version=TLSv1.3` from the target. If startup reports
-both a WHD IOCTL-ID mismatch and a nonzero `whd_wifi_on` result before any
-network milestone, `test_rx671_wifi` performs one whole-device reset and records
-both attempts in the UART and JUnit artifacts. The recovery is never used for a
-generic timeout, after network progress, or more than once. Feature-branch push pipelines remain
-build-only; RX671-related merge requests and `main` use the network hardware
-scope, while the nightly matrix has separate network, conditional MQTT, and
-conditional TLS 1.3 MQTT rows.
-
-The hardware identifiers are maintained in
-[hardware-config](https://gitlab.saffti.jp/oss/infra/hardware-config): onboard
-E2OB `OBE110024` on J25 USB DEBUG and SCI6 at 921600 bps through
-`/dev/serial/by-id/usb-FTDI_FT230X_Basic_UART_DK0EOSDX-if00-port0`. CI reads
-these values from the non-secret group variables
-`E2L_SERIAL_EK_RX671_E2OB_RPI1` and `UART_PORT_EK_RX671_SCI6_RPI1`; Wi-Fi and
-AWS credentials remain CI/CD inputs and are never committed.
+The hardware jobs use the `dev-ek-rx671` runner tag. Board connections are
+defined in [targets.json](../../../tools/idt/targets.json). CI supplies
+`SAFFTI_001_WIFI_SSID` and `SAFFTI_001_WIFI_PASSPHRASE`.
 
 For the current PC-to-board ping baseline, the same helper also temporarily
 injects `PLATFORM_WLAN_ALLOW_BUS_TO_SLEEP_DELAY_MS=600000`. The WHD v1.70.0
 upstream default is 10 ms; the ping-success run kept the WLAN bus awake because
 the 10 ms sleep timing prevented ARP/ICMP traffic from reaching the SDIO
-Function 2 CMD53 data path reliably on the RX671 bring-up stack. The project
-patch only makes this WHD macro overrideable; the tracked e2 studio project is
+Function 2 CMD53 data path reliably on the RX671 bring-up stack. The pinned WHD fork allows this macro to be overridden. The e² studio project is
 restored after the headless build.
 
 ## Performance tuning knobs
@@ -190,9 +167,8 @@ threshold overrides are also available for targeted experiments:
 processes before restoring `.cproject`, so these temporary defines remain in
 effect until `make` / `ccrx` / `rlink` finish.
 
-The tracked DTC threshold is 64 bytes. This matches the WHD-programmed Function
-2 block size for Type 1YN and avoids falling back to CPU copies for ordinary
-64-byte SDIO block transfers. A 10 MiB TCP smoke run with
+The DTC threshold is 64 bytes. The CC-RX default for Function 2 in the
+pinned WHD fork is 512 bytes per block. A 10 MiB TCP smoke run with
 `SDIO_HOST_CMD53_DTC_MIN_BYTES=64` completed with zero DTC failures and only the
 non-Function/bring-up fallback counters remaining.
 
@@ -258,22 +234,17 @@ The Type 1YN / CYW43439 WHD resources are staged from pinned source
 submodules by `../external/type1yn-blobs/stage_type1yn_blobs.ps1`, then linked
 into code flash by CC-RX `-binary` options:
 
-| Resource | Staged file | Linker section | C symbol | Flash address |
-|---|---|---|---|---:|
-| WLAN firmware | `../external/type1yn-blobs/staging/43439A0.bin` | `TYPE1YN_FW_BLOB` | `g_type1yn_firmware_bin` | `0xFFF00000` |
-| NVRAM | `../external/type1yn-blobs/staging/nvram_1yn.bin` | `TYPE1YN_NVRAM_BLOB` | `g_type1yn_nvram_bin` | `0xFFF80000` |
-| CLM blob | `../external/type1yn-blobs/staging/43439A0.clm_blob` | `TYPE1YN_CLM_BLOB` | `g_type1yn_clm_blob` | `0xFFF90000` |
+| Resource | Staged file | Linker section | C symbol |
+|---|---|---|---|
+| WLAN firmware | `../external/type1yn-blobs/staging/43439A0.bin` | `TYPE1YN_FW_BLOB` | `g_type1yn_firmware_bin` |
+| NVRAM | `../external/type1yn-blobs/staging/nvram_1yn.bin` | `TYPE1YN_NVRAM_BLOB` | `g_type1yn_nvram_bin` |
+| CLM blob | `../external/type1yn-blobs/staging/43439A0.clm_blob` | `TYPE1YN_CLM_BLOB` | `g_type1yn_clm_blob` |
 
 The resource provider in `src/whd_port/whd_port_resource.c` exposes those
-symbols through the WHD resource callback API. The fixed section addresses keep
-the layout compatible with earlier primitive SDIO experiments, but the normal
-J-Link load path now only needs the generated `.mot` file.
-
-These fixed addresses are not safe for dual-bank OTA as-is. See
-[`OTA_FLASH_LAYOUT.md`](OTA_FLASH_LAYOUT.md) for the deterministic
-PASS/FAIL/UNKNOWN gate, the code-flash FWUP header/descriptor reservation,
-the single-owner 8 KiB LittleFS policy, and the unresolved bootloader/layout
-conditions.
+symbols through the WHD resource callback API. The linker places these
+sections after the application in the group starting at `0xFFF00300`.
+The first `0x300` bytes of the main bank are reserved for the FWUP header
+and descriptor. See [OTA flash layout](OTA_FLASH_LAYOUT.md).
 
 Example J-Link Commander flow:
 
@@ -303,7 +274,7 @@ The optional `-FirmwareBin`, `-NvramBin`, and `-ClmBlob` arguments remain
 available for manual override/debug loads, but the normal project image already
 contains the staged resources.
 
-## Temporary interrupt model
+## SDIO interrupt handling
 
 The current WHD SDIO backend is still synchronous and mostly polled. WHD expects
 an SDIO card-interrupt callback to wake its internal thread for control/event
@@ -321,32 +292,10 @@ requests ALP during `whd_bus_sdio_init`, but the current board path has required
 clock data. `WHD_SDIO_PRE_CMD53_CLOCKS=1` keeps that quirk contained in the
 `cyhal_sdio` backend rather than forking WHD.
 
-This is intentionally a bring-up bridge:
+The default path uses SDHI SDACI interrupts. The software timer is optional.
 
-- It keeps the RX671-specific WHD core edits in one external patch instead of
-  copying WHD sources into this repository.
-- It keeps AP JOIN testing possible before the real SDHI interrupt path is
-  fully connected.
-- It must be replaced by SDHI `SDACI` / in-band SDIO interrupt handling for the
-  performance-focused driver path.
+## FreeRTOS+TCP integration
 
-## FreeRTOS+TCP integration boundary
-
-The WHD packet network callback currently counts incoming Ethernet frames and
-releases them immediately. The next integration step is to replace this with a
-FreeRTOS+TCP `NetworkInterface` bridge:
-
-```text
-WHD packet RX callback
-  -> allocate/copy or loan a FreeRTOS+TCP NetworkBufferDescriptor_t
-  -> set pxInterface / pxEndPoint
-  -> send eNetworkRxEvent to the IP task
-
-FreeRTOS+TCP xNetworkInterfaceOutput
-  -> hand pxNetworkBuffer->pucEthernetBuffer to WHD
-  -> release the NetworkBufferDescriptor_t according to xReleaseAfterSend
-```
-
-The bridge should live under `src/network/` first, while the WHD SDIO/RTOS
-port stays under `src/whd_port/`. Keep WHD itself unmodified except for the
-tracked external patch.
+[whd_port_network.c](src/whd_port/whd_port_network.c) submits received
+frames to the IP task with `eNetworkRxEvent`. Its `pfOutput` callback
+passes outgoing frames to `whd_network_send_ethernet_data()`.

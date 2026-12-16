@@ -4,7 +4,7 @@
 
 - 試験は 36 通りです。基板 3 種 × TLS の実装 2 種（software と TSIP）× TLS 1.2 / 1.3 × 機能 3 種（MQTT・OTA・Fleet Provisioning）で、すべて実装済みです。
 - pipeline を手動で起動する時に、変数で実行する試験を選びます。何も選ばなければ、CI のスクリプトの単体試験だけが動きます。基板は使いません。
-- 全体は親 pipeline と子 pipeline の 2 段です。親が子の定義を作って起動し、子が build・基板の試験・後処理を行います。
+- 全体は親 pipeline と子 pipeline の 2 段です。親が子の定義を作って起動し、子がビルド、基板の試験、通信速度の測定、後処理を行います。
 - 基板は 1 枚ずつ専用に使います。同じ基板の試験は同時に 1 本しか動きません。
 - AWS に作った試験用の資源は、試験が終わるたびに削除します。
 
@@ -24,6 +24,8 @@ flowchart LR
         B["build<br/>同時に 5 本まで"]
         T["基板の試験<br/>書込み・設定<br/>・観測・後処理"]
         S["sweep<br/>AWS の試験用資源の削除"]
+        M["通信速度の測定"] --> D["測定結果の記録"]
+        B --> M
         B --> T --> S
     end
     R --> CH
@@ -65,9 +67,9 @@ flowchart LR
 | `PROFILE` | 動くもの |
 |---|---|
 | `check` | 単体試験だけ（基板も build も使わない） |
-| `build` | 単体試験と、すべてのファームウェアの build（基板は使わない） |
+| `build` | 単体試験と、試験用ファームウェアのビルド（ベンチマークと実機試験は対象外） |
 | `smoke` | 単体試験、3 試験に必要な build、基板の 3 試験（各基板の `sw:tls12:mqtt`）、`sweep` |
-| `full` | 単体試験、選んだ試験に必要な build、基板の試験、`sweep`。選択（`BOARD`・`BACKEND`・`TLS`・`FEATURE`・`TEST`）は、この値の時だけ使える。基板の全試験を選択した時は、その基板の[ベンチマーク](#ベンチマークの-project)も試験の後に起動する |
+| `full` | 単体試験、選んだ試験に必要なビルド、基板の試験。基板単位で全試験を選ぶと、既定では同じ子パイプラインで[通信速度](#ベンチマークの-project)も測定する。測定ジョブは必要なビルドと対向の準備が済むと実行できる。基板の試験と測定は同じ基板を同時に使わない |
 | `benchmark` | 単体試験と、ベンチマーク用およびその共用成果物のビルド、速度の計測。基板は `BOARD` で選ぶ |
 | `doctor` | 各 runner で必要なソフトウェアと Python module が利用できるか、AWS へのアクセス権があるかを表示する。基板を操作せず、AWS の資源も変えない |
 
@@ -76,20 +78,22 @@ flowchart LR
 | 目的 | `PROFILE` | 他の変数 | 動く job |
 |---|---|---|---|
 | CI のスクリプトの単体試験だけ | `check` | なし | `check` |
-| 基板なしで、すべてのファームウェアを build | `build` | なし | `check`、試験用 31 種類と互換方式の試作 1 種類の build |
+| 基板なしで試験用ファームウェアをビルド | `build` | なし | `check`、試験用 31 種類と互換方式の試作 1 種類の build |
 | 基板で少数の試験 | `smoke` | なし | `check`、build 6 本、基板の 3 試験、`sweep` |
-| 基板ですべての試験 | `full` | なし | `check`、全 31 種類の build、基板の 36 試験、ベンチマーク、`sweep` |
+| 基板ですべての試験 | `full` | なし | `check`、試験用 31 種類のビルド、基板の 36 試験、ベンチマーク用 10 種類のビルドと 72 通りの測定、`sweep` |
 | 基板ですべての試験（ベンチマークなし） | `full` | `BENCHMARK=false` | `check`、全 31 種類の build、基板の 36 試験、`sweep` |
 | ベンチマークだけ | `benchmark` | `BOARD=rx72n` など | `check`、その基板のベンチマーク |
-| 1 つの基板の試験 | `full` | `BOARD=rx671` | `check`、必要な build、その基板の 12 試験、`sweep` |
+| 1 つの基板の試験 | `full` | `BOARD=rx671` | `check`、必要な build、その基板の 12 試験、通信速度の測定（`BENCHMARK=false` で省略）、`sweep` |
 | 1 種類の試験を全基板で | `full` | `FEATURE=ota`（`BACKEND`・`TLS` も同様） | `check`、必要な build、条件に合う試験、`sweep` |
-| 1 つの試験を 3 回 | `full` | `BOARD=rx72n` `BACKEND=sw` `TLS=tls12` `FEATURE=mqtt` `REPEAT=3` | `check`、build 2 本、基板の試験 3 job（`#1`〜`#3`）、`sweep` |
+| 1 つの試験を 3 回 | `full` | `BOARD=rx72n` `BACKEND=sw` `TLS=tls12` `FEATURE=mqtt` `REPEAT=3` | `check`、build 2 本、基板の試験 3 job（`#1`〜`#3`） |
 | 4 つの選択で書けない選び方 | `full` | `TEST=^rx72n:(sw\|tsip):tls12:ota$`（4 つの選択は `all` のまま） | `check`、必要な build、名前が一致した試験、`sweep` |
 | ファームウェアを作り直して試験 | `full` | `REBUILD=true` | build を再利用せず、すべて作り直す |
 | runner の実行環境と AWS のアクセス権を確認する | `doctor` | なし | `check`、runner ごとの `doctor: …` |
 
 - 4 つの選択（`BOARD`・`BACKEND`・`TLS`・`FEATURE`）は、どれも `all` なら制限なし、値を選べばその値の試験だけを実行します。複数の軸を選べば、すべてに合う試験だけです。
 - 試験の数は、`BOARD` を 1 つ選ぶと 12、`BACKEND` か `TLS` を 1 つ選ぶと 18、`FEATURE` を 1 つ選ぶと 12 です。
+
+RX72N の TSIP 互換方式（試作）は、4 つの選択を `all` のままにして `TEST=^rx72n:compat:tls12:mqtt$` と指定します。両端の `^` と `$` も必要です。`PROFILE=build` ではこの方式のアプリだけをビルドし、`PROFILE=full` では MQTT の実機試験を行います。
 
 ### 止まる組み合わせ
 
@@ -99,7 +103,7 @@ flowchart LR
 |---|---|
 | `PROFILE` が表に無い値 | `plan` が止まる |
 | `BOARD`・`BACKEND`・`TLS`・`FEATURE` が選べる値に無い | `plan` が止まる |
-| `PROFILE` が `full` と `benchmark` 以外で、選択（4 つの選択か `TEST`）を指定 | `plan` が止まる（`PROFILE=full` にするか、選択を戻す） |
+| `PROFILE` が `full` と `benchmark` 以外で試験を選択（上記の互換方式のビルドを除く） | `plan` が止まる（`PROFILE=full` にするか、選択を戻す） |
 | `PROFILE=benchmark` で、`BACKEND`・`TLS`・`FEATURE`・`TEST` を指定 | `plan` が止まる（ベンチマークは基板単位で測定する） |
 | `PROFILE=benchmark` で、速度のベンチマークが無い基板を `BOARD` で指定 | `plan` が止まる（何も測らずに成功に見えるのを防ぐ） |
 | `TEST` と、`all` 以外の 4 つの選択を同時に指定 | `plan` が止まる |
@@ -165,7 +169,7 @@ CI の定義とスクリプトは、次の file に分かれています。何�
 
 ### 今の動き
 
-[`tools/ci/tests.json`](../../tools/ci/tests.json) の `benchmarks` に、ビルドごとの project、固定コミット、BENCH 番号を置きます。速度用のビルドが無い組は `benchmark_unavailable` に置きます。
+[`tools/ci/tests.json`](../../tools/ci/tests.json) の `benchmarks` に、ビルドごとの project、固定コミット、BENCH 番号を置きます。測定結果は [試験仕様の「試験結果の置き場」](../test-specification.md#試験結果の置き場)を参照してください。
 
 ### 組み直す時の決まり
 
@@ -185,9 +189,9 @@ CI の定義とスクリプトは、次の file に分かれています。何�
 
 ビルド 5 枠は一台の Windows Runner 上の実行枠です。共用ソースは子パイプライン番号ごとに同じディスクに置き、枠 2〜5 のビルドからも読み出します。共用ソースの取得と削除は枠 1 で実行し、依存の取得や削除を含めて同時に動く Windows ジョブを 5 本以内にします。各ジョブは共用ソースの複製を編集します。別の Windows 機でビルドする構成を採る場合は、先にソースの渡し方を決めます。
 
-221 の単独 TCP・TLS の速度下限は、この無線 LAN の設備で 212 と同じ考え方にそろえ、親では 22 Mbps とします。有効な測定の値は下限に届かなくても記録します。実機ジョブで値を採取し、記録ジョブは成果物を書いてから下限の判定を返します。2 本の合計速度と公平さは単独 CI の判定を使います。
+221 の `lanbench-tls12` での 1 接続の TCP・TLS 1.2 の速度下限は、この無線 LAN の設備で 212 と同じ考え方にそろえ、親では 22 Mbps とします。有効な測定の値は下限に届かなくても記録します。実機ジョブで値を採取し、記録ジョブは成果物を書いてから下限の判定を返します。2 本の合計速度と公平さは単独 CI の判定を使います。`lanbench-tls13` には親でこの 22 Mbps の下限を適用しません。
 
-221 は枠 4・5 に分けます。それぞれの列の先頭は、その枠の親のビルドを待ちます。後続は、同じ枠の一つ前の 221 のビルドの後に動きます。実機ジョブはビルドがそろい次第、親と同じ `board-rx671` に入ります。
+221 の `lanbench-tls12` と `lanbench-tls13` は、それぞれ枠 4 と枠 5 で、同じ枠の親のビルドが終わってからビルドします。実機ジョブは基板の試験と同じ `board-rx671` を使います。
 
 146 の EC2 対向は親と同じ /oss 共通の OIDC ロールで起動し、子パイプライン番号で追跡して終了処理で破棄します。対向の接続情報と計測用ファームウェアの成果物はジョブ間で渡します。計測結果として公開するのは BENCH 番号・数値・単位・ビルドと実行の識別情報です。 実機ジョブは成否にかかわらず `measurement/diagnostics/` を保存します。秘密鍵、パスワード、トークン、Wi-Fi のパスフレーズなど、認証に使える値を伏せます。時刻、計測のステップ、結果、エラーと、IP・MAC・接続先・機器識別子は診断に残します。失敗時は伏せた後の末尾をジョブのログにも出します。元のログと集計は、基板の既存 File 変数で暗号化できる場合に `diagnostics.zip.enc` に入れます。復号には `tools/ci/protect_secret_artifact.py decrypt`、`--context benchmark-measurement`、`--secret-env` を使います。変数名は RX72N では `AWS_PRIVATE_KEY_RX72N_02`、RX671 では `RX671_EK_AWS_IOT_PRIVATE_KEY_PEM` です。RX671 の計測用ファームウェアは、親と同じ仕組みで暗号化して渡します。
 
@@ -204,7 +208,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 | 146 | `AWS_ROLE_ARN`、`GITLAB_OIDC_TOKEN` | 前者は /oss の保護変数。後者はジョブが発行。ロールの EC2・SSM 権限は実行時に確認 |
 | 212・221 | `SAFFTI_001_WIFI_SSID`、`SAFFTI_001_WIFI_PASSPHRASE`、`RX671_EK_AWS_IOT_PRIVATE_KEY_PEM` | Wi-Fi は /oss 共用。File 変数は親がファームウェア暗号化に既に使う |
 | 221 | `RENESAS_RX671_SECURITY_IP_PROVISION_BLOB_TLS_ROOT_SIGNER_RSA2048_PUBLIC_HEX`、`RENESAS_RX671_SECURITY_IP_PROVISION_BLOB_TLS_CLIENT_RSA2048_PUBLIC_HEX`、`RENESAS_RX671_SECURITY_IP_PROVISION_BLOB_TLS_CLIENT_RSA2048_PRIVATE_HEX` | TSIP の実行時の入力。親の TSIP 試験で参照する名前と同じ |
-| 221 の TLS | `RX671_TSIP_LANBENCH_CLIENT_CERT_PEM` | 221 の File 変数として台帳に記載。project 38 の実機ジョブからの利用可否は要確認 |
+| 221 の TLS | `RX671_TSIP_LANBENCH_CLIENT_CERT_PEM` | RX671 の TSIP の測定ジョブに必要な File 変数。`lanbench-tls12` と `lanbench-tls13` で使用 |
 
 [変数台帳](https://gitlab.saffti.jp/oss/infra/hardware-config/-/blob/main/docs/ci-variables.md)
 
@@ -225,7 +229,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 
 ### build の再利用
 
-ビルドの入力が同じなら、既存のビルド成果物を再利用します。
+試験用のビルドで入力が同じなら、既存のビルド成果物を再利用します。ベンチマークと共用するビルドは毎回作り直します。
 
 - 入力は、commit に入っているファイル（依存する submodule は固定された commit で）、build の名前、`tests.json` の基板の設定、e² studio の command line の場所です。文書（`docs/`・`*.md`）、`.gitlab-ci.yml`、試験や基板側のスクリプトなど、ビルド結果に影響しないファイルは入力に数えません。
 - 再利用するビルド成果物は、build 用 runner の作業用フォルダの `rxci-build-cache` に、入力から作った名前で置きます。読み込み・書き込み・削除を排他し、最後に使った時刻が新しい順に最大 80 件、合計 2 GB まで残します。
@@ -320,9 +324,9 @@ build job の artifact は `out/<build の名前>/` で、`e2studio_build.log`�
 
 この文書は、`PROFILE` を中心にした新しい CI だけを説明します。古い CI の変数（`PIPELINE_PROFILE`、基板ごとの `*_TEST_SCOPE`、`RUN_RX_IDT` など）と job（基板・機能ごとに分かれた `build_…`・`flash_…`・`test_…`）は、この CI にはありません。手動で pipeline を起動する時は、上の変数だけを使います。古い CI の実行時の変数を指定すると、`plan` が変数の名前を出して止まります。警告を出さずに別の範囲の試験を実行しないようにするためです（名前の形は [`tools/ci/rxci.py`](../../tools/ci/rxci.py) の `RETIRED_VARIABLE`）。変更の要約は [Changelog](../../Changelog.md) にあります。
 
-### RX671 単独 TLS SOURCE の対向ログ
+### RX671 TSIP のベンチマークの対向ログ
 
-`rx671:tsip:tls12:tls-source` の UART 観測中だけ、RPi #2 の `eth0` で基板と lanbenchd の間の TCP 5443 を採取する。RPi #1 の Runner から接続し、配線・ネットワーク設定・lanbenchd は操作しない。観測終了で SSH の標準入力を閉じると採取が止まる。対向側にも 360 秒と 4 MiB の上限がある。
+`rx671:tsip:tls12:lanbench-tls12` と `rx671:tsip:tls13:lanbench-tls13` の UART 観測中に、RPi #2 の `eth0` で基板と lanbenchd の間の TCP 5443 を採取する。RPi #1 の Runner から接続し、配線・ネットワーク設定・lanbenchd は操作しない。観測終了で SSH の標準入力を閉じると採取が止まる。対向側にも 360 秒と 4 MiB の上限がある。
 
 `measurement/diagnostics/peer-tcp.tsv` には時刻、送受信元、TCP の seq・ACK・窓などのヘッダー項目を残す。一時 pcap は成果物に含めない。対向が使えない場合の診断は `peer-capture.log` に残る。
 

@@ -1,6 +1,6 @@
-# aws_wifi_rx671_ek
+# aws_wifi_rx671_ek_tsip
 
-This project is the EK-RX671 + Murata Type 1YN Wi-Fi staging project for the
+This project is the EK-RX671 + Murata Type 1YN Wi-Fi application for the
 `iot-reference-rx` FreeRTOS/AWS middleware baseline.
 
 The first committed state intentionally starts from the proven WHD bring-up
@@ -13,7 +13,7 @@ tree:
 - No AP credentials committed; Type 1YN WHD blob source revisions are pinned as
   submodules and generated staging files are ignored
 
-The e2 studio project name is `aws_wifi_rx671_ek`.
+The e2 studio project name is `aws_wifi_rx671_ek_tsip`.
 
 ## Layout
 
@@ -26,13 +26,15 @@ The e2 studio project name is `aws_wifi_rx671_ek`.
 
 ## Current Status
 
-The project is the maintained EK-RX671 + Type 1YN Wi-Fi software baseline.
+This project uses TSIP for TLS on the EK-RX671 + Type 1YN.
 The checked-in e2 studio application and maintenance provisioners use
 `bank.dual`. The OTA helper builds the credential-only provisioner and signed
-baseline/candidate images within this dual-bank configuration. TSIP and TLS 1.3
-OTA remain separate milestones.
+baseline/candidate images within this dual-bank configuration.
+[Pipeline #25245](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25245) passed the RX671 MQTT,
+OTA and Fleet Provisioning tests with both software and TSIP, each using
+TLS 1.2 and 1.3. See [CI settings](../../docs/details/ci-pipeline.md).
 
-Known verified baseline:
+Earlier software bring-up results:
 
 - e2 studio headless build: `aws_wifi_rx671_ek/HardwareDebug`
 - Target image: `e2studio_ccrx/HardwareDebug/aws_wifi_rx671_ek.mot`
@@ -66,9 +68,7 @@ Known verified baseline:
   - ICMP RX counter reached 4 for a 4-packet ping run
   - RX network buffers were allocated and submitted to the FreeRTOS+TCP IP task
 
-The baseline is intended to remain on a dedicated development branch until the
-Wi-Fi throughput path, provisioning, TSIP, and boot-loader variants are
-separated into reviewable milestones.
+The software and TSIP applications share the RX671 boot loader.
 
 ## Tracealyzer Capture Policy
 
@@ -189,9 +189,9 @@ points the next tuning pass toward WHD/SDPCM packet handling, FreeRTOS+TCP
 buffer pressure, and LANBENCH chunk/window alignment before changing the SDHI
 clock again.
 
-The 64-byte DTC threshold is now the default because Type 1YN/WHD programs a
-64-byte Function 2 block size and this setting moved nearly all Function 2
-block transfers out of the CPU fallback path without introducing DTC errors.
+The DTC transfer threshold is 64 bytes. The [pinned WHD fork](https://gitlab.saffti.jp/oss/import/github/infineon/wifi-host-driver/-/blob/13119afc/WiFi_Host_Driver/src/bus_protocols/whd_bus_sdio_wire.h)
+defaults to 512-byte Function 2 blocks with CC-RX. The C heap is 16 KiB
+so that the DTC driver can allocate its vector table.
 `SDHI_DIV_4`, `-SdioUseHighSpeedClock`, and `-SdioHighSpeedDrive` remain useful
 signal-margin experiments. `SDHI_DIV_1` should not be used as a normal tuning
 target with PCLKB=60 MHz; it exceeds the 50 MHz SDIO/Type 1YN/RX671 limit.
@@ -239,14 +239,14 @@ required fixed submodules, checks pristine WHD inputs, validates/stages the
 Type 1YN firmware/NVRAM/CLM blobs, and builds the e2 studio project:
 
 ```powershell
-pwsh -File tools/build_headless_rx671_wifi.ps1
+pwsh -File tools/build_headless_rx671_wifi.ps1 -TlsBackend tsip
 ```
 
 For the hardware-verified AP JOIN / ping baseline, keep the credentials outside
 git and let the headless build script generate the ignored local header:
 
 ```powershell
-pwsh -File tools/build_headless_rx671_wifi.ps1 `
+pwsh -File tools/build_headless_rx671_wifi.ps1 -TlsBackend tsip `
   -WifiConfigFile <wifi-config-file> `
   -AwsIotConfigDir <aws-config-directory> `
   -SoftIrqPollMs 0 `
@@ -299,7 +299,7 @@ while `SOURCE <bytes>` reads the host `DATA <bytes>` header, receives the
 payload, then reads the host `OK` line.
 
 ```powershell
-pwsh -File tools/build_headless_rx671_wifi.ps1 `
+pwsh -File tools/build_headless_rx671_wifi.ps1 -TlsBackend tsip `
   -WifiConfigFile <wifi-config-file> `
   -SkipAwsIotConfig `
   -SoftIrqPollMs 0 `
@@ -328,15 +328,15 @@ pwsh -File tools/build_headless_rx671_wifi.ps1 `
 
 Expected outputs:
 
-- `e2studio_ccrx/HardwareDebug/aws_wifi_rx671_ek.mot`
-- `e2studio_ccrx/HardwareDebug/aws_wifi_rx671_ek.abs`
-- `e2studio_ccrx/HardwareDebug/aws_wifi_rx671_ek.x`
+- `e2studio_ccrx/HardwareDebug/aws_wifi_rx671_ek_tsip.mot`
+- `e2studio_ccrx/HardwareDebug/aws_wifi_rx671_ek_tsip.abs`
+- `e2studio_ccrx/HardwareDebug/aws_wifi_rx671_ek_tsip.x`
 
 The generated `.mot` includes the Type 1YN WHD resources linked into code flash
 by CC-RX `-binary` options. Load the image with J-Link Commander:
 
 ```powershell
-pwsh -File tools/load_rx671_wifi_jlink.ps1 -Run
+pwsh -File tools/load_rx671_wifi_jlink.ps1 -MotFile Projects/aws_wifi_rx671_ek_tsip/e2studio_ccrx/HardwareDebug/aws_wifi_rx671_ek_tsip.mot -Run
 ```
 
 The loader still accepts `-FirmwareBin`, `-NvramBin`, and `-ClmBlob` for
@@ -345,7 +345,7 @@ manual override/debug runs, but they are not required for the normal build.
 ## RX671 OTA artifact build
 
 The checked-in e2 studio project uses `bank.dual` and
-`BSP_CFG_CODE_FLASH_BANK_MODE=0`. Each 1 MiB bank has a 768 KiB application
+`BSP_CFG_CODE_FLASH_BANK_MODE=0`. Each 1 MiB bank has a 960 KiB application
 install area and reserves its final 64 KiB for the boot loader. The normal
 application uses exception/reset vectors `0xFFFEFF80` / `0xFFFEFFFC`.
 
@@ -435,9 +435,9 @@ atomic UART line.
 
 ### Baseline UART transfer flow-control boundary
 
-The boot loader receives and programs the 768 KiB baseline RSU in 32 KiB Code
+The boot loader receives and programs the 960 KiB baseline RSU in 32 KiB Code
 Flash units using two 32 KiB SCI buffers. An unrestricted 921600-bps host
-stream can lap that flash state machine: hardware diagnosis reproduced 23 of
+stream can overrun the flash state machine. With the earlier 768 KiB layout, hardware diagnosis reproduced 23 of
 24 completed writes, stopping at `736/768KB` while the final receive buffer
 remained incomplete.
 
@@ -448,10 +448,10 @@ half as many CPU cycles per received byte; the RX72N continuous-stream timing
 is not a safe cross-target contract.
 
 The host therefore sends one 32 KiB block, waits for the boot loader's
-`(N/768KB)` progress line, and only then sends the next block. That line is
+`(N/960KB)` progress line, and only then sends the next block. That line is
 emitted after the corresponding flash callback completes, so it acts as an
 explicit application-level ACK rather than an arbitrary timing delay. The last
-block must reach `(768/768KB)`, after which the independent `completed
+block must reach `(960/960KB)` (formerly `(768/768KB)`), after which the independent `completed
 installing firmware`, ECDSA scheme, integrity `OK`, lifecycle update, reset,
 and application-jump markers remain mandatory.
 
@@ -465,9 +465,8 @@ is intentionally smaller than the benchmark-oriented 64 KiB default: the
 128 KiB heap profile reached AWS IoT TCP establishment, then exhausted its
 allocator while entering TLS and stopped the scheduler. The larger heap and
 OTA-sized stream preserve RAM headroom for mbedTLS, PKCS #11, and the OTA Agent.
-The formal software OTA profile also pins both the mbedTLS minimum and maximum
-to TLS 1.2, matching the focused CI contract instead of merely asking the host
-analyzer to expect that version.
+The OTA build pins the minimum and maximum TLS version to the value of
+`--tls-version` (`TLSv1.2` or `TLSv1.3`).
 
 The shared MQTT wrapper uses task-notification index 2 and the synchronous
 MQTT Agent subscribe path uses index 3. RX671 therefore fixes
@@ -477,9 +476,9 @@ shared MQTT sources. This is a shared MQTT contract rather than an OTA-only
 override; the failure evidence and RAM boundary are recorded in
 [`OTA_FLASH_LAYOUT.md`](e2studio_ccrx/OTA_FLASH_LAYOUT.md).
 
-The OTA demo also subscribes to the AWS-managed cancellation event
-`$aws/events/job/<jobId>/cancellation_in_progress`. The normal device policy is
-left unchanged: the focused pipeline creates a short-lived policy that grants
+In the earlier focused pipeline, the OTA demo subscribed to the AWS-managed cancellation event
+`$aws/events/job/<jobId>/cancellation_in_progress`. The following policy
+steps describe that pipeline. It creates a short-lived policy that grants
 only `iot:Subscribe` on that exact `topicfilter` ARN and `iot:Receive` on the
 matching exact `topic` ARN, attaches it to the already selected certificate,
 verifies the document and attachment, and then detaches and deletes it in the
@@ -511,7 +510,7 @@ SHA `8d22109f` proved that leaving the request count at its default of three
 could exhaust FreeRTOS heap in the lower RX/TCP/MQTT path immediately after the
 first request, before the application PUBLISH callback. The OTA profile now
 serializes requests at one block, reduces the static event pool from three to
-two buffers, and moves the reclaimed RAM into the 208 KiB FreeRTOS heap. It
+two buffers, and uses a 224 KiB FreeRTOS heap. It
 uses a 240-entry received-block bitmap for the 982,528-byte payload. Incoming stream
 messages are bounds-checked before copying into an event buffer, and the layout
 analyzer rejects drift in all of these effective defines. The block size changes
@@ -521,10 +520,11 @@ At source SHA `ef69d76c`, pipeline #9581 / package job #61342 recorded a
 high-water `0x00058A5B`, and 30,116 bytes of static RAM headroom; both the MQTT
 buffer-fit and OTA runtime-memory-profile gates passed.
 
-Run the same command used by the package job:
+To build the OTA images locally after building the boot loader, run the following command from the repository root.
 
 ```powershell
 python tools/build_rx671_ota_images.py `
+  --tls-backend tsip `
   --baseline-version 0.1.0 `
   --candidate-version 0.1.1 `
   --e2studio $env:E2STUDIO_CLI `
@@ -549,25 +549,12 @@ claim zeroization of every transient copy internal to Python, the serial driver,
 WHD, mbedTLS, or PKCS #11. Data Flash is preserved while the boot loader,
 baseline, and candidate are
 programmed or bank-swapped, so both OTA images use the same provisioned values.
-The final full-chip erase and normal claim-free image program/verify are the
-mandatory device postcondition, independently of AWS resource cleanup. Because
-CI does not byte-read all erased Data Flash, this does not claim direct proof
-that every persistent CSP byte is absent.
-
-The OTA artifact therefore needs neither a credential-bearing firmware variant
-nor `RX671_OTA_ARTIFACT_KEY`: `build/rx671-ota/` is passed directly between CI
-jobs. The preflight job records the pipeline-owned Thing ARN, OTA update ID,
-and exact S3 key before any AWS mutation. The final cleanup job downloads only
-that preflight journal, derives missing live Job/S3 metadata from the exact OTA
-ID, captures the success state, and then verifies deletion of the OTA update,
-IoT Job, S3 object versions, and temporary Thing. A force-cancel or runner power
-loss can still prevent the cleanup job itself from running; in that case retry
-`cleanup_rx671_wifi_ota` while the 30-day preflight artifact is retained.
-
-CI sets that workspace to
-`C:/ai/codex/ws/iot-reference-rx-rx671-ota-2026-04-2`. The short,
-repository-independent path keeps generated e2 studio metadata outside
-OneDrive and avoids Windows path-length sensitivity.
+The current CI builds the OTA bundle in `build/rx671-ota/` and publishes
+the files selected by [rxci_build.py](../../tools/ci/rxci_build.py) under
+`out/rx671/tsip-<tls>/ota/`. The `rx671:tsip:<tls>:ota` job provisions the board,
+installs the baseline and observes the update. Its cleanup erases the chip
+and removes the temporary AWS resources. The board is held in reset.
+See [rxci_board.py](../../tools/ci/rxci_board.py) for the cleanup sequence.
 
 The helper snapshots `.cproject`, the FWUP configuration, and the product-owned
 BSP bank-mode configuration before applying the profile. It restores every snapshot
@@ -585,10 +572,16 @@ reports. The candidate directory also contains
 `aws_wifi_rx671_ek.ota-signature.der`, whose ECDSA P-256 signature is verified
 against that exact OTA transfer payload before publication.
 
+### Earlier software OTA results
+
+In pipeline #9584, `test_rx671_wifi_ota_atomic` and `cleanup_rx671_wifi_ota`
+ran on the same source SHA. The hardware job and cleanup job described below
+belong to that pipeline.
+
 The package job alone does not prove hardware OTA success; it proves only
 artifact generation, flash-layout conformance, provenance, and signature
-self-verification. The fixed-SHA focused hardware
-pipeline #9584 additionally proves blank-Data-Flash provisioning and the full
+self-verification. The fixed-SHA focused hardware pipeline #9584 additionally
+proves blank-Data-Flash provisioning and the full
 software TLS 1.2 AWS OTA transaction from `0.1.0` to `0.1.1`, including
 self-test, image acceptance, OTA success reporting, board parking, and AWS
 cleanup. The primary-image path does not emit the optional
@@ -614,7 +607,7 @@ PASS, and absence of all pipeline-owned resources.
 See [OTA_FLASH_LAYOUT.md](e2studio_ccrx/OTA_FLASH_LAYOUT.md) for the formal
 layout and evidence boundary.
 
-## FreeRTOS+TCP Integration Plan
+## Original FreeRTOS+TCP Integration Plan
 
 The first network goal is DHCP over Wi-Fi after WHD JOIN.
 
@@ -630,6 +623,6 @@ Implementation steps:
 6. Reuse existing MQTT/mbed TLS/coreMQTT project pieces only after IP bring-up
    is stable.
 
-TSIP remains a separate sibling project. The existing RX671 boot-loader sibling
+The software implementation is in the sibling `aws_wifi_rx671_ek` project. The existing RX671 boot-loader sibling
 is consumed by the OTA artifact and hardware flow. The checked-in Wi-Fi
 application, OTA images, and maintenance provisioners all use `bank.dual`.
