@@ -71,6 +71,25 @@ void rxSwitch(const char *event, const char *name)
                 ((unsigned long)name[2] << 8) | (unsigned char)name[3]);
 }
 
+/* Keep the first checks and the last one even outside the burst trace. */
+static volatile unsigned long checks, started, starts[6], durations[6];
+
+void rxLinkBegin(void)
+{
+    started = CMTW0.CMWCNT;
+    MARK("link.in", 0);
+}
+
+void rxLinkEnd(void)
+{
+    unsigned long end = CMTW0.CMWCNT;
+    unsigned long slot = checks < 5 ? checks : 5;
+    MARK("link.out", 0);
+    starts[slot] = started;
+    durations[slot] = end - started;
+    checks++;
+}
+
 static void sendLine(const char *line)
 {
     vSerialPutString((const signed char *)line, (unsigned short)strlen(line));
@@ -97,6 +116,12 @@ static void dump(void *arg)
         if ((i & 7) == 7) vTaskDelay(4);
     }
     sendLine("TRACE END\r\n");
+    while (xTaskGetTickCount() < pdMS_TO_TICKS(21000)) vTaskDelay(pdMS_TO_TICKS(100));
+    for (i = 0; i < 6 && i < checks; i++) {
+        sprintf(line, "PHY %lu %lu %lu\r\n", i == 5 ? checks : i + 1, starts[i], durations[i]);
+        sendLine(line);
+    }
+    sendLine("PHY END\r\n");
     vTaskDelete(NULL);
 }
 

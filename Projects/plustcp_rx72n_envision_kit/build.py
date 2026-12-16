@@ -1,4 +1,5 @@
 """Build the stand-alone DHCP test with CC-RX 3.07 from the two pinned FreeRTOS submodules."""
+import argparse
 import os
 from pathlib import Path
 import subprocess
@@ -8,7 +9,14 @@ from timing_build import instrument
 
 app = Path(__file__).resolve().parent
 root = app.parents[1]
-out = Path(sys.argv[1]).resolve()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("output", type=Path)
+parser.add_argument("--network-interface", type=Path, help="RX NetworkInterface.c from a separate checkout")
+args = parser.parse_args()
+out = args.output.resolve()
+override = args.network_interface.resolve() if args.network_interface else None
+if override and (override.name != "NetworkInterface.c" or not override.is_file()):
+    parser.error("expected the path to RX/NetworkInterface.c")
 out.mkdir(parents=True, exist_ok=True)
 os.chdir(root)
 bin_dir = Path(os.environ.get("CCRX_BIN", r"C:\Program Files (x86)\Renesas\RX\3_7_0\bin"))
@@ -33,7 +41,7 @@ sources = [app.relative_to(root) / "timing.c", app.relative_to(root) / "main.c",
            Path("Common/FreeRTOS_common/network_support/onchip_rx_ether/freertos_ip_hook.c"),
            Path("Demos/cli/serial.c"), Path("Middleware/logging/iot_logging_task_dynamic_buffers.c"),
            port / "port.c", port / "port_asm.src", kernel / "portable/MemMang/heap_5.c",
-           tcp / "portable/BufferManagement/BufferAllocation_2.c", rx / "NetworkInterface.c",
+           tcp / "portable/BufferManagement/BufferAllocation_2.c", override or rx / "NetworkInterface.c",
            rx / "ether_callback.c"]
 sources.extend(kernel / (name + ".c") for name in ("tasks", "queue", "list", "timers", "event_groups", "stream_buffer"))
 sources.extend(sorted(tcp.glob("*.c")))

@@ -48,7 +48,8 @@ def instrument(source, out):
                 'MARK("send.in", pxBufferDescriptor);\nif( xSendEventStructToIPTask( &xRxEvent, 0 ) == pdFALSE )')
         replace("iptraceNETWORK_INTERFACE_RECEIVE();", 'MARK("send.ok", pxBufferDescriptor);\niptraceNETWORK_INTERFACE_RECEIVE();')
         replace("clear_all_ether_rx_discriptors( 1 );", 'MARK("empty", 0);\nclear_all_ether_rx_discriptors( 1 );')
-        around("R_ETHER_LinkProcess( ETHER_CHANNEL_0 );", "link")
+        link = "R_ETHER_LinkProcess( ETHER_CHANNEL_0 );"
+        replace(link, 'rxLinkBegin();\n' + link + '\nrxLinkEnd();')
         replace("pdecode = ( ether_cb_arg_t * ) ectrl;", 'pdecode = ( ether_cb_arg_t * ) ectrl;\nMARK("EINT", pdecode->status_eesr);')
     elif name == "phy.c":
         replace("phy_reg_set(ether_channel, reg_addr, PHY_MII_READ);",
