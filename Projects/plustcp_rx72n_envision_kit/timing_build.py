@@ -29,7 +29,8 @@ def instrument(source, out):
 
     if name == "NetworkInterface.c":
         around("vPrintResourceStats();", "stats")
-        around("ulTaskNotifyTake( pdFALSE, ulMaxBlockTime );", "wait")
+        replace("ulTaskNotifyTake( pdFALSE, ulMaxBlockTime );",
+                'MARK("wait.in", 0);\nMARK("wait.out", ulTaskNotifyTake( pdFALSE, ulMaxBlockTime ));')
         read = "xBytesReceived = R_ETHER_Read_ZC2( ETHER_CHANNEL_0, ( void ** ) &buffer_pointer );"
         assert text.count(read) == 2
         for tag in ["read", "discard"]:

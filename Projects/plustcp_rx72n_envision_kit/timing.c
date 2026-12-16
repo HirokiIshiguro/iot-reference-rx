@@ -7,7 +7,7 @@
 #include <string.h>
 
 #define CAPACITY 4096UL
-#define PER_MS (BSP_PCLKB_HZ / 8UL / 1000UL)
+#define PER_MS ((unsigned long)BSP_PCLKB_HZ / 8UL / 1000UL)
 typedef struct {
     unsigned long time;
     const char *event;
