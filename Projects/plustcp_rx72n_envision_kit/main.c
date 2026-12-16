@@ -1,5 +1,6 @@
 /* Stand-alone RX72N Ethernet receive test. No application traffic after DHCP. */
 #include <string.h>
+#include "timing.h"
 #include "platform.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -91,6 +92,7 @@ void main_task(void *arg)
     R_Pins_Create();
     (void)xSerialPortInitMinimal(BSP_CFG_SCI_UART_TERMINAL_BITRATE, 2048);
     configPRINTF(("RX72N Plus-TCP DHCP, buffers=%u\n", (unsigned)ipconfigNUM_NETWORK_BUFFER_DESCRIPTORS));
+    rxTimingStart();
     configASSERT(FreeRTOS_IPInit(ip, mask, gateway, dns, mac) == pdPASS);
     vTaskDelete(NULL);
 }

@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+sys.dont_write_bytecode = True
+from timing_build import instrument
 
 app = Path(__file__).resolve().parent
 root = app.parents[1]
@@ -26,7 +28,7 @@ includes = [app.relative_to(root), src / "board_config", src / "frtos_config", s
             fit, fit / "r_sci_rx/src", fit / "r_byteq/src"]
 modules = ["r_bsp", "r_config", "general", "r_pincfg", "r_byteq", "r_sci_rx", "r_ether_rx"]
 includes.extend(fit / name for name in modules)
-sources = [app.relative_to(root) / "main.c", src / "application_code/freertos_heap.c",
+sources = [app.relative_to(root) / "timing.c", app.relative_to(root) / "main.c", src / "application_code/freertos_heap.c",
            src / "frtos_startup/freertos_start.c", src / "frtos_startup/freertos_object_init.c",
            Path("Common/FreeRTOS_common/network_support/onchip_rx_ether/freertos_ip_hook.c"),
            Path("Demos/cli/serial.c"), Path("Middleware/logging/iot_logging_task_dynamic_buffers.c"),
@@ -51,7 +53,9 @@ for source in sources:
     obj = out / (source.stem + ".obj")
     assert source.is_file() and obj not in objects, source
     objects.append(obj)
-    opts = ["-lang=c99", "-utf8", "-asmopt=-bank", "-goptimize", "-tfu=intrinsic", "-outcode=utf8",
+    original = source
+    source = instrument(original, out)
+    opts = ["-include=" + str(original.parent), "-lang=c99", "-utf8", "-asmopt=-bank", "-goptimize", "-tfu=intrinsic", "-outcode=utf8",
             "-define=__LITTLE_ENDIAN__,CONFIG_FREERTOS_ASSERT_FAIL_ABORT,CONFIG_USE_PERCEPIO_TRACE_RECORDER=0",
             *("-include=" + str(path) for path in includes)]
     if source.suffix == ".src":
