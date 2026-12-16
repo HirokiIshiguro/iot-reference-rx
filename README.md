@@ -4,8 +4,8 @@
 展開したFreeRTOS / AWS IoT実機検証用フォークです。MQTT、OTA、Fleet Provisioning、
 TSIP（ハードウェア暗号）をGitLab CIで検証します。
 
-ベースはFreeRTOS `202604.00-LTS-rx`、最新リリースは
-[`v202604.00-LTS-rx-1.0.0-saffti-1.5.1`](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/tags/v202604.00-LTS-rx-1.0.0-saffti-1.5.1)です。
+ベースはFreeRTOS `202604.00-LTS-rx`、本書の対象は
+`v202604.00-LTS-rx-1.0.0-saffti-1.6.0`です。
 変更点は[Changelog](Changelog.md)を参照してください。
 
 ## 対応ターゲット
@@ -14,7 +14,10 @@ TSIP（ハードウェア暗号）をGitLab CIで検証します。
 |---|---|---|
 | RX72N Envision Kit | Ethernet | [software](Projects/aws_ether_rx72n_envision_kit/) / [TSIP](Projects/aws_ether_rx72n_envision_kit_tsip/) |
 | CK-RX65N V1 | BG96 Cellular | [software](Projects/aws_bg96_ck_rx65n/) / [TSIP](Projects/aws_bg96_ck_rx65n_tsip/) |
-| EK-RX671 | Murata Type 1YN Wi-Fi | [software](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/mbedtls) / [TSIP](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls) |
+| EK-RX671 | Murata Type 1YN Wi-Fi | [software](Projects/aws_wifi_rx671_ek/) / [TSIP](Projects/aws_wifi_rx671_ek_tsip/) |
+
+RX72Nには[TLS 1.2のTSIP互換方式（試作）](Projects/aws_ether_rx72n_envision_kit_tsip_compat/)もあります。
+この方式のMQTT試験は、通常の36試験とは別に実行します。
 
 RX65N/BG96の通信実装は[`r_cellular`のBG96対応fork](docs/details/cellular/rx65n-cellular.md)です。
 FreeRTOS Cellular Interfaceへの移行は行いません。
@@ -35,11 +38,11 @@ TLSは1.2の測定値で、`software`はソフトウェア暗号、`TSIP hardwar
 | EK-RX671 | Murata Type 1YN Wi-Fi | TLS（software） | 2.250 Mbps | 2.110 Mbps | 同上 |
 | EK-RX671 | Murata Type 1YN Wi-Fi | TLS（TSIP hardware） | 38.633 Mbps | 33.428 Mbps | 同上 |
 | CK-RX65N V1 | BG96 Cellular | TCP | 0.124 Mbps | 0.144 Mbps | [`RX65N@1b9ea826`](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench/-/blob/1b9ea82608efcd4bffcfb2991d4f507faea200fe/README.md#最新性能) |
-| CK-RX65N V1 | BG96 Cellular | TLS（software） | 未測定 | 未測定 | 同上 |
-| CK-RX65N V1 | BG96 Cellular | TLS（TSIP hardware） | 未測定 | 未測定 | 同上 |
+| CK-RX65N V1 | BG96 Cellular | TLS（software） | 0.113 Mbps | 0.132 Mbps | [job #115740](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/115740) |
+| CK-RX65N V1 | BG96 Cellular | TLS（TSIP hardware） | 0.119 Mbps | 0.133 Mbps | [job #115741](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/115741) |
 
 接続媒体、payload、対向、統計方法が異なるため、媒体間の直接比較には使えません。
-RX65N/BG96のTLS throughputとCPU負荷率は未測定で、TCP値から推定していません。
+RX65N/BG96のTLSは、`2f825187`で1接続の送信（`BENCH-17`）と受信（`BENCH-19`）を測定した値です。
 
 ### OTA
 
@@ -55,13 +58,20 @@ AWS IoT MQTT OTA / software TLS 1.2の単発実測です。時間はダウンロ
 
 ## 現在の検証状態
 
-最終更新: 2026-09-01 JST。
+mainの`2f825187`で[夜間の定期実行](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25244)（`PROFILE=full`）を行い、
+[子パイプライン](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25245)の全106ジョブが成功しました。
 
 | 項目 | 状態 |
 |---|---|
-| AWS IoT MQTT / OTA / Fleet Provisioning | 3ターゲット × software / TSIP × TLS 1.2 / 1.3を実機確認済み |
+| AWS IoT MQTT / OTA / Fleet Provisioning | 3基板 × software / TSIP × TLS 1.2 / 1.3 × 3機能の36試験に合格 |
+| 通信速度 | 3基板 × software / TSIP × TCP / TLS 1.2 / TLS 1.3 × 送信 / 受信 × 1接続 / 同方向2接続の72通りを測定 |
 | TLS 1.3 resumption / 0-RTT | 旧構成のLANBENCH対向で全6環境を5回連続確認済み（共通化後のTSIP 0-RTTは未対応） |
-| release tag pipeline | [`#11140`](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/11140) が35/35 job success |
+
+通信速度は子パイプラインの`record benchmark …`ジョブの成果物
+`out/benchmarks/<ビルド名>/records.json`で確認できます。フォルダ名はジョブ名の
+`record benchmark `に続く部分の`:`を`-`に置き換えたものです。
+試験だけを実行する時は`PROFILE=full`と`BENCHMARK=false`、通信速度だけを測る時は
+`PROFILE=benchmark`と`BOARD`を指定します。詳細は[CI/CD運用](docs/details/ci-pipeline.md)を参照してください。
 
 個別セルは[検証結果](docs/details/validation/validation-evidence.md)を参照してください。AWS IoT Coreは
 SessionTicketを発行しないため、resumption / 0-RTTはLANBENCHで確認しています。
