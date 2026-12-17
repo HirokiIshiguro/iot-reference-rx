@@ -65,6 +65,10 @@ out the application messages. */
 #define ipconfigUSE_NETWORK_EVENT_HOOK    1
 #define ipconfigSUPPORT_NETWORK_DOWN_EVENT    1
 
+#ifdef RXCI_RX72N_RECONNECT
+    #define iptraceDHCP_SUCCEEDED( address )    configPRINTF( ( "RX263 DHCP\n" ) )
+#endif
+
 /* Define the number of entries in the ARP cache table. */
 #define ipconfigARP_CACHE_ENTRIES    6
 

@@ -7,6 +7,7 @@ param(
     [int]$E2StudioTimeoutSeconds = 1200,
     [string]$TlsBackend = $(if ($env:RX72N_TLS_BACKEND) { $env:RX72N_TLS_BACKEND } else { "software" }),
     [string]$RequireTlsVersion = $(if ($env:RX72N_REQUIRE_TLS_VERSION) { $env:RX72N_REQUIRE_TLS_VERSION } else { "" }),
+    [switch]$MqttReconnectTest,
     [switch]$Tls13ZeroRtt,
     [switch]$ApplicationOnly
 )
@@ -137,6 +138,17 @@ function Find-Artifacts {
 
 try {
     Remove-Item -Force -LiteralPath $logFile -ErrorAction SilentlyContinue
+    if ($MqttReconnectTest) {
+        if ($normalizedTlsBackend -ne "software") { throw "Reconnect test requires software TLS" }
+        # Restrict the fault injection to this application in the isolated CI checkout.
+        # The finally block restores the original .cproject bytes.
+        $file = Join-Path $projectRoot "$projectsPath/$appProjectName/e2studio_ccrx/.cproject"
+        $xml = [IO.File]::ReadAllText($file)
+        $anchor = '<listOptionValue builtIn="false" value="CONFIG_FREERTOS_ASSERT_FAIL_ABORT"/>'
+        if ([regex]::Matches($xml, [regex]::Escape($anchor)).Count -ne 1) { throw "Missing or ambiguous compiler defines" }
+        $define = '<listOptionValue builtIn="false" value="RXCI_RX72N_RECONNECT=1"/>'
+        [IO.File]::WriteAllText($file, $xml.Replace($anchor, $anchor + $define), [Text.UTF8Encoding]::new($false))
+    }
     if ($useTsipTls13ZeroRttConfig) {
         & (Join-Path $projectRoot "tools\prepare_mbedtls364_tsip_0rtt_build.ps1") `
             -ProjectRoot $projectRoot `

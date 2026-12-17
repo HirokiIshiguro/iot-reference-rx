@@ -420,9 +420,17 @@ static void prvUnsubscribeCommandCallback(MQTTAgentCommandContext_t *pxCommandCo
  *                MQTTPublishInfo_t * pxPublishInfo - deserialized publish information.
  * Return Value : void
  *********************************************************************************************************************/
+#ifdef RXCI_RX72N_RECONNECT
+#include "rx72n_reconnect.inc"
+#endif
+
 static void prvIncomingPublishCallback(void *pvIncomingPublishCallbackContext,
                                        MQTTPublishInfo_t *pxPublishInfo)
 {
+#ifdef RXCI_RX72N_RECONNECT
+    (void)pvIncomingPublishCallbackContext;
+    prvMatchLoopback(pxPublishInfo);
+#else
     static char cTerminatedString[mqttexampleSTRING_BUFFER_LENGTH];
 
     (void)pvIncomingPublishCallbackContext;
@@ -441,6 +449,7 @@ static void prvIncomingPublishCallback(void *pvIncomingPublishCallbackContext,
     }
 
     LogInfo(("Received incoming publish message %s", cTerminatedString));
+#endif
 }
 /**********************************************************************************************************************
  End of function prvIncomingPublishCallback
@@ -713,17 +722,21 @@ void vSimpleSubscribePublishTask(void *pvParameters)
 {
     uint32_t ulTaskNumber = (uint32_t)pvParameters;
     MQTTQoS_t xQoS;
+#ifndef RXCI_RX72N_RECONNECT
     TickType_t xTicksToDelay;
     char cPayloadBuf[mqttexampleSTRING_BUFFER_LENGTH];
+#endif
     char cInTopicBuf[mqttexampleINPUT_TOPIC_BUFFER_LENGTH];
     char cOutTopicBuf[mqttexampleOUTPUT_TOPIC_BUFFER_LENGTH];
     char *sThingName = NULL;
     size_t xInTopicLength = 0UL;
     size_t xOutTopicLength = 0UL;
+#ifndef RXCI_RX72N_RECONNECT
     size_t xPayloadLength = 0UL;
     uint32_t ulPublishCount = 0U;
     uint32_t ulSuccessCount = 0U;
     uint32_t ulFailCount = 0U;
+#endif
     BaseType_t xStatus = pdPASS;
     MQTTStatus_t xMQTTStatus;
 
@@ -814,6 +827,17 @@ void vSimpleSubscribePublishTask(void *pvParameters)
         /*  Assert if the topic buffer is enough to hold the required topic. */
         configASSERT(xOutTopicLength <= mqttexampleOUTPUT_TOPIC_BUFFER_LENGTH);
 
+#ifdef RXCI_RX72N_RECONNECT
+        configPRINTF(("RX263 SUB\n"));
+        if (prvRunReconnectTest(cOutTopicBuf, xOutTopicLength) == pdPASS)
+        {
+            configPRINTF(("RX263 PASS\n"));
+        }
+        else
+        {
+            configPRINTF(("RX263 FAIL publish or link cycle\n"));
+        }
+#else
         /* For a finite number of publishes... */
         for (ulPublishCount = 0UL; ulPublishCount < mqttexamplePUBLISH_COUNT; ulPublishCount++)
         {
@@ -869,6 +893,7 @@ void vSimpleSubscribePublishTask(void *pvParameters)
 
         /* Delete the task if it is complete. */
         LogInfo(("Task %u completed.", ulTaskNumber));
+#endif
     }
     LogInfo(("---------Finish PubSub Demo Task %u---------\r\n", ulTaskNumber));
 
@@ -911,6 +936,9 @@ BaseType_t xStartSimplePubSubTasks(uint32_t ulNumPubsubTasks,
 
     for (ulTaskNum = 0; ulTaskNum < ulNumPubsubTasks; ulTaskNum++)
     {
+#ifdef RXCI_RX72N_RECONNECT
+        if (ulTaskNum != 1U) continue; /* Only the existing QoS 1 loopback topic. */
+#endif
         xResult = xTaskCreate(vSimpleSubscribePublishTask,
                               "PUBSUB",
                               uxStackSize,

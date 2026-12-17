@@ -364,9 +364,11 @@ def mqtt_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
     observe = [sys.executable, TOOLS / "test_mqtt_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
                "--timeout", 600, "--reset-cmd", board.reset_command(), "--reset-timeout", MQTT_RESET_SECONDS]
     observe += require_tls(test)
+    if test.get("reconnect"):
+        observe.append("--reconnect")
     board.run(observe, timeout=700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS, label="observe MQTT on the UART",
               log=logs / "observe.log")
-    if test["backend"] != "compat":
+    if test["backend"] != "compat" and not test.get("reconnect"):
         refuse_unverified_server(registry, board, test, logs)
 
 
@@ -1067,7 +1069,7 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
         unexpected = error
     finally:
         try:
-            if test["board"] == "rx72n" and test.get("backend") == "compat":
+            if test["board"] == "rx72n" and (test.get("backend") == "compat" or test.get("reconnect")):
                 board.park()
             else:
                 board.rest()
