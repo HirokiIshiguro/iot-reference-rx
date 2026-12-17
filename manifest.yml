@@ -10,7 +10,7 @@ dependencies:
       url: "https://github.com/FreeRTOS/FreeRTOS-Kernel.git"
       path: "/Middleware/FreeRTOS/FreeRTOS-Kernel"
   - name: "FreeRTOS-Plus-TCP"
-    version: "release-v4.4.1.saffti-custom.2"
+    version: "release-v4.4.1.saffti-custom.3"
     repository:
       type: "git"
       url: "https://gitlab.saffti.jp/oss/import/github/freertos/FreeRTOS-Plus-TCP.git"

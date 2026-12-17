@@ -63,6 +63,7 @@ out the application messages. */
  * the network goes up and when it goes down.  See also FREERTOS_IP.h for further
  * explanation. */
 #define ipconfigUSE_NETWORK_EVENT_HOOK    1
+#define ipconfigSUPPORT_NETWORK_DOWN_EVENT    1
 
 /* Define the number of entries in the ARP cache table. */
 #define ipconfigARP_CACHE_ENTRIES    6

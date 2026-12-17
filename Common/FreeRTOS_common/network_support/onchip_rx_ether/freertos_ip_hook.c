@@ -19,6 +19,19 @@
 #include "FreeRTOS_IP.h"
 #include "FreeRTOS_Sockets.h"
 
+#if (ipconfigSUPPORT_NETWORK_DOWN_EVENT != 0)
+#include "FreeRTOS_DNS_Cache.h"
+#include "freertos_ip_hook.h"
+
+/* Only the IP task writes this aligned 32-bit value on RX. */
+static volatile uint32_t ulNetworkId;
+
+uint32_t ulEthernetNetworkId(void)
+{
+    return ulNetworkId;
+}
+#endif
+
 /******************************************************************************
 * Function Name: vApplicationIPNetworkEventHook
 * Description  : This function will be called on each network up/down event.
@@ -34,9 +47,32 @@ void vApplicationIPNetworkEventHook(eIPCallbackEvent_t eNetworkEvent)
     uint32_t ulDNSServerAddress;
     char cBuffer[16];
 
+#if (ipconfigSUPPORT_NETWORK_DOWN_EVENT != 0)
+    static uint32_t ulNextId = 1U;
+
+    /* Initialisation and every failed retry can also invoke the down hook. */
+    if ((eNetworkDown == eNetworkEvent) && (ulNetworkId != 0U))
+    {
+        ulNetworkId = 0U;
+#if (ipconfigUSE_DNS != 0) && (ipconfigUSE_DNS_CACHE != 0)
+        FreeRTOS_dnsclear();
+#endif
+    }
+#endif
+
     /* If the network has just come up...*/
     if (eNetworkUp == eNetworkEvent)
     {
+#if (ipconfigSUPPORT_NETWORK_DOWN_EVENT != 0)
+        if (ulNetworkId == 0U)
+        {
+            ulNetworkId = ulNextId++;
+            if (ulNextId == 0U)
+            {
+                ulNextId = 1U;
+            }
+        }
+#endif
         /* Print out the network configuration, which may have come from a DHCP
          * server. */
         FreeRTOS_GetAddressConfiguration(
@@ -56,9 +92,6 @@ void vApplicationIPNetworkEventHook(eIPCallbackEvent_t eNetworkEvent)
 
         FreeRTOS_inet_ntoa(ulDNSServerAddress, cBuffer);
         FreeRTOS_printf(("DNS Server Address: %s\n", cBuffer));
-    }
-    else
-    {
     }
 }
 /*****************************************************************************************
