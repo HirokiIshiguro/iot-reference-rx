@@ -311,12 +311,11 @@ UART の出力行と試験スクリプトの終了コード だけで合否を�
 |---|---|
 | IoT Device Tester（IDT） | CI では実行しません（[README](../README.md)、[IDT 検証](details/idt/idt-validation.md)）。`rxci_board.py` は、基板の UART と書き込み器の設定を `tools/idt/targets.json` から読むだけです |
 | TLS 1.3 の再開（resumption）と 0-RTT | CI は確かめません。確かめる試験スクリプトは、古い CI と一緒に外したので、今はこの repo に有りません。以前の確認の記録は [README](../README.md) と[検証証跡](details/validation/validation-evidence.md) |
-| 通信の性能（throughput） | `tools/run_rx671_tcp_throughput_smoke.py` は在るが、CI の流れから呼びません。観測の step の上限の時間（300〜900 秒）は、打ち切りの時間で、性能の基準ではありません |
 | 複数の TLS 接続の demo の合否 | 上の「試験で判定しない項目」 |
 | OTA で古い版・同じ版を受け取った時の拒否と rollback | 更新用のファームウェアは、基準より高い版だけです。`rollback` の文字列は、失敗の印として扱います |
 | 署名や証明書が不正な時の拒否、Fleet の template の異常など、異常系の試験 | 正常に完了する流れだけです |
 | TLS の版の指定と食い違う接続の拒否 | 見るのは、要求した版で handshake が成功した事です |
-| RX65N の Cellular のドライバ単体の試験 | Cellular は、MQTT・Fleet・OTA の通信路として使うだけです |
+| RX65N の Cellular のドライバ単体の試験 | この CI では、MQTT・Fleet・OTA と通信速度の測定に Cellular を使います |
 | 電源断 | 基板のリセットは、書き込み器（`rfp-cli`）の操作です。電源の入り切りはしません |
 | 長時間の連続運転 | 観測の step の上限は、最大 1,500 秒です |
 
@@ -329,135 +328,94 @@ UART の出力行と試験スクリプトの終了コード だけで合否を�
 
 ## 通信性能のベンチマークの条件の一覧
 
-通信性能のベンチマークで測る条件を、次の 4 つの軸の組み合わせ 36 通りで定めます。この表は、どの条件をどの project が測っているかと、まだ測っていない条件を示します。値は各 project の文書にあります。この表の条件は、この文書の 36 項目の試験には数えません。
+夜の定期実行（`PROFILE=full`）では、次の 36 条件を software と TSIP の両構成で測ります。
+計 72 通りの測定は、AWS IoT の機能を確かめる 36 試験とは別に数えます。
 
-- 回線（基板）: RX72N（Ethernet）・RX65N（Cellular、BG96）・RX671（Wi-Fi、Type 1YN）の 3 通り
-- 通信: TCP・TLS 1.2・TLS 1.3 の 3 通り
-- 向き: SINK（基板から相手へ送る）・SOURCE（相手から基板へ送る）の 2 通り
-- 同時の本数: 1 本・2 本（同じ向きの socket または TLS の session を 2 本同時に流し、合計の速度と 2 本の公平さを見る）の 2 通り
-
-TLS の実装（software・TSIP）は軸に入れず、列で分けます。TCP の条件は暗号を使いませんが、software と TSIP の版で app が違うので、列ごとに書きます。
-
-| 状態 | 意味 |
-|---|---|
-| 計測あり | その project の現行 CI に、速度を測って記録する実行条件がある |
-| 過去に計測 | その project で以前に測った記録が文書にあるが、今の CI は測らない |
-| 無し | 速度を測る実行条件も、過去の記録も確認できない |
+- 基板は RX72N（Ethernet）、RX65N（Cellular、BG96）、RX671（Wi-Fi、Type 1YN）の 3 種類です。
+- 通信は TCP、TLS 1.2、TLS 1.3 の 3 種類です。TCP でも構成ごとにファームウェアが異なります。
+- SINK は基板からの送信、SOURCE は基板での受信です。
+- 各方向で 1 接続と同方向 2 接続を測ります。2 接続では合計速度と公平性の指標を記録します。
 
 ### 条件の一覧
 
-| 条件番号 | 回線（基板） | 通信 | 向き | 同時の本数 | software の版 | TSIP の版 |
-|---|---|---|---|---|---|---|
-| `BENCH-01` | RX72N（Ethernet） | TCP | SINK | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-02` | RX72N（Ethernet） | TCP | SINK | 2 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-03` | RX72N（Ethernet） | TCP | SOURCE | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-04` | RX72N（Ethernet） | TCP | SOURCE | 2 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-05` | RX72N（Ethernet） | TLS 1.2 | SINK | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-06` | RX72N（Ethernet） | TLS 1.2 | SINK | 2 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-07` | RX72N（Ethernet） | TLS 1.2 | SOURCE | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-08` | RX72N（Ethernet） | TLS 1.2 | SOURCE | 2 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls12:speed`） |
-| `BENCH-09` | RX72N（Ethernet） | TLS 1.3 | SINK | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls13:tsip`） |
-| `BENCH-10` | RX72N（Ethernet） | TLS 1.3 | SINK | 2 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls13:tsip`） |
-| `BENCH-11` | RX72N（Ethernet） | TLS 1.3 | SOURCE | 1 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls13:tsip`） |
-| `BENCH-12` | RX72N（Ethernet） | TLS 1.3 | SOURCE | 2 本 | 計測あり（`rx72n:sw:speed`） | 計測あり（`rx72n:tsip:tls13:tsip`） |
-| `BENCH-13` | RX65N（Cellular） | TCP | SINK | 1 本 | 計測あり（`rx65n:sw:tls12:speed`） | 無し |
-| `BENCH-14` | RX65N（Cellular） | TCP | SINK | 2 本 | 無し | 無し |
-| `BENCH-15` | RX65N（Cellular） | TCP | SOURCE | 1 本 | 計測あり（`rx65n:sw:tls12:speed`） | 無し |
-| `BENCH-16` | RX65N（Cellular） | TCP | SOURCE | 2 本 | 無し | 無し |
-| `BENCH-17` | RX65N（Cellular） | TLS 1.2 | SINK | 1 本 | 無し | 無し |
-| `BENCH-18` | RX65N（Cellular） | TLS 1.2 | SINK | 2 本 | 無し | 無し |
-| `BENCH-19` | RX65N（Cellular） | TLS 1.2 | SOURCE | 1 本 | 無し | 無し |
-| `BENCH-20` | RX65N（Cellular） | TLS 1.2 | SOURCE | 2 本 | 無し | 無し |
-| `BENCH-21` | RX65N（Cellular） | TLS 1.3 | SINK | 1 本 | 無し | 無し |
-| `BENCH-22` | RX65N（Cellular） | TLS 1.3 | SINK | 2 本 | 無し | 無し |
-| `BENCH-23` | RX65N（Cellular） | TLS 1.3 | SOURCE | 1 本 | 無し | 無し |
-| `BENCH-24` | RX65N（Cellular） | TLS 1.3 | SOURCE | 2 本 | 無し | 無し |
-| `BENCH-25` | RX671（Wi-Fi） | TCP | SINK | 1 本 | 計測あり（`rx671:sw:tls12:software-all`） | 計測あり（ek-rx671/benchmark/tsip_mbedtls） |
-| `BENCH-26` | RX671（Wi-Fi） | TCP | SINK | 2 本 | 計測あり（`rx671:sw:tls12:software-all`） | 無し |
-| `BENCH-27` | RX671（Wi-Fi） | TCP | SOURCE | 1 本 | 計測あり（`rx671:sw:tls12:software-all`） | 計測あり（ek-rx671/benchmark/tsip_mbedtls） |
-| `BENCH-28` | RX671（Wi-Fi） | TCP | SOURCE | 2 本 | 計測あり（`rx671:sw:tls12:software-all`） | 無し |
-| `BENCH-29` | RX671（Wi-Fi） | TLS 1.2 | SINK | 1 本 | 計測あり（`rx671:sw:tls12:software-all`） | 計測あり（ek-rx671/benchmark/tsip_mbedtls） |
-| `BENCH-30` | RX671（Wi-Fi） | TLS 1.2 | SINK | 2 本 | 計測あり（`rx671:sw:tls12:software-all`） | 計測あり（ek-rx671/benchmark/tsip_mbedtls） |
-| `BENCH-31` | RX671（Wi-Fi） | TLS 1.2 | SOURCE | 1 本 | 計測あり（`rx671:sw:tls12:software-all`） | 計測あり（ek-rx671/benchmark/tsip_mbedtls） |
-| `BENCH-32` | RX671（Wi-Fi） | TLS 1.2 | SOURCE | 2 本 | 計測あり（`rx671:sw:tls12:software-all`） | 計測あり（ek-rx671/benchmark/tsip_mbedtls） |
-| `BENCH-33` | RX671（Wi-Fi） | TLS 1.3 | SINK | 1 本 | 計測あり（`rx671:sw:tls13:software-tls13`） | 無し |
-| `BENCH-34` | RX671（Wi-Fi） | TLS 1.3 | SINK | 2 本 | 計測あり（`rx671:sw:tls13:software-tls13`） | 無し |
-| `BENCH-35` | RX671（Wi-Fi） | TLS 1.3 | SOURCE | 1 本 | 計測あり（`rx671:sw:tls13:software-tls13`） | 無し |
-| `BENCH-36` | RX671（Wi-Fi） | TLS 1.3 | SOURCE | 2 本 | 計測あり（`rx671:sw:tls13:software-tls13`） | 無し |
+software と TSIP の列は、[`tools/ci/tests.json`](../tools/ci/tests.json) の `benchmarks` に登録したビルド名です。
 
-`計測あり` の名前は、速度の計測を登録していれば [`tools/ci/tests.json`](../tools/ci/tests.json) の `benchmarks` の `name` です。登録していなければ project の path で書きます。
+| 条件番号 | 回線（基板） | 通信 | 向き | 同時の本数 | software | TSIP |
+|---|---|---|---|---|---|---|
+| `BENCH-01` | RX72N（Ethernet） | TCP | SINK | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
+| `BENCH-02` | RX72N（Ethernet） | TCP | SINK | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
+| `BENCH-03` | RX72N（Ethernet） | TCP | SOURCE | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
+| `BENCH-04` | RX72N（Ethernet） | TCP | SOURCE | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
+| `BENCH-05` | RX72N（Ethernet） | TLS 1.2 | SINK | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
+| `BENCH-06` | RX72N（Ethernet） | TLS 1.2 | SINK | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
+| `BENCH-07` | RX72N（Ethernet） | TLS 1.2 | SOURCE | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
+| `BENCH-08` | RX72N（Ethernet） | TLS 1.2 | SOURCE | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
+| `BENCH-09` | RX72N（Ethernet） | TLS 1.3 | SINK | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls13:tsip` |
+| `BENCH-10` | RX72N（Ethernet） | TLS 1.3 | SINK | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls13:tsip` |
+| `BENCH-11` | RX72N（Ethernet） | TLS 1.3 | SOURCE | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls13:tsip` |
+| `BENCH-12` | RX72N（Ethernet） | TLS 1.3 | SOURCE | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls13:tsip` |
+| `BENCH-13` | RX65N（Cellular） | TCP | SINK | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
+| `BENCH-14` | RX65N（Cellular） | TCP | SINK | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
+| `BENCH-15` | RX65N（Cellular） | TCP | SOURCE | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
+| `BENCH-16` | RX65N（Cellular） | TCP | SOURCE | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
+| `BENCH-17` | RX65N（Cellular） | TLS 1.2 | SINK | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
+| `BENCH-18` | RX65N（Cellular） | TLS 1.2 | SINK | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
+| `BENCH-19` | RX65N（Cellular） | TLS 1.2 | SOURCE | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
+| `BENCH-20` | RX65N（Cellular） | TLS 1.2 | SOURCE | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
+| `BENCH-21` | RX65N（Cellular） | TLS 1.3 | SINK | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls13:speed` |
+| `BENCH-22` | RX65N（Cellular） | TLS 1.3 | SINK | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls13:speed` |
+| `BENCH-23` | RX65N（Cellular） | TLS 1.3 | SOURCE | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls13:speed` |
+| `BENCH-24` | RX65N（Cellular） | TLS 1.3 | SOURCE | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls13:speed` |
+| `BENCH-25` | RX671（Wi-Fi） | TCP | SINK | 1 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
+| `BENCH-26` | RX671（Wi-Fi） | TCP | SINK | 2 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
+| `BENCH-27` | RX671（Wi-Fi） | TCP | SOURCE | 1 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
+| `BENCH-28` | RX671（Wi-Fi） | TCP | SOURCE | 2 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
+| `BENCH-29` | RX671（Wi-Fi） | TLS 1.2 | SINK | 1 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
+| `BENCH-30` | RX671（Wi-Fi） | TLS 1.2 | SINK | 2 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
+| `BENCH-31` | RX671（Wi-Fi） | TLS 1.2 | SOURCE | 1 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
+| `BENCH-32` | RX671（Wi-Fi） | TLS 1.2 | SOURCE | 2 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
+| `BENCH-33` | RX671（Wi-Fi） | TLS 1.3 | SINK | 1 本 | `rx671:sw:tls13:software-tls13` | `rx671:tsip:tls13:lanbench-tls13` |
+| `BENCH-34` | RX671（Wi-Fi） | TLS 1.3 | SINK | 2 本 | `rx671:sw:tls13:software-tls13` | `rx671:tsip:tls13:lanbench-tls13` |
+| `BENCH-35` | RX671（Wi-Fi） | TLS 1.3 | SOURCE | 1 本 | `rx671:sw:tls13:software-tls13` | `rx671:tsip:tls13:lanbench-tls13` |
+| `BENCH-36` | RX671（Wi-Fi） | TLS 1.3 | SOURCE | 2 本 | `rx671:sw:tls13:software-tls13` | `rx671:tsip:tls13:lanbench-tls13` |
 
 ### 条件の数
 
-| 回線（基板） | 条件 | software の版で計測あり | software の版で過去に計測 | TSIP の版で計測あり | TSIP の版で過去に計測 |
+| 基板 | 条件数 | software | TSIP | 測定数 | ベンチマークのビルド数 |
 |---|---:|---:|---:|---:|---:|
-| RX72N（Ethernet） | 12 | 12 | 0 | 12 | 0 |
-| RX65N（Cellular） | 12 | 2 | 0 | 0 | 0 |
-| RX671（Wi-Fi） | 12 | 12 | 0 | 6 | 0 |
-| 合計 | 36 | 26 | 0 | 18 | 0 |
-
-### 表の補足
-
-- RX72N の TSIP の TLS 1.2 ビルドでは、TCP と TLS を両方向・1 本と 2 本で測ります。
-- RX72N の TLS 1.3（`BENCH-09`〜`BENCH-12`）は、software を 178、TSIP を 190 の `tsip` で測ります。「計測あり」は各 project の現行 CI で速度を測れる事を示します。親の子パイプラインへの接続状況と夜間の対象は [CI/CD 運用](details/ci-pipeline.md#夜の定期実行) にあります。
-- RX671 の `BENCH-30`・`BENCH-32` は同じ向きの TLS 2 本です。221 の `dual-sink-source` は向きが違う 2 本を流すので、表の組み合わせに入りません。
-- RX65N の `rx65n:sw:tls12:speed` は TCP だけを測ります。SOURCE は基板側で受けたデータの速度を記録します。
+| RX72N | 12 | 12 | 12 | 24 | 3 |
+| RX65N | 12 | 12 | 12 | 24 | 3 |
+| RX671 | 12 | 12 | 12 | 24 | 4 |
+| 合計 | 36 | 36 | 36 | 72 | 10 |
 
 ### ベンチマークのビルドの単位
 
-基板と TLS の実装が同じ条件は、一つのファームウェアにまとめます。TLS の版で構成が変わる時だけ、版ごとに分けます。書き込んだ後に、通信（TCP・TLS）・向き・同時の本数を指定して測ります。TCP は対応する TLS 1.2 のビルドで測ります。
+1 行が 1 ビルドです。共用するブートローダや認証情報の書き込み用プログラムは含めません。
+RX72N と RX65N の software は、同じビルドで TLS 1.2 と 1.3 を測ります。
+RX65N の `rx65n:sw:tls12:speed` も TLS 1.3 を含みます。RX671 の software と全基板の TSIP は
+TLS の版ごとに分けます。TCP は TLS 1.2 を含むビルドで測ります。
 
-表の番号はすべて `BENCH-` で始まります。今測っている条件と、これからそのビルドで測る条件を分けて示します。条件の一覧の「無し」は、割り当てが決まっても、測れるようになるまで変えません。ビルド数は、現行 CI で表の速度を測るために要る build job の数です。同じ基板用でも、別々に指定してビルドする種類は足します。
+| 基板 | 実装 | BENCH 番号 | プロジェクト | ビルド名 |
+|---|---|---|---|---|
+| RX72N | software | 01〜12 | [178][bench-178] | `rx72n:sw:speed` |
+| RX72N | TSIP | 01〜08 | [142][bench-142] | `rx72n:tsip:tls12:speed` |
+| RX72N | TSIP | 09〜12 | [190][bench-190] | `rx72n:tsip:tls13:tsip` |
+| RX65N | software | 13〜24 | [146][bench-146] | `rx65n:sw:tls12:speed` |
+| RX65N | TSIP | 13〜20 | [146][bench-146] | `rx65n:tsip:tls12:speed` |
+| RX65N | TSIP | 21〜24 | [146][bench-146] | `rx65n:tsip:tls13:speed` |
+| RX671 | software | 25〜32 | [212][bench-212] | `rx671:sw:tls12:software-all` |
+| RX671 | software | 33〜36 | [212][bench-212] | `rx671:sw:tls13:software-tls13` |
+| RX671 | TSIP | 25〜32 | [221][bench-221] | `rx671:tsip:tls12:lanbench-tls12` |
+| RX671 | TSIP | 33〜36 | [221][bench-221] | `rx671:tsip:tls13:lanbench-tls13` |
 
-| 基板 | TLS の実装・版 | 今測る番号 | これから測る番号 | 今の project・ビルド数 | 現在のビルドを分ける条件 |
-|---|---|---|---|---|---|
-| RX72N | software・1.2 と 1.3 | 01〜12 | — | [178][bench-178]・1 | TCP・TLS 1.2・TLS 1.3 を、両方向と 1 本・2 本で測る |
-| RX72N | TSIP・1.2 | 01〜08 | — | [142][bench-142]・1 | TCP・TLS の両方向と 1 本・2 本を測る。TSIP の保護方式を使う |
-| RX72N | TSIP・1.3 | 09〜12 | — | [190][bench-190]・1（`tsip`） | TLS の構成を変えてビルドする。TLS の両方向・1 本と 2 本を同じファームウェアで測る |
-| RX65N | software・1.2 | 13・15 | 14・16〜20 | [146][bench-146]・1 | TCP の両方向は一つで測る。今は通信相手が変わるとビルドし直す |
-| RX65N | TSIP・1.2 | — | 13〜20 | 無し・0 | — |
-| RX65N | software・1.3 | — | 21〜24 | 無し・0 | — |
-| RX65N | TSIP・1.3 | — | 21〜24 | 無し・0 | — |
-| RX671 | software・1.2 | 25〜32 | — | [212][bench-212]・1（`software-all`） | TCP と TLS 1.2 の両方向・1 本と 2 本を測る |
-| RX671 | TSIP・1.2 | 25・27・29〜32 | 26・28 | [221][bench-221]・5 | TCP の両方向で 1 種類。TLS は向きと本数で 4 種類。1 回の pipeline で指定した 1 種類を作る |
-| RX671 | software・1.3 | 33〜36 | — | [212][bench-212]・1（`software-tls13`） | TLS 1.3 の両方向・1 本と 2 本を測る |
-| RX671 | TSIP・1.3 | — | 33〜36 | 無し・0 | — |
+[CI/CD 運用](details/ci-pipeline.md#夜の定期実行)に従い、比較用の測定は夜の定期実行から除きます。
 
-RX72N の TSIP 互換方式（[282][bench-282]）は、01・03・05・07 と同じ条件を 1 ビルドで測ります。保護方式とは鍵の扱いとビルドするプロジェクトが違います。互換方式は比較用の記録として扱い、条件の数に足しません。190 が出す TCP の参考値も、TCP の条件を重ねて数えません。初回の全体実行では、190 の `software-throughput` が出す 09〜12 の 4 件を 178 と比べます。この 4 件は比較用の記録として扱い、条件の数に足しません。
-
-221 は向きと本数によって、TCP の窓、バッファー、WHD、受信データをその場で復号する設定（インプレース復号）がビルド時に変わります。pipeline の作り方は [CI/CD 運用](details/ci-pipeline.md#ベンチマークの-project) にあります。
-
-#### 目標のビルドと数
-
-全基板で 72 通り（36 条件 × software・TSIP）を測る時は、計 10 本のベンチマーク用ファームウェアを作ります。[親の build の決まり](details/ci-pipeline.md#build)にそろえ、RX72N と RX65N の software は TLS 1.2 と 1.3 を同じビルドで使います。TSIP と RX671 の software は TLS の版ごとに作ります。TCP は、同じ実装の TLS 1.2 を含むビルドで測ります。
-
-| 基板 | TLS の実装・版 | 測る BENCH 番号 | ビルド数 |
-|---|---|---|---:|
-| RX72N | software・1.2 と 1.3 | 01〜12 | 1 |
-| RX72N | TSIP・1.2 | 01〜08 | 1 |
-| RX72N | TSIP・1.3 | 09〜12 | 1 |
-| RX65N | software・1.2 と 1.3 | 13〜24 | 1 |
-| RX65N | TSIP・1.2 | 13〜20 | 1 |
-| RX65N | TSIP・1.3 | 21〜24 | 1 |
-| RX671 | software・1.2 | 25〜32 | 1 |
-| RX671 | software・1.3 | 33〜36 | 1 |
-| RX671 | TSIP・1.2 | 25〜32 | 1 |
-| RX671 | TSIP・1.3 | 33〜36 | 1 |
-| **合計** | | **72 通り** | **10** |
-
-**RX72N の software は 178 の 1 本にまとめました。** 親の Mbed TLS の設定を使い、測る TLS の版を接続ごとに指定します。[178 !25](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/mbedtls/-/merge_requests/25)
-
-**221 の TSIP 1.2 は 5 本から 1 本へまとめます。** まず同じ向きの 2 本を流す 2 種類をまとめます。次に TLS の 1 本と TCP を同じビルドに加えます。段階ごとに窓、バッファー、WHD、インプレース復号の設定を照合します。旧ビルドを対照に、同じ基板・通信相手・転送条件で測り直し、速度と 2 本の公平さ、資源の余裕を確かめます。
-
-| 実行の範囲 | ビルド数 | 内訳 |
-|---|---:|---|
-| 現行の速度計測をすべて個別に実行する | 12 | 44 通りと、190 の比較用 4 件。RX72N は 4、RX65N は 1、RX671 は 7 |
-| 親の子パイプラインの速度計測 | 12 | RX72N 4、RX65N 1、RX671 7。44 通りと比較用 4 件で、記録は計 48 件 |
-| 現行の親の MR | 32 | `PROFILE=build` のビルド数。試験用 31 本と互換方式の試作 1 本。ベンチマークのビルドと測定は含めない |
-| 現行の速度計測 project の MR | 18 | 各 project で 1 回ずつ MR の pipeline を実行した時の自動 build job の合計。190 が 4、146 と 212 が各 1、221 が 12。178 と 142 はそれぞれ手動で起動する build が 1 本。このほか 234 の MR は 1 本 |
-| 目標の速度計測を 1 回実行する | **10** | 72 通り。RX72N は 3、RX65N は 3、RX671 は 4 |
-
-ビルド数は、再利用や再試行の前の job 数です。共用する親の成果物は、目標の 10 本に含めません。現行の 12 本から、190 の比較用を 1 本、221 の統合で 4 本減らし、未測定の条件に要る 3 本を足します。
+- `PROFILE=benchmark` で RX72N を選ぶと、[190][bench-190] の `rx72n:sw:tls13:software-throughput` でも
+  BENCH-09〜12 を測り、[178][bench-178] と比較できます。全基板を選んだ場合は比較用の 1 ビルド・4 件を含め、
+  11 ビルドで 76 件を記録します。条件数は増えません。
+- RX72N の [TSIP 互換方式][bench-282] は、上表の TSIP 保護方式とは別のプロジェクトです。夜の 72 通りには含めません。
+- 通常の MR（`PROFILE=build`）では、試験用 31 種類と RX72N の TSIP 互換方式の試作 1 種類をビルドします。
+  通信速度のベンチマークはビルドも測定も行いません。
 
 ### 対象外
 
@@ -484,6 +442,11 @@ RX72N の TSIP 互換方式（[282][bench-282]）は、01・03・05・07 と同�
 [bench-234]: https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test
 
 ## 試験結果の置き場
+
+- 通信速度は、子パイプラインの `record benchmark <ビルド名>` ジョブの成果物
+  `out/benchmarks/<ビルド名>/records.json` に kbps で記録します。フォルダ名では `:` を `-` に置き換えます。
+  成果物の保存期間は 30 日です。[夜の定期実行 #25244](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25244) の
+  [子パイプライン #25245](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25245) では、10 ジョブで 72 通りを記録しました。
 
 - 試験 job の artifact `out/logs/` に、`junit.xml`（試験の成否と失敗の理由 1 行）があります。14 日間残ります。GitLab の pipeline の画面の Tests に出ます。
 - 観測の UART の全文は `observe.log` です。ほかの file は、[失敗した時に見る file](details/ci-pipeline.md#失敗した時に見る-file)にあります。

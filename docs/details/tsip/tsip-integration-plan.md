@@ -1,5 +1,10 @@
 # TSIP連携取り込み計画
 
+この文書は TSIP を導入した当時の計画です。1.6.0 では RX72N・RX65N・RX671 の 3 基板で
+software と TSIP の両方を使い、TLS 1.2 と 1.3 の MQTT・OTA・Fleet Provisioning を検証します。
+現在の実行手順は [CI/CD 運用](../ci-pipeline.md)、対象と結果は [試験仕様](../../test-specification.md) と
+[夜の定期実行](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25245)を参照してください。
+
 ## 目的
 
 RX72N Envision Kit と CK-RX65N + BG96 のリファレンスアプリで、TLS backend を
@@ -162,7 +167,7 @@ CK-RX65N + BG96はBG96内部TCP/IPへソケット処理を委譲するため、E
 TSIP経路は通常のMR pipelineへ全直積で載せず、focused pipelineとscheduleで段階的に
 厚くする。
 
-現在の定期検証方針:
+導入当時の定期検証方針（以下の変数は旧 CI 用です）
 
 1. software TLSの全体回帰は、毎日03:20 JSTのnightly scheduleで実行する。
    `RX72N_TEST_SCOPE=full`、`RX65N_BG96_TEST_SCOPE=full` とし、MQTT / OTA /

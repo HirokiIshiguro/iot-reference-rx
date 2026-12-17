@@ -78,20 +78,14 @@ python .\tools\ci\check_rx671_bootloader_layout.py `
 
 ## CI と実機 smoke
 
-`build_rx671_bootloader` は CC-RX build、契約テスト、配置検証だけを自動実行し、実機を書き換えません。
+`PROFILE=build` では、`build rx671/common` がブートローダをビルドします。
+`PROFILE=smoke` では、RX671 を含む 3 基板で software TLS 1.2 の MQTT 試験を実行します。
+RX671 だけで起動から MQTT 接続までを確認する場合は、`PROFILE=full`、`BOARD=rx671`、
+`BACKEND=sw`、`TLS=tls12`、`FEATURE=mqtt` を指定します。
+この試験ではチップを消去し、署名者の公開鍵、ブートローダ、アプリを書き込みます。
+旧 CI のブートローダ単体の手動ジョブはありません。[CI/CD 運用](../../docs/details/ci-pipeline.md)
 
-RPi#1 の EK-RX671 を使う場合だけ、pipeline variable `RUN_RX671_BOOTLOADER_SMOKE=true` を指定し、表示された `smoke_rx671_bootloader_manual` を手動開始します。この job は共有ハードウェア lock を取得して E2OB から `.mot` を書き込み、SCI6 で起動と鍵ポリシーを確認します。既定の `RX671_BOOTLOADER_EXPECTED_KEY_STATE=missing-fail-closed` では次を要求します。
-
-```text
-RX secure boot program
-Loading user code signer public key from LittleFS: not found; refusing to boot.
-```
-
-事前に production 公開鍵を LittleFS へ登録した実機では `RX671_BOOTLOADER_EXPECTED_KEY_STATE=found` を指定し、完全な `...: found.` 行を要求します。どちらのモードでも `not found; using built-in key.` を検出すると失敗します。
-
-この manual job は現在の RX671 アプリケーションをブートローダー単体イメージで置き換えるため、自動起動させません。
-
-## 現在のビルド証跡
+## 過去のビルド証跡
 
 2026-11-18 に e2 studio 2026-04.2 / CC-RX V3.07.00 で headless clean build を実行し、0 error で `.mot/.abs/.map` を生成しました。配置検証結果は次のとおりです。
 
@@ -99,4 +93,4 @@ Loading user code signer public key from LittleFS: not found; refusing to boot.
 RX671_BOOTLOADER_LAYOUT_PASS window=0xFFFF0000-0xFFFFFFFF reserved=65536 payload=50948 option_records=8
 ```
 
-`payload` は Code Flash に実データとして格納されるバイト数です。予約領域は 65536 byte です。RPi#1 実機 smoke は manual gate を明示的に起動した pipeline の artifact を正式証跡とします。
+`payload` は Code Flash に実データとして格納されるバイト数です。予約領域は 65536 byte です。旧 CI では、手動で起動したジョブの成果物を RPi#1 の実機 smoke の証跡としていました。

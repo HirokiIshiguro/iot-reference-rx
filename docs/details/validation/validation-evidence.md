@@ -46,6 +46,14 @@ release tag pipeline [#11140](https://gitlab.saffti.jp/oss/import/github/renesas
 
 ## 性能値の正本
 
+1.6.0 の[通信速度の測定条件](../../test-specification.md#条件の一覧)は 36 条件 × 2 構成です。
+[夜の定期実行 #25244](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25244)（`2f825187`）の
+[子パイプライン #25245](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25245) で 72 通りを測定しました。
+README の RX65N/BG96 の TLS 1.2 の値は [software #115740](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/115740) と
+[TSIP #115741](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/115741) の `records.json` の BENCH-17・19 です。
+
+以下の固定測定は、それぞれのリンク先のコミットでの結果です。
+
 - [RX72N/Ether固定測定 `840c6451`](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/benchmark/readme/-/blob/840c64514f2ac55bbe4d7101596f56ae55fde833/README.md)
 - [RX65N/BG96固定測定 `1b9ea826`](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/ck-rx65n/bg96-bench/-/blob/1b9ea82608efcd4bffcfb2991d4f507faea200fe/README.md)
 - [RX671/Type 1YN固定測定 `e247d8fe`](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/readme/-/blob/e247d8fe81e89731062cbf321e5fd12668f397ae/README.md)
