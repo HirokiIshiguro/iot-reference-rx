@@ -906,7 +906,7 @@ class BenchmarkTests(unittest.TestCase):
             self.assertLessEqual(same_lane, {need["job"] for need in job["needs"]})
         for name in ("start benchmark peer", "stop benchmark peer"):
             self.assertEqual(rxci.OIDC, jobs[name]["id_tokens"])
-        self.assertEqual("none", jobs["start benchmark peer"]["artifacts"]["access"])
+        self.assertNotIn("access", jobs["start benchmark peer"]["artifacts"])
 
     def test_cellular_software_registers_all_conditions_and_passes_the_build_credentials(self):
         from rxci_benchmark import normalized_speeds

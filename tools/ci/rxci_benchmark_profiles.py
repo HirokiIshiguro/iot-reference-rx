@@ -216,7 +216,7 @@ def sign(parent, mot, firmware, entry, registry, work):
            log=mot.parents[1] / "sign.log")
     if board == "rx671":
         # The LAN firmware embeds Wi-Fi settings. Use the parent's existing
-        # encrypted-firmware mechanism even though the artifact has access:none.
+        # encrypted-firmware mechanism.
         rxci_build.encrypt_file(rsu, firmware / "app.rsu.enc", rxci_build.image_key(registry, board, "app"))
     else:
         (firmware / "app.rsu").write_bytes(rsu.read_bytes())

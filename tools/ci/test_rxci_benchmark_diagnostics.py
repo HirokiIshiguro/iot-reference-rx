@@ -194,5 +194,5 @@ class BenchmarkDiagnosticsTests(unittest.TestCase):
         for name in summary["benchmarks"]:
             with self.subTest(job=name):
                 self.assertEqual("always", jobs[name]["artifacts"]["when"])
-                self.assertEqual("maintainer", jobs[name]["artifacts"]["access"])
+                self.assertNotIn("access", jobs[name]["artifacts"])
                 self.assertTrue(jobs[name]["artifacts"]["paths"][0].endswith("/measurement/"))
