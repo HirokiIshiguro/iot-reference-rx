@@ -1065,6 +1065,9 @@ void prvMQTTAgentTask(void *pvParameters)
 
             pMqttContext->connectStatus = MQTTNotConnected;
             prvSetMQTTAgentState(MQTT_AGENT_STATE_DISCONNECTED);
+#ifdef RXCI_RX72N_RECONNECT
+            configPRINTF(("RX263 DISCONNECTED %lu\n", (unsigned long)ulConnectionGeneration));
+#endif
 
             if (MQTTSuccess == xMQTTStatus)
             {
@@ -1296,6 +1299,9 @@ static void prvSetMQTTAgentState(MQTTAgentState_t xAgentState)
         (MQTT_AGENT_STATE_CONNECTED != xState))
     {
         ulConnectionGeneration++;
+#ifdef RXCI_RX72N_RECONNECT
+        configPRINTF(("RX263 MQTT %lu\n", (unsigned long)ulConnectionGeneration));
+#endif
     }
     xState = xAgentState;
     (void)xEventGroupClearBits(xStateEventGrp, mqttexampleEVENT_BITS_ALL);

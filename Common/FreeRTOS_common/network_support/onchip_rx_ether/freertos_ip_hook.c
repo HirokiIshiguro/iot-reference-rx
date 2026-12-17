@@ -53,6 +53,9 @@ void vApplicationIPNetworkEventHook(eIPCallbackEvent_t eNetworkEvent)
     /* Initialisation and every failed retry can also invoke the down hook. */
     if ((eNetworkDown == eNetworkEvent) && (ulNetworkId != 0U))
     {
+#ifdef RXCI_RX72N_RECONNECT
+        configPRINTF(("RX263 DOWN %lu\n", (unsigned long)ulNetworkId));
+#endif
         ulNetworkId = 0U;
 #if (ipconfigUSE_DNS != 0) && (ipconfigUSE_DNS_CACHE != 0)
         FreeRTOS_dnsclear();
@@ -67,6 +70,9 @@ void vApplicationIPNetworkEventHook(eIPCallbackEvent_t eNetworkEvent)
         if (ulNetworkId == 0U)
         {
             ulNetworkId = ulNextId++;
+#ifdef RXCI_RX72N_RECONNECT
+            configPRINTF(("RX263 UP %lu\n", (unsigned long)ulNetworkId));
+#endif
             if (ulNextId == 0U)
             {
                 ulNextId = 1U;

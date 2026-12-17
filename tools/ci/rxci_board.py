@@ -276,6 +276,8 @@ def mqtt_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
     observe = [sys.executable, TOOLS / "test_mqtt_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
                "--timeout", 600, "--reset-cmd", board.reset_command()]
     observe += require_tls(test)
+    if test.get("reconnect"):
+        observe.append("--reconnect")
     board.run(observe, timeout=700, label="observe MQTT on the UART", log=logs / "observe.log")
 
 
@@ -750,7 +752,7 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
         failure = str(error)
     finally:
         try:
-            if test["board"] == "rx72n" and test.get("backend") == "compat":
+            if test["board"] == "rx72n" and (test.get("backend") == "compat" or test.get("reconnect")):
                 board.park()
             else:
                 board.rest()

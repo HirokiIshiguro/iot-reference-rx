@@ -150,8 +150,16 @@ def reset_device_via_command(reset_cmd):
     return True
 
 
-def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0):
+def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0, reconnect=False):
     results = {marker["name"]: False for marker in MARKERS}
+    trace = None
+    if reconnect:
+        if __package__:
+            from .ci.rxci_reconnect import ReconnectTrace
+        else:
+            from ci.rxci_reconnect import ReconnectTrace
+        trace = ReconnectTrace()
+        results = {"MQTT link recovery (3 cycles)": False}
     infos = []
     errors = []
     tls_versions = []
@@ -203,7 +211,10 @@ def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0):
                     if any(marker in line for marker in APP_START_MARKERS):
                         app_output_seen = True
 
-                    for marker in MARKERS:
+                    if trace:
+                        trace.feed(line)
+                        results["MQTT link recovery (3 cycles)"] = trace.passed
+                    for marker in (() if trace else MARKERS):
                         if not results[marker["name"]] and marker["pattern"] in line:
                             results[marker["name"]] = True
                             print(f"[MILESTONE] {marker['name']}: {line}")
@@ -224,6 +235,9 @@ def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0):
                             errors.append(line)
                             print(f"[ERROR] {line}")
 
+                if trace and trace.error:
+                    errors.append(trace.error)
+                    break
                 if all(results.values()):
                     break
             else:
@@ -252,6 +266,8 @@ def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0):
         ser.close()
         print(f"Closed {port}")
 
+    if trace and not trace.passed and not trace.error:
+        errors.append("Incomplete reconnect test, expected " + trace.waiting_for)
     return results, infos, errors, tls_versions, total_bytes, total_lines, boot_lines, app_output_seen
 
 
@@ -279,7 +295,12 @@ def main():
                         help="Skip reset and only monitor the current UART stream")
     parser.add_argument("--require-tls-version",
                         help="Require every logged TLS handshake to use exactly this version (and at least one to be logged)")
+    parser.add_argument("--reconnect", action="store_true", help="Require three RX72N PHY/DHCP/MQTT recoveries")
     args = parser.parse_args()
+    if args.reconnect:
+        if args.require_tls_version not in (None, "TLSv1.2"):
+            parser.error("--reconnect requires TLSv1.2")
+        args.require_tls_version = "TLSv1.2"
 
     if args.device_id:
         device = load_device_config(args.device_id)
@@ -307,15 +328,15 @@ def main():
         args.log_baud,
         args.timeout,
         reset_cmd=None if args.no_reset else args.reset_cmd,
-        app_startup_timeout=args.app_startup_timeout,
+        app_startup_timeout=args.app_startup_timeout, reconnect=args.reconnect,
     )
 
     print()
     print("=" * 60)
     print(f"RX total: {total_bytes} bytes / {total_lines} lines")
-    for marker in MARKERS:
-        status = "PASS" if results[marker["name"]] else "FAIL"
-        print(f"[{status}] {marker['name']}")
+    for name, ok in results.items():
+        status = "PASS" if ok else "FAIL"
+        print(f"[{status}] {name}")
     if infos:
         print("Info markers:")
         for line in infos[:5]:
@@ -340,6 +361,12 @@ def main():
         status = "PASS" if tls_ok else "FAIL"
         print(f"[{status}] Required TLS version: {args.require_tls_version}")
 
+    if args.reconnect:
+        if all(results.values()) and tls_ok and "reset command failed" not in errors:
+            print("[PASS] MQTT reconnected and delivered a fresh QoS 1 message after each of three PHY cycles")
+            return 0
+        print("[FAIL] MQTT reconnect evidence incomplete")
+        return 1
     if all(results.values()) and tls_ok:
         print("[PASS] phase8b MQTT baseline verified")
         return 0

@@ -125,7 +125,10 @@ def assume_role(sts, sleep=None, **request) -> dict:
 
 
 RX72N_COMPAT_MQTT = "rx72n:compat:tls12:mqtt"
+RX72N_RECONNECT = "rx72n:sw:tls12:reconnect"
 RX72N_COMPAT_PATTERN = f"^{RX72N_COMPAT_MQTT}$"
+RX72N_RECONNECT_PATTERN = f"^{RX72N_RECONNECT}$"
+EXACT_EXPERIMENTS = (RX72N_COMPAT_PATTERN, RX72N_RECONNECT_PATTERN)
 
 
 def load_registry(path: Path | None = None) -> dict:
@@ -152,6 +155,10 @@ def load_registry(path: Path | None = None) -> dict:
     registry["experimental_tests"] = [{
         "id": "IREF-EXP-226", "name": RX72N_COMPAT_MQTT, "board": "rx72n",
         "backend": "compat", "tls": "tls12", "feature": "mqtt", "ready": True, "smoke": False,
+    }, {
+        "id": "IREF-EXP-263", "name": RX72N_RECONNECT, "board": "rx72n",
+        "backend": "sw", "tls": "tls12", "feature": "mqtt", "ready": True, "smoke": False,
+        "reconnect": True,
     }]
     return registry
 
@@ -180,6 +187,8 @@ def build_variant(test: dict, registry: dict | None = None) -> str:
     A software build serves both TLS versions unless the board compiles the version in
     (software_build_per_tls in tests.json).
     """
+    if test.get("reconnect"):
+        return "rx72n/software/reconnect"
     per_tls = bool(registry and registry["boards"][test["board"]].get("software_build_per_tls"))
     if test["backend"] == "sw":
         backend = f"software-{test['tls']}" if per_tls else "software"
@@ -221,8 +230,8 @@ def build_variants(test: dict, registry: dict | None = None) -> list[str]:
 def select(registry: dict, profile: str, pattern: str) -> tuple[list[dict], list[dict]]:
     """Return (tests to run, tests that matched but are not implemented yet)."""
     tests = registry["tests"]
-    if pattern == RX72N_COMPAT_PATTERN:
-        return registry.get("experimental_tests", []), []
+    if pattern in EXACT_EXPERIMENTS:
+        return [t for t in registry["experimental_tests"] if pattern == f"^{t['name']}$"], []
     if pattern:
         regex = re.compile(pattern)
         matched = [test for test in tests if regex.search(test["name"])]
@@ -426,7 +435,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         names = ", ".join(test["name"] for test in pending)
         raise SystemExit(f"Selected tests are not implemented yet: {names}")
 
-    if profile == "build" and pattern == RX72N_COMPAT_PATTERN:
+    if profile == "build" and pattern in EXACT_EXPERIMENTS:
         variants = [build_variant(test, registry) for test in run]
     elif pattern or profile == "smoke":
         variants = sorted({variant for test in run for variant in build_variants(test, registry)})
@@ -439,7 +448,8 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         # A focused build checks the experiment before any board reservation.
         run = []
         if not pattern:
-            variants.extend(build_variant(test, registry) for test in registry.get("experimental_tests", []))
+            variants.extend(build_variant(test, registry) for test in registry.get("experimental_tests", [])
+                            if not test.get("reconnect"))
 
     bench_entries = [entry for entry in benchmark_entries(registry, profile) if entry["board"] in (benchmarks or [])]
     shared_builds = {variant for entry in bench_entries for variant in benchmark_parent_builds(entry["board"])}
@@ -628,7 +638,7 @@ def command_plan(args: argparse.Namespace) -> int:
             raise SystemExit("PROFILE=benchmark runs the benchmarks of whole boards: choose them with BOARD, "
                              "and leave BACKEND, TLS and FEATURE at all and TEST empty.")
         pattern = ""
-    elif pattern and args.profile != "full" and not (args.profile == "build" and pattern == RX72N_COMPAT_PATTERN):
+    elif pattern and args.profile != "full" and not (args.profile == "build" and pattern in EXACT_EXPERIMENTS):
         raise SystemExit(f"BOARD/BACKEND/TLS/FEATURE or TEST select tests, and only PROFILE=full runs a "
                          f"selection (got PROFILE={args.profile}). Set PROFILE=full, or clear the selection.")
     if args.benchmark not in ("true", "false"):

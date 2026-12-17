@@ -44,6 +44,14 @@ flowchart LR
 - 一覧の正本は [`tools/ci/tests.json`](../../tools/ci/tests.json) で、`python3 tools/ci/rxci.py list` で番号と名前を確かめられます。
 - `PROFILE=smoke` で実行するのは、各基板の `sw:tls12:mqtt` の 3 試験です（`tests.json` の `smoke`）。
 
+### RX72N で LAN 切断後の MQTT 再接続を試す
+
+`PROFILE=full`、`TEST=^rx72n:sw:tls12:reconnect$` を指定し、`BOARD`・`BACKEND`・`TLS`・`FEATURE` は `all` のままにします。ビルドだけなら同じ `TEST` で `PROFILE=build` を選びます。この試験は通常の 36 試験には含みません。
+
+`build rx72n/software/reconnect` だけが `RXCI_RX72N_RECONNECT` を定義します。通常版と同じ方法で基板に認証情報を設定し、主接続の TLS 1.2 と MQTT の再接続を確認します。別の TLS 接続のログを数えないよう、試験版では第 2 接続を起動しません。
+
+`rx72n:sw:tls12:reconnect` は、初回の DHCP・TLS・MQTT 接続と購読の後、QoS 1 で送ったメッセージの PUBACK と同じトピックへの折り返しを確認します。次に PHY を約 20 秒停止し、ネットワークと MQTT の切断、PHY の復帰、DHCP の再取得、TLS と MQTT の再接続、新しいメッセージの送受信を 3 回確認します。起動ごとの乱数と回数でメッセージを識別します。途中の再起動や記録の不足は不合格です。`out/logs/observe.log` の `RX263` の行に経過が残ります。終了時は基板をリセット状態に戻します。
+
 ## pipeline を手動で起動する時の変数
 
 **Build > Pipelines > New pipeline** の画面に、次の変数が既定の値つきで出ます。値はプルダウンで選びます。定義は [`.gitlab-ci.yml`](../../.gitlab-ci.yml) の `variables` です。
