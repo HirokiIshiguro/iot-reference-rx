@@ -62,6 +62,14 @@
 #include "queue.h"
 #include "task.h"
 #include "event_groups.h"
+#include "platform.h"
+#if defined(BSP_MCU_RX72N)
+#include "FreeRTOSIPConfig.h"
+#if (ipconfigSUPPORT_NETWORK_DOWN_EVENT != 0) && (ipconfigUSE_NETWORK_EVENT_HOOK != 0)
+#include "onchip_rx_ether/freertos_ip_hook.h"
+#define MQTT_AGENT_TRACK_ETHERNET_LINK
+#endif
+#endif
 
 /* Demo Specific configs. */
 #include "demo_config.h"
@@ -198,7 +206,13 @@
 /**
  * @brief Socket send timeouts to use.  Specified in milliseconds.
  */
+#ifdef MQTT_AGENT_TRACK_ETHERNET_LINK
+/* Bound one blocking send. coreMQTT retries a zero-byte TLS result within
+ * its own send deadline, checking the connection before each attempt. */
+#define mqttexampleTRANSPORT_SEND_TIMEOUT_MS (1000U)
+#else
 #define mqttexampleTRANSPORT_SEND_TIMEOUT_MS (60000)
+#endif
 
 /**
  * @brief Socket receive timeouts to use.  Specified in milliseconds.
@@ -400,6 +414,29 @@ struct NetworkContext
 
 static NetworkContext_t xNetworkContext;
 
+#ifdef MQTT_AGENT_TRACK_ETHERNET_LINK
+static uint32_t ulNetworkIdAtConnect;
+
+/* Let the agent own TLS cleanup and use its normal error/reconnect path. */
+static int32_t prvEthernetSend(NetworkContext_t *ctx, const void *data, size_t size)
+{
+    if (ulNetworkIdAtConnect != ulEthernetNetworkId())
+    {
+        return -1;
+    }
+    return TLS_FreeRTOS_send(ctx, data, size);
+}
+
+static int32_t prvEthernetRecv(NetworkContext_t *ctx, void *data, size_t size)
+{
+    if (ulNetworkIdAtConnect != ulEthernetNetworkId())
+    {
+        return -1;
+    }
+    return TLS_FreeRTOS_recv(ctx, data, size);
+}
+#endif
+
 /**
  * @brief Global entry time into the application to use as a reference timestamp
  * in the #prvGetTimeMs function. #prvGetTimeMs will always return the difference
@@ -470,8 +507,13 @@ static MQTTStatus_t prvMQTTInit(void)
 
     /* Fill in Transport Interface send and receive function pointers. */
     xTransport.pNetworkContext = &xNetworkContext;
+#ifdef MQTT_AGENT_TRACK_ETHERNET_LINK
+    xTransport.send = prvEthernetSend;
+    xTransport.recv = prvEthernetRecv;
+#else
     xTransport.send = TLS_FreeRTOS_send;
     xTransport.recv = TLS_FreeRTOS_recv;
+#endif
     xTransport.writev = NULL;
 
     /* Initialize MQTT library. */
@@ -652,6 +694,15 @@ static BaseType_t prvCreateTLSConnection(NetworkContext_t *pxNetworkContext)
     uint32_t ulRandomNum = 0;
     do
     {
+#ifdef MQTT_AGENT_TRACK_ETHERNET_LINK
+        /* Do not consume the reconnect backoff while DHCP is still running. */
+        ulNetworkIdAtConnect = ulEthernetNetworkId();
+        while (ulNetworkIdAtConnect == 0U)
+        {
+            vTaskDelay(pdMS_TO_TICKS(100U));
+            ulNetworkIdAtConnect = ulEthernetNetworkId();
+        }
+#endif
         LogInfo(("Creating a TLS connection to %s:%u.",
                  pcBrokerEndpoint,
                  democonfigMQTT_BROKER_PORT));
