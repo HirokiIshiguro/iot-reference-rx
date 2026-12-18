@@ -3,6 +3,7 @@ import os
 import json
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -393,7 +394,45 @@ class BoardRfpLimitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(board, "run") as step, \
                 patch("builtins.print"):
             board.download(Path(folder) / "app.rsu", Path(folder))
-        self.assertEqual(700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS, step.call_args.kwargs["timeout"])
+        download, park = step.call_args_list
+        self.assertEqual(700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS, download.kwargs["timeout"])
+        # The park after the download is a step of its own, with the default limit of one rfp-cli call.
+        self.assertEqual("park", park.kwargs["label"])
+        self.assertNotIn("timeout", park.kwargs)
+
+    def test_plain_download_parks_the_board_and_the_fleet_observer_does_not(self):
+        """The application started by the download must not run into the next step.
+
+        Each later step releases the board with its own reset, which can be late (the host-wide
+        rfp-cli lock). The Fleet observer watches the application started by the download itself.
+        """
+        from unittest.mock import patch
+
+        module = self.board_module()
+        board = module.Board(rxci.load_registry(), "rx671")
+        order = []
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(board, "run", side_effect=lambda command, **kw: order.append(kw["label"])), \
+                patch.object(board, "park", side_effect=lambda: order.append("park")), \
+                patch("builtins.print"):
+            board.download(Path(folder) / "app.rsu", Path(folder))
+            self.assertEqual(["send the signed application over UART", "park"], order)
+            order.clear()
+            board.download(Path(folder) / "app.rsu", Path(folder), fleet_observer=["observer"])
+            self.assertEqual(["install and observe Fleet Provisioning on the UART"], order)
+
+    def test_a_failed_download_does_not_park(self):
+        """A failed step stops the test; the board is parked by the end of the test as before."""
+        from unittest.mock import patch
+
+        module = self.board_module()
+        board = module.Board(rxci.load_registry(), "rx72n")
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(board, "run", side_effect=subprocess.CalledProcessError(1, "download")), \
+                patch.object(board, "park") as park, patch("builtins.print"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                board.download(Path(folder) / "app.rsu", Path(folder))
+        park.assert_not_called()
 
     def test_rx671_wifi_observer_allows_every_reset_attempt(self):
         from unittest.mock import patch

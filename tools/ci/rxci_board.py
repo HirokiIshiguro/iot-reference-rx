@@ -237,7 +237,16 @@ class Board:
         self.download(rsu or app / "app.rsu", logs, fleet_observer=fleet_observer)
 
     def download(self, rsu: Path, logs: Path, *, fleet_observer: list | None = None) -> None:
-        """Send a signed application to the boot loader, which waits for it on the UART."""
+        """Send a signed application to the boot loader, which waits for it on the UART.
+
+        The boot loader starts the application at the end of the download. On the plain path the
+        board is then parked, so that every later step starts from a board held in reset: each of
+        them releases the board with its own reset command, and that reset can be late, because
+        rfp-cli first waits for the host-wide rfp-cli lock. If the application kept running, its
+        output from before that reset would be read as if it came after it. With fleet_observer,
+        the observer watches the application started by the download itself, so the board is left
+        running.
+        """
         command = [sys.executable, TOOLS / "test_uart_download_rx72n.py", "--rsu", rsu,
                    "--port", self.uart, "--baud", self.baud, "--timeout", 420, "--post-tx-wait", 120,
                    "--wait-for-ready", "--ready-timeout", 180 if self.name == "rx65n" else 90,
@@ -247,6 +256,8 @@ class Board:
             command += ["--ack-each-chunk", "--send-chunk-size", 32768, "--ack-prefix", "installing firmware..."]
         if fleet_observer is None:
             self.run(command, timeout=DOWNLOAD_STEP_SECONDS, label="send the signed application over UART", log=logs / "uart-download.log")
+            # A step of its own, with the limit of one rfp-cli call (RFP_SECONDS includes the lock wait).
+            self.park()
         else:
             resets = 1 + RX671_FLEET_APP_RESET_RETRIES  # the download's reset, then one per observer retry
             self.run([*fleet_observer, "--", *command[2:]], timeout=2200 + resets * rxci.RFP_HOST_LOCK_WAIT_SECONDS,
