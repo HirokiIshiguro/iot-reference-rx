@@ -69,28 +69,31 @@ def _verify_git(source, environment, step, *arguments):
 
 def _source_state(source):
     environment = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
-    status = ("status", "--porcelain=v1", "--untracked-files=normal")
-    dirty = _verify_git(source, environment, "working tree", *status, "--ignore-submodules=dirty")
+    # Each status sees one repository only. Its own status reports changes to
+    # its tracked files, untracked files, and moved gitlinks; the contents of an
+    # initialized submodule are checked by that submodule's own status. A
+    # recursive status of one submodule could walk about a hundred nested
+    # repositories and exceed the time limit of one Git call on a busy runner.
+    status = ("status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=dirty")
     error = "Native public signer preparation requires a clean committed source checkout"
-    if dirty.strip():
-        raise SourceVerificationError(error)
-    index = _verify_git(source, environment, "gitlinks", "ls-files", "--stage", "-z")
-    submodules = []
-    for entry in index.split("\0"):
-        if entry.startswith("160000 "):
-            path = source / entry.split("\t", 1)[1]
-            if (path / ".git").exists():
-                submodules.append(path)
 
-    def submodule_status(path):
-        return _verify_git(path, environment, "submodule working tree", *status, "--ignore-submodules=none")
+    def check(path):
+        step = "working tree" if path == source else "submodule working tree"
+        if _verify_git(path, environment, step, *status).strip():
+            raise SourceVerificationError(error)
+        index = _verify_git(path, environment, "gitlinks", "ls-files", "--stage", "-z")
+        submodules = []
+        for entry in index.split("\0"):
+            if entry.startswith("160000 "):
+                submodule = path / entry.split("\t", 1)[1]
+                if (submodule / ".git").exists():
+                    submodules.append(submodule)
+        return submodules
 
-    # Git checks gitlink transitions in the parent status. Check the initialized
-    # submodule working trees (including their nested submodules) independently.
-    if submodules:
-        with ThreadPoolExecutor(max_workers=4) as executor:
-            if any(result.strip() for result in executor.map(submodule_status, submodules)):
-                raise SourceVerificationError(error)
+    pending = [source]
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        while pending:
+            pending = [submodule for found in executor.map(check, pending) for submodule in found]
     head = _verify_git(source, environment, "HEAD", "rev-parse", "HEAD").strip()
     if not re.fullmatch(r"[a-f0-9]{40}", head):
         raise SourceVerificationError(error)
