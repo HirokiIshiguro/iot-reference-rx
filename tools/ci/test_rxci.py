@@ -459,7 +459,9 @@ class ObserverResetLimitTests(unittest.TestCase):
             stack.enter_context(patch.object(module, "endpoint", return_value="fixture.invalid"))
             stack.enter_context(patch.object(module, "tsip_thing", return_value=("FIXTURE", "fixture-thing")))
             stack.enter_context(patch.object(rxci, "aws_session", return_value=MagicMock()))
-            stack.enter_context(patch.dict(sys.modules, {"rxci_aws": MagicMock()}))
+            aws = MagicMock()
+            aws.create_thing.return_value = {"certificate": "fixture", "private_key": "fixture"}
+            stack.enter_context(patch.dict(sys.modules, {"rxci_aws": aws}))
             stack.enter_context(patch.dict(os.environ, environment))
             getattr(module, recipe)(registry, board, test, [Path(folder)] * builds, Path(folder))
             return module, step.call_args_list, module.install_rx671
@@ -510,6 +512,47 @@ class ObserverResetLimitTests(unittest.TestCase):
         # The reset limit goes to the observer, not to the downloader after "--".
         self.assertLess(command.index("--reset-timeout"), command.index("--"))
         self.assertEqual(2200 + (1 + retries) * lock, step.call_args.kwargs["timeout"])
+
+    def test_rx72n_provisioner_allows_the_lock_wait_for_each_attempt(self):
+        lock = rxci.RFP_HOST_LOCK_WAIT_SECONDS
+        for recipe, builds, label in (
+                ("mqtt_rx72n", 2, "provision the device credentials"),
+                ("fleet_rx72n", 2, "provision the claim credentials"),
+                ("ota_rx72n", 3, "provision the device credentials")):
+            with self.subTest(recipe=recipe):
+                _, calls, _ = self.run_recipe("rx72n", recipe, {"backend": "sw", "tls": "tls13"}, builds)
+                command, timeout = self.find(calls, label)
+                # Each attempt runs the reset command (rfp-cli) once.
+                attempts = int(self.value(command, "--attempts"))
+                self.assertEqual(3, attempts)
+                self.assertEqual(400 + attempts * lock, timeout)
+
+    def test_rx65n_bg96_steps_allow_the_lock_wait_for_each_rfp_call(self):
+        lock = rxci.RFP_HOST_LOCK_WAIT_SECONDS
+        test = {"backend": "sw", "tls": "tls13"}
+        _, calls, _ = self.run_recipe("rx65n", "mqtt_rx65n", test)
+        command, timeout = self.find(calls, "provision the device credentials")
+        self.assertIn("--no-reset-after-provision", command)
+        self.assertEqual(400 + lock, timeout)
+        _, timeout = self.find(calls, "start the application")
+        self.assertEqual(120 + lock, timeout)
+        command, timeout = self.find(calls, "observe cellular attach")
+        # verify-mqtt starts the application once, then once more per retry.
+        self.assertEqual(1500 + (1 + int(self.value(command, "--app-reset-retries"))) * lock, timeout)
+
+        _, calls, _ = self.run_recipe("rx65n", "fleet_rx65n", test)
+        _, timeout = self.find(calls, "provision the claim credentials")
+        self.assertEqual(400 + lock, timeout)
+
+        _, calls, _ = self.run_recipe("rx65n", "ota_rx65n", test, builds=3)
+        command, timeout = self.find(calls, "provision the device credentials")
+        self.assertIn("--no-reset-after-provision", command)
+        self.assertEqual(400 + lock, timeout)
+        _, timeout = self.find(calls, "provision the code signing certificate")
+        self.assertEqual(300 + lock, timeout)
+        command, timeout = self.find(calls, "observe the OTA")
+        # Each attempt resets at its start and once more after the activation.
+        self.assertEqual(1100 + 2 * (1 + int(self.value(command, "--app-reset-retries"))) * lock, timeout)
 
     def test_rx671_ota_observer_allows_the_release_and_each_startup_reset(self):
         lock = rxci.RFP_HOST_LOCK_WAIT_SECONDS
