@@ -25,6 +25,9 @@ except ImportError:
 DEFAULT_LOG_PORT = os.environ.get("RX72N_LOG_PORT", os.environ.get("UART_PORT", "COM7"))
 DEFAULT_LOG_BAUD = int(os.environ.get("UART_BAUD_RATE", "921600"))
 DEFAULT_TIMEOUT = 240
+# Seconds allowed for one external reset command. A caller whose rfp-cli first
+# waits for a host-wide lock passes a longer --reset-timeout.
+DEFAULT_RESET_TIMEOUT = 180.0
 TLS_VERSION_RE = re.compile(r"TLS handshake successful: version\s+(\S+)")
 WHD_PRE_NETWORK_RESULT_RE = re.compile(
     r"(?:^|\s)(?:whd_wifi_on|whd_wifi_join|whd_wifi_is_ready_to_transceive)="
@@ -116,7 +119,7 @@ def retryable_startup_failure(errors, results, thing_name, certificate_id):
     )
 
 
-def reset_device_via_command(reset_cmd):
+def reset_device_via_command(reset_cmd, timeout=DEFAULT_RESET_TIMEOUT):
     print(f"Running reset command: {reset_cmd}")
     try:
         result = subprocess.run(
@@ -124,10 +127,10 @@ def reset_device_via_command(reset_cmd):
             shell=True,
             capture_output=True,
             text=True,
-            timeout=180,
+            timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        print("  ERROR: Reset command timed out (180s)")
+        print(f"  ERROR: Reset command timed out ({timeout:g}s)")
         return False
 
     if result.stdout:
@@ -152,7 +155,7 @@ def reset_device_via_command(reset_cmd):
 
 
 def monitor_uart(port, baud, timeout, reset_cmd, progress_callback=None, *,
-                 serial_port=None, initial_buffer=""):
+                 serial_port=None, initial_buffer="", reset_timeout=DEFAULT_RESET_TIMEOUT):
     results = {name: False for name, _ in MARKERS}
     errors = []
     certificate_id = None
@@ -178,7 +181,7 @@ def monitor_uart(port, baud, timeout, reset_cmd, progress_callback=None, *,
     try:
         if serial_port is None:
             ser.reset_input_buffer()
-            if reset_cmd and not reset_device_via_command(reset_cmd):
+            if reset_cmd and not reset_device_via_command(reset_cmd, reset_timeout):
                 errors.append("reset command failed")
 
         start = time.time()
@@ -435,6 +438,8 @@ def main():
     parser.add_argument("--log-baud", type=int, default=DEFAULT_LOG_BAUD)
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
     parser.add_argument("--reset-cmd", required=True)
+    parser.add_argument("--reset-timeout", type=float, default=DEFAULT_RESET_TIMEOUT,
+                        help="Seconds allowed for one reset command; a retry runs it again")
     parser.add_argument("--label", default=os.environ.get("FLEET_TEST_LABEL", "RX72N"))
     parser.add_argument("--summary-json", help="Optional path to write fleet provisioning summary JSON")
     parser.add_argument("--junit-output", help="Optional path to write a JUnit XML report")
@@ -456,6 +461,8 @@ def main():
     require_tls_version = args.require_tls_version.strip()
     if args.minimum_tls_handshakes < 0:
         parser.error("--minimum-tls-handshakes must be zero or greater")
+    if args.reset_timeout <= 0:
+        parser.error("--reset-timeout must be positive")
 
     print("=" * 60)
     print(f"{args.label} Fleet Provisioning Test")
@@ -527,13 +534,14 @@ def main():
                     download_args,
                     on_boot=lambda port, buffered: monitor_uart(
                         *monitor_args, progress_callback=persist_partial,
-                        serial_port=port, initial_buffer=buffered,
+                        serial_port=port, initial_buffer=buffered, reset_timeout=args.reset_timeout,
                     ),
                 )
                 if isinstance(observed, int):
                     raise RuntimeError("Firmware download failed before Fleet Provisioning observation")
             else:
-                observed = monitor_uart(*monitor_args, progress_callback=persist_partial)
+                observed = monitor_uart(*monitor_args, progress_callback=persist_partial,
+                                        reset_timeout=args.reset_timeout)
             results, errors, total_bytes, total_lines, thing_name, certificate_id, tls_versions, tls_events = observed
         except Exception as exc:  # Keep cleanup evidence even when UART access fails.
             results = dict(last_progress_state["results"])

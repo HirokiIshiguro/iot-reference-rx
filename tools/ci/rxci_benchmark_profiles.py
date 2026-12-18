@@ -354,6 +354,8 @@ def check_lanbench_peer(repo, variable, ports=(5001, 5443)):
 
 
 def measure_rx671(repo, logs, board, project, variant, env, fd):
+    from rxci import RFP_HOST_LOCK_WAIT_SECONDS as lock_wait
+
     uart = ["--port", board.uart, "--baud", str(board.baud)]
     interpreter = [sys.executable]
     if project == 221:
@@ -365,21 +367,28 @@ def measure_rx671(repo, logs, board, project, variant, env, fd):
         provision_seconds = int(yaml_string(repo, "RX671_TSIP_PROVISION_TIMEOUT_SECONDS"))
         chunk_size = yaml_string(repo, "RX671_TSIP_PROVISION_CHUNK_SIZE")
         process_timeout = observe_seconds + 30  # Let the observer write its summary and exit.
+        # Both provisioning tools of 221 allow 60 s for one reset command (--reset-timeout default).
+        reset_seconds = lock_wait + 60
         if variant != "tcp":
+            # tools/provision.py resets at most twice (a fresh reset after an expired CLI window).
             invoke(repo, [*interpreter, "tools/provision.py", *uart, "--thing-name", "lanbenchd",
                           "--endpoint", "lanbenchd.local", "--cert", os.environ[CERTIFICATE],
-                          "--cert-only", "--reset-cmd", board.reset_command(), "--reset-after-open", "--no-reset", "--quiet"],
-                   env=env, log=repo / "certificate.log", timeout=300, pass_fds=(fd,))
-        reset = (["--reset-cmd", board.reset_command(), "--provision-if-prepare-fails"] if variant == "tcp" else [])
+                          "--cert-only", "--reset-cmd", board.reset_command(), "--reset-after-open",
+                          "--reset-timeout", str(reset_seconds), "--no-reset", "--quiet"],
+                   env=env, log=repo / "certificate.log", timeout=300 + 2 * lock_wait, pass_fds=(fd,))
+        reset = (["--reset-cmd", board.reset_command(), "--reset-timeout", str(reset_seconds),
+                  "--provision-if-prepare-fails"] if variant == "tcp" else [])
         invoke(repo, [*interpreter, "tools/provision_tsip_over_uart.py", "--target", "rx671",
                       "--root-ca", "lanbenchd", *uart, "--chunk-size", chunk_size, "--timeout", str(provision_seconds),
-                      *reset, "--reset-after"], env=env, log=repo / "provision.log", timeout=400, pass_fds=(fd,))
+                      *reset, "--reset-after"], env=env, log=repo / "provision.log",
+               timeout=400 + (lock_wait if reset else 0), pass_fds=(fd,))
     else:
         # The upstream observer can reset and repeat once on a throughput floor failure.
         observe_seconds = int(yaml_string(repo, "RX671_SOFTWARE_BENCHMARK_THROUGHPUT_TIMEOUT_SECONDS"))
         if observe_seconds <= 0:
             raise ValueError("RX671_SOFTWARE_BENCHMARK_THROUGHPUT_TIMEOUT_SECONDS must be positive")
-        reset_seconds = 30
+        # The lock wait, then the 30 s that this step allowed the reset command itself so far.
+        reset_seconds = lock_wait + 30
         options = ["--profile", variant, "--expected-bytes", yaml_string(repo, "RX671_SOFTWARE_BENCHMARK_BYTES"),
                    "--timeout", str(observe_seconds), "--reset-command", board.reset_command(),
                    "--reset-timeout", str(reset_seconds)]

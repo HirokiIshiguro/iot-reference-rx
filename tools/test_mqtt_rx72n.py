@@ -36,6 +36,9 @@ from device_config_loader import load_device_config
 DEFAULT_LOG_PORT = os.environ.get("RX72N_LOG_PORT", os.environ.get("UART_PORT", "COM7"))
 DEFAULT_LOG_BAUD = int(os.environ.get("UART_BAUD_RATE", "921600"))
 DEFAULT_TIMEOUT = 150
+# Seconds allowed for the external reset command. A caller whose rfp-cli first
+# waits for a host-wide lock passes a longer --reset-timeout.
+DEFAULT_RESET_TIMEOUT = 180.0
 
 MARKERS = [
     {
@@ -113,7 +116,7 @@ def open_serial_port(port, baud):
     return ser
 
 
-def reset_device_via_command(reset_cmd):
+def reset_device_via_command(reset_cmd, timeout=DEFAULT_RESET_TIMEOUT):
     print(f"Running reset command: {reset_cmd}")
     try:
         result = subprocess.run(
@@ -121,10 +124,10 @@ def reset_device_via_command(reset_cmd):
             shell=True,
             capture_output=True,
             text=True,
-            timeout=180,
+            timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        print("  ERROR: Reset command timed out (180s)")
+        print(f"  ERROR: Reset command timed out ({timeout:g}s)")
         return False
     except Exception as e:
         print(f"  ERROR: Reset command failed: {e}")
@@ -150,7 +153,8 @@ def reset_device_via_command(reset_cmd):
     return True
 
 
-def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0):
+def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0,
+                 reset_timeout=DEFAULT_RESET_TIMEOUT):
     results = {marker["name"]: False for marker in MARKERS}
     infos = []
     errors = []
@@ -171,7 +175,7 @@ def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0):
 
         if reset_cmd:
             print("Issuing external reset while keeping log UART open...")
-            if not reset_device_via_command(reset_cmd):
+            if not reset_device_via_command(reset_cmd, reset_timeout):
                 errors.append("reset command failed")
 
         start = time.time()
@@ -275,6 +279,8 @@ def main():
                         help="Seconds to wait for application UART output after bootloader jump (0 disables)")
     parser.add_argument("--reset-cmd",
                         help="External reset command to execute while the log port is open")
+    parser.add_argument("--reset-timeout", type=float, default=DEFAULT_RESET_TIMEOUT,
+                        help=f"Seconds allowed for the reset command (default: {DEFAULT_RESET_TIMEOUT:g})")
     parser.add_argument("--no-reset", action="store_true",
                         help="Skip reset and only monitor the current UART stream")
     parser.add_argument("--require-tls-version",
@@ -291,6 +297,8 @@ def main():
 
     if not args.no_reset and not args.reset_cmd:
         parser.error("--reset-cmd is required unless --no-reset is specified")
+    if args.reset_timeout <= 0:
+        parser.error("--reset-timeout must be positive")
 
     print("=" * 60)
     print("phase8b MQTT Connectivity Test")
@@ -308,6 +316,7 @@ def main():
         args.timeout,
         reset_cmd=None if args.no_reset else args.reset_cmd,
         app_startup_timeout=args.app_startup_timeout,
+        reset_timeout=args.reset_timeout,
     )
 
     print()
