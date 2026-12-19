@@ -301,7 +301,6 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
         "script": [*RUNNER_PREPARE, f"python {BENCHMARK_TOOL} prepare"],
         "after_script": RUNNER_CLEANUP,
     }
-    builds = []
     measurements = []
     tsip_tail = {}
     tsip_index = 0
@@ -309,7 +308,6 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
         name, board = entry["name"], entry["board"]
         build = f"build benchmark {name}"
         measure = f"measure benchmark {name}"
-        builds.append(build)
         measurements.append(measure)
         output = f"out/benchmarks/{name.replace(':', '-')}"
         dependencies = [{"job": source_job, "artifacts": False}]
