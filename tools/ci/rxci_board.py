@@ -21,11 +21,49 @@ from pathlib import Path
 from types import SimpleNamespace
 from xml.sax.saxutils import escape, quoteattr
 
+import rxci
 from rxci_benchmark_diagnostics import redact_text
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
-RFP_SECONDS = 300          # one rfp-cli command; the slowest measured one takes 54 s
+RFP_COMMAND_SECONDS = 300  # one rfp-cli command itself; the slowest measured one takes 54 s
+# One rfp-cli call: the wait for the host-wide rfp-cli lock, then the command itself.
+RFP_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + RFP_COMMAND_SECONDS
+# One reset of tools/ci/test_rx671_wifi_uart.py: the lock wait, then its own reset limit (--reset-timeout default 90 s).
+WIFI_UART_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 90
+WIFI_UART_SECONDS = 300    # its --timeout, the UART observation after each reset
+WIFI_UART_ATTEMPTS = 2     # --startup-retries 1 allows a second reset
+# The step allows every attempt, plus the 110 s the step had beyond one attempt (500 - 90 - 300).
+WIFI_UART_STEP_SECONDS = WIFI_UART_ATTEMPTS * (WIFI_UART_RESET_SECONDS + WIFI_UART_SECONDS) + 110
+# One rfp-cli call of tools/provision_rx671_ota.py: the lock wait, then its own limit
+# (--rfp-timeout default, tools/rx671_ota_host.py DEFAULT_RFP_TIMEOUT = 120 s). It calls rfp-cli four times.
+PROVISIONER_RFP_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 120
+PROVISIONER_STEP_SECONDS = 900 + 4 * rxci.RFP_HOST_LOCK_WAIT_SECONDS
+# tools/test_uart_download_rx72n.py runs the reset command once, without a limit of its own.
+DOWNLOAD_STEP_SECONDS = 700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS
+# One reset of the UART observers: the lock wait, then the observer's own limit (its --reset-timeout default).
+MQTT_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 180    # tools/test_mqtt_rx72n.py
+FLEET_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 180   # tools/test_fleet_rx72n.py, once per attempt
+OTA_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 300     # tools/test_ota.py
+# One rfp-cli call of tools/test_rx671_ota.py: the lock wait, then its own limit (--rfp-timeout default,
+# tools/rx671_ota_host.py DEFAULT_RFP_TIMEOUT = 120 s). It calls rfp-cli once, plus once per startup reset.
+RX671_OTA_RFP_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 120
+RX671_OTA_STARTUP_RESETS = 2
+# The RX671 Fleet observer takes over from the download, which resets once; each retry resets once more.
+RX671_FLEET_APP_RESET_RETRIES = 2
+# tools/provision_rx72n.py runs its --reset-cmd (rfp-cli) once per attempt, without a limit of its own.
+RX72N_PROVISION_ATTEMPTS = 3
+RX72N_PROVISION_STEP_SECONDS = 400 + RX72N_PROVISION_ATTEMPTS * rxci.RFP_HOST_LOCK_WAIT_SECONDS
+# The CK-RX65N BG96 tools (tools/bg96_*.py) call rfp-cli without a limit of their own; the step limits count the calls.
+# provision-mqtt (with --no-reset-after-provision) and provision-fleet start the application once.
+BG96_PROVISION_STEP_SECONDS = 400 + rxci.RFP_HOST_LOCK_WAIT_SECONDS
+BG96_RESET_APP_STEP_SECONDS = 120 + rxci.RFP_HOST_LOCK_WAIT_SECONDS              # reset-app: one call
+BG96_OTA_PREPARE_STEP_SECONDS = 300 + rxci.RFP_HOST_LOCK_WAIT_SECONDS            # tools/bg96_ota_prepare.py: one call
+BG96_APP_RESET_RETRIES = 2
+# verify-mqtt starts the application once, then once more per retry.
+BG96_VERIFY_MQTT_STEP_SECONDS = 1500 + (1 + BG96_APP_RESET_RETRIES) * rxci.RFP_HOST_LOCK_WAIT_SECONDS
+# tools/bg96_ota_monitor.py resets at the start of each attempt and once more after the activation.
+BG96_OTA_MONITOR_STEP_SECONDS = 1100 + 2 * (1 + BG96_APP_RESET_RETRIES) * rxci.RFP_HOST_LOCK_WAIT_SECONDS
 # Start and size of one bank of the dual-bank code flash (tools/idt/public_signer_provision.py LAYOUTS).
 BANK = {"rx72n-ethernet": (0xFFE00000, 0x200000), "rx65n-bg96": (0xFFF00000, 0x100000),
         "rx671-wifi": (0xFFF00000, 0x100000)}
@@ -199,7 +237,16 @@ class Board:
         self.download(rsu or app / "app.rsu", logs, fleet_observer=fleet_observer)
 
     def download(self, rsu: Path, logs: Path, *, fleet_observer: list | None = None) -> None:
-        """Send a signed application to the boot loader, which waits for it on the UART."""
+        """Send a signed application to the boot loader, which waits for it on the UART.
+
+        The boot loader starts the application at the end of the download. On the plain path the
+        board is then parked, so that every later step starts from a board held in reset: each of
+        them releases the board with its own reset command, and that reset can be late, because
+        rfp-cli first waits for the host-wide rfp-cli lock. If the application kept running, its
+        output from before that reset would be read as if it came after it. With fleet_observer,
+        the observer watches the application started by the download itself, so the board is left
+        running.
+        """
         command = [sys.executable, TOOLS / "test_uart_download_rx72n.py", "--rsu", rsu,
                    "--port", self.uart, "--baud", self.baud, "--timeout", 420, "--post-tx-wait", 120,
                    "--wait-for-ready", "--ready-timeout", 180 if self.name == "rx65n" else 90,
@@ -208,9 +255,12 @@ class Board:
         if self.name in ("rx65n", "rx671"):
             command += ["--ack-each-chunk", "--send-chunk-size", 32768, "--ack-prefix", "installing firmware..."]
         if fleet_observer is None:
-            self.run(command, timeout=700, label="send the signed application over UART", log=logs / "uart-download.log")
+            self.run(command, timeout=DOWNLOAD_STEP_SECONDS, label="send the signed application over UART", log=logs / "uart-download.log")
+            # A step of its own, with the limit of one rfp-cli call (RFP_SECONDS includes the lock wait).
+            self.park()
         else:
-            self.run([*fleet_observer, "--", *command[2:]], timeout=2200,
+            resets = 1 + RX671_FLEET_APP_RESET_RETRIES  # the download's reset, then one per observer retry
+            self.run([*fleet_observer, "--", *command[2:]], timeout=2200 + resets * rxci.RFP_HOST_LOCK_WAIT_SECONDS,
                      label="install and observe Fleet Provisioning on the UART", log=logs / "observe.log")
 
 
@@ -263,9 +313,9 @@ def mqtt_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
                  "--cert", required_file(board.config["certificate_variable"]),
                  *private_key_arguments(board, test),
                  "--reset-cmd", board.reset_command(), "--reset-after-open", "--boot-wait", 12,
-                 "--cli-timeout", 25, "--attempts", 3, "--no-reset",
+                 "--cli-timeout", 25, "--attempts", RX72N_PROVISION_ATTEMPTS, "--no-reset",
                  "--summary-json", logs / "provision_summary.json"]
-    board.run(provision, timeout=400, label="provision the device credentials")
+    board.run(provision, timeout=RX72N_PROVISION_STEP_SECONDS, label="provision the device credentials")
     if test["backend"] == "compat":
         board.run([sys.executable, TOOLS / "provision_tsip_over_uart.py", "--target", board.name,
                    "--port", board.uart, "--baud", board.baud, "--no-enter-cli", "--skip-prepare",
@@ -274,9 +324,10 @@ def mqtt_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
     else:
         provision_tsip_keys(board, test, reset_after=True)
     observe = [sys.executable, TOOLS / "test_mqtt_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
-               "--timeout", 600, "--reset-cmd", board.reset_command()]
+               "--timeout", 600, "--reset-cmd", board.reset_command(), "--reset-timeout", MQTT_RESET_SECONDS]
     observe += require_tls(test)
-    board.run(observe, timeout=700, label="observe MQTT on the UART", log=logs / "observe.log")
+    board.run(observe, timeout=700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS, label="observe MQTT on the UART",
+              log=logs / "observe.log")
 
 
 def fleet_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
@@ -294,14 +345,17 @@ def fleet_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Pa
                  "--claim-cert", required_file(board.config["claim_certificate_variable"]),
                  "--claim-key", required_file(board.config["claim_private_key_variable"]),
                  "--no-reset", "--reset-cmd", board.reset_command(), "--reset-after-open", "--boot-wait", 12,
-                 "--cli-timeout", 25, "--attempts", 3,
+                 "--cli-timeout", 25, "--attempts", RX72N_PROVISION_ATTEMPTS,
                  "--summary-json", logs / "provision_summary.json"]
-    board.run(provision, timeout=400, label="provision the claim credentials")
+    board.run(provision, timeout=RX72N_PROVISION_STEP_SECONDS, label="provision the claim credentials")
     observe = [sys.executable, TOOLS / "test_fleet_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
-               "--timeout", 600, "--reset-cmd", board.reset_command(), "--summary-json", logs / "fleet_summary.json"]
+               "--timeout", 600, "--reset-cmd", board.reset_command(), "--reset-timeout", FLEET_RESET_SECONDS,
+               "--summary-json", logs / "fleet_summary.json"]
     observe += require_tls(test)
     try:
-        board.run(observe, timeout=700, label="observe Fleet Provisioning on the UART", log=logs / "observe.log")
+        # No --app-reset-retries: one attempt, so one reset (FLEET_APP_RESET_RETRIES is not set in this CI).
+        board.run(observe, timeout=700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS, label="observe Fleet Provisioning on the UART",
+                  log=logs / "observe.log")
     finally:
         rxci_aws.delete_fleet_resources(rxci.aws_session(), logs / "fleet_summary.json")
 
@@ -377,16 +431,18 @@ def ota_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path
                      *private_key_arguments(board, test),
                      "--codesigner-cert", candidate / "codesign_cert.pem", "--format",
                      "--reset-cmd", board.reset_command(), "--reset-after-open", "--boot-wait", 12,
-                     "--cli-timeout", 25, "--attempts", 3, "--no-reset",
+                     "--cli-timeout", 25, "--attempts", RX72N_PROVISION_ATTEMPTS, "--no-reset",
                      "--summary-json", logs / "provision_summary.json"]
-        board.run(provision, timeout=400, label="provision the device credentials")
+        board.run(provision, timeout=RX72N_PROVISION_STEP_SECONDS, label="provision the device credentials")
         provision_tsip_keys(board, test)
         observe = [sys.executable, TOOLS / "test_ota.py", "--port", board.uart, "--baud", board.baud,
                    "--timeout", 900, "--expected-version", config["ota_candidate_version"],
-                   "--reset-cmd", board.reset_command(), "--reset-after-open", "--no-reset",
+                   "--reset-cmd", board.reset_command(), "--reset-timeout", OTA_RESET_SECONDS,
+                   "--reset-after-open", "--no-reset",
                    "--raw-log", folder / "ota_uart_raw.log", "--summary-json", folder / "ota_summary.json"]
         observe += require_tls(test)
-        board.run(observe, timeout=1100, label="observe the OTA update on the UART", log=logs / "observe.log")
+        board.run(observe, timeout=1100 + rxci.RFP_HOST_LOCK_WAIT_SECONDS, label="observe the OTA update on the UART",
+                  log=logs / "observe.log")
     finally:
         cleanup_ota(logs, rxci.aws_session)
 
@@ -443,7 +499,7 @@ def ota_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path
                "RX65N_BG96_AWS_IOT_ENDPOINT_OVERRIDE": endpoint(registry, test["tls"])}
         if tsip:
             # The tool takes the fixed certificate of the board from its CI variable.
-            board.run([*provision, "--skip-private-key"], timeout=400, label="provision the device credentials",
+            board.run([*provision, "--skip-private-key"], timeout=BG96_PROVISION_STEP_SECONDS, label="provision the device credentials",
                       env=env)
             provision_tsip_keys(board, test)
         else:
@@ -451,16 +507,17 @@ def ota_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path
                 certificate, key = Path(temporary) / "certificate.pem", Path(temporary) / "private_key.pem"
                 certificate.write_text(credentials["certificate"], encoding="utf-8")
                 key.write_text(credentials["private_key"], encoding="utf-8")
-                board.run(provision, timeout=400, label="provision the device credentials",
+                board.run(provision, timeout=BG96_PROVISION_STEP_SECONDS, label="provision the device credentials",
                           env={**env, "AWS_IOT_CERT": str(certificate), "AWS_IOT_PRIVKEY": str(key)})
         board.run([sys.executable, TOOLS / "bg96_ota_prepare.py", *serial, *programmer,
-                   "--code-signer-cert", candidate / "codesign_cert.pem"], timeout=300,
+                   "--code-signer-cert", candidate / "codesign_cert.pem"], timeout=BG96_OTA_PREPARE_STEP_SECONDS,
                   label="provision the code signing certificate")
         observe = [sys.executable, TOOLS / "bg96_ota_monitor.py", *serial, *programmer,
-                   "--expected-version", config["ota_candidate_version"], "--timeout", 900, "--app-reset-retries", 2,
+                   "--expected-version", config["ota_candidate_version"], "--timeout", 900, "--app-reset-retries", BG96_APP_RESET_RETRIES,
                    "--activate-reset-delay", 15, "--raw-log", folder / "ota_uart_raw.log", "--summary-json", folder / "ota_summary.json"]
         observe += require_tls(test)
-        board.run(observe, timeout=1100, label="observe the OTA update on the UART", log=logs / "observe.log")
+        board.run(observe, timeout=BG96_OTA_MONITOR_STEP_SECONDS, label="observe the OTA update on the UART",
+                  log=logs / "observe.log")
     finally:
         try:
             cleanup_ota(logs, rxci.aws_session)
@@ -480,14 +537,17 @@ def fleet_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pa
               "--rfp-device", board.rfp.device, "--rfp-tool", board.rfp.tool, "--rfp-interface", board.rfp.interface,
               "--rfp-speed", board.rfp.speed, "--rfp-auth-id", board.rfp.auth_id]
     env = {"RX65N_BG96_AWS_IOT_ENDPOINT_OVERRIDE": endpoint(registry, test["tls"])}
-    board.run([*tool, "--action", "provision-fleet", *target], timeout=400,
+    board.run([*tool, "--action", "provision-fleet", *target], timeout=BG96_PROVISION_STEP_SECONDS,
               label="provision the claim credentials", env=env)
     observe = [sys.executable, TOOLS / "test_fleet_rx72n.py", "--label", "CK-RX65N BG96", "--log-port", board.uart,
                "--log-baud", board.baud, "--timeout", 900, "--app-reset-retries", 2,
-               "--reset-cmd", board.reset_command(), "--summary-json", logs / "fleet_summary.json"]
+               "--reset-cmd", board.reset_command(), "--reset-timeout", FLEET_RESET_SECONDS,
+               "--summary-json", logs / "fleet_summary.json"]
     observe += require_tls(test)
     try:
-        board.run(observe, timeout=1500, label="observe Fleet Provisioning on the UART", log=logs / "observe.log")
+        # Three attempts, each with one reset.
+        board.run(observe, timeout=1500 + 3 * rxci.RFP_HOST_LOCK_WAIT_SECONDS,
+                  label="observe Fleet Provisioning on the UART", log=logs / "observe.log")
     finally:
         rxci_aws.delete_fleet_resources(rxci.aws_session(), logs / "fleet_summary.json")
 
@@ -511,7 +571,7 @@ def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
     try:
         if test["backend"] == "tsip":
             # The fixed thing and certificate of the board: the tool reads them from their CI variables.
-            board.run([*provision, "--skip-private-key"], timeout=400, label="provision the device credentials",
+            board.run([*provision, "--skip-private-key"], timeout=BG96_PROVISION_STEP_SECONDS, label="provision the device credentials",
                       env=env)
             provision_tsip_keys(board, test)
         else:
@@ -520,14 +580,16 @@ def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
                 certificate, key = Path(folder) / "certificate.pem", Path(folder) / "private_key.pem"
                 certificate.write_text(credentials["certificate"], encoding="utf-8")
                 key.write_text(credentials["private_key"], encoding="utf-8")
-                board.run(provision, timeout=400, label="provision the device credentials",
+                board.run(provision, timeout=BG96_PROVISION_STEP_SECONDS, label="provision the device credentials",
                           env={**env, "RX65N_BG96_AWS_IOT_THING_NAME": name, "AWS_IOT_CERT": str(certificate),
                                "AWS_IOT_PRIVKEY": str(key)})
-        board.run([*tool, "--action", "reset-app", *target], timeout=120, label="start the application")
+        board.run([*tool, "--action", "reset-app", *target], timeout=BG96_RESET_APP_STEP_SECONDS,
+                  label="start the application")
         observe = [*tool, "--action", "verify-mqtt", *target, "--require-mqtt-pubsub", "--app-startup-timeout", 420,
-                   "--mqtt-timeout", 900, "--app-reset-retries", 2]
+                   "--mqtt-timeout", 900, "--app-reset-retries", BG96_APP_RESET_RETRIES]
         observe += require_tls(test)
-        board.run(observe, timeout=1500, label="observe cellular attach and MQTT on the UART", log=logs / "observe.log")
+        board.run(observe, timeout=BG96_VERIFY_MQTT_STEP_SECONDS, label="observe cellular attach and MQTT on the UART",
+                  log=logs / "observe.log")
     finally:
         rxci_aws.sweep(session, prefix=rxci_aws.owner())
 
@@ -558,7 +620,8 @@ def fleet_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Pa
 
     common, app = builds
     observe = [sys.executable, TOOLS / "test_fleet_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
-               "--timeout", 900, "--reset-cmd", board.reset_command(), "--app-reset-retries", 2,
+               "--timeout", 900, "--reset-cmd", board.reset_command(), "--reset-timeout", FLEET_RESET_SECONDS,
+               "--app-reset-retries", RX671_FLEET_APP_RESET_RETRIES,
                "--label", f"RX671/Type 1YN {('TSIP' if test['backend'] == 'tsip' else 'software')}",
                "--summary-json", logs / "fleet_summary.json",
                "--junit-output", logs / "fleet-junit.xml"]
@@ -598,8 +661,10 @@ def provision_rx671_tsip(registry: dict, board: Board, test: dict, bundle: Path,
                "--thing-name-env", variable, "--certificate", required_file(board.config["tsip_certificate_variable"]),
                "--tsip", "--codesigner-certificate", bundle / "signer.crt.pem",
                "--codesigner-public-key", bundle / "signer.pub.pem", "--port", board.uart, "--baud", board.baud,
-               *rx671_programmer(board), "--boot-timeout", 180, "--artifact-dir", logs / "provisioner"],
-              timeout=900, label="provision Wi-Fi, the device certificate, the wrapped TLS keys and the code signing key")
+               *rx671_programmer(board), "--rfp-timeout", PROVISIONER_RFP_SECONDS, "--boot-timeout", 180,
+               "--artifact-dir", logs / "provisioner"],
+              timeout=PROVISIONER_STEP_SECONDS,
+              label="provision Wi-Fi, the device certificate, the wrapped TLS keys and the code signing key")
 
 
 def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
@@ -651,16 +716,20 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
                            "--thing-name", name, "--certificate", certificate, "--private-key", key,
                            "--codesigner-certificate", bundle / "signer.crt.pem",
                            "--codesigner-public-key", bundle / "signer.pub.pem", "--port", board.uart, "--baud", board.baud,
-                           *programmer, "--boot-timeout", 180, "--artifact-dir", logs / "provisioner"], timeout=900,
+                           *programmer, "--rfp-timeout", PROVISIONER_RFP_SECONDS, "--boot-timeout", 180,
+                           "--artifact-dir", logs / "provisioner"], timeout=PROVISIONER_STEP_SECONDS,
                           label="provision Wi-Fi, device credentials and the code signing key")
         observe = [sys.executable, TOOLS / "test_rx671_ota.py", "--baseline-rsu", bundle / "baseline.rsu",
                    "--baseline-version", config["ota_baseline_version"],
                    "--candidate-version", config["ota_candidate_version"],
                    *require_tls(test),
-                   "--port", board.uart, "--baud", board.baud, *programmer, "--boot-timeout", 180,
-                   "--startup-reset-retries", 2, "--ota-timeout", 900, "--raw-log", folder / "ota_uart_raw.log",
+                   "--port", board.uart, "--baud", board.baud, *programmer, "--rfp-timeout", RX671_OTA_RFP_SECONDS,
+                   "--boot-timeout", 180, "--startup-reset-retries", RX671_OTA_STARTUP_RESETS, "--ota-timeout", 900,
+                   "--raw-log", folder / "ota_uart_raw.log",
                    "--summary-json", folder / "ota_summary.json", "--junit-output", folder / "ota-junit.xml"]
-        board.run(observe, timeout=1500, label="observe the OTA update on the UART", log=logs / "observe.log")
+        # rfp-cli releases the boot loader once and runs once per startup reset.
+        board.run(observe, timeout=1500 + (1 + RX671_OTA_STARTUP_RESETS) * rxci.RFP_HOST_LOCK_WAIT_SECONDS,
+                  label="observe the OTA update on the UART", log=logs / "observe.log")
     finally:
         try:
             # The data flash holds the Wi-Fi passphrase and the device key of this run.
@@ -681,10 +750,12 @@ def mqtt_rx671_tsip(registry: dict, board: Board, test: dict, builds: list, logs
         provision_rx671_tsip(registry, board, test, bundle, logs)
         board.download(bundle / "baseline.rsu", logs)
         observe = [sys.executable, TOOLS / "ci" / "test_rx671_wifi_uart.py", "--port", board.uart, "--baud", board.baud,
-                   "--timeout", 300, "--mode", "mqtt-agent", "--reset-cmd", board.reset_command(),
-                   "--startup-retries", 1, *require_tls(test),
+                   "--timeout", WIFI_UART_SECONDS, "--mode", "mqtt-agent", "--reset-cmd", board.reset_command(),
+                   "--reset-timeout", WIFI_UART_RESET_SECONDS, "--startup-retries", WIFI_UART_ATTEMPTS - 1,
+                   *require_tls(test),
                    "--output-log", logs / "uart.log", "--junit-output", logs / "uart-junit.xml"]
-        board.run(observe, timeout=500, label="observe Wi-Fi and MQTT on the UART", log=logs / "observe.log")
+        board.run(observe, timeout=WIFI_UART_STEP_SECONDS, label="observe Wi-Fi and MQTT on the UART",
+                  log=logs / "observe.log")
     finally:
         # The data flash holds the Wi-Fi passphrase.
         board.run(erase_chip, label="erase chip (it holds credentials)")
@@ -697,11 +768,13 @@ def mqtt_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Pat
     common, app = builds
     install_rx671(registry, board, "app", common, app, logs)
     observe = [sys.executable, TOOLS / "ci" / "test_rx671_wifi_uart.py", "--port", board.uart, "--baud", board.baud,
-               "--timeout", 300, "--mode", "mqtt", "--reset-cmd", board.reset_command(), "--startup-retries", 1,
+               "--timeout", WIFI_UART_SECONDS, "--mode", "mqtt", "--reset-cmd", board.reset_command(),
+               "--reset-timeout", WIFI_UART_RESET_SECONDS, "--startup-retries", WIFI_UART_ATTEMPTS - 1,
                "--output-log", logs / "uart.log", "--junit-output", logs / "uart-junit.xml"]
     observe += require_tls(test)
     try:
-        board.run(observe, timeout=500, label="observe Wi-Fi and MQTT on the UART", log=logs / "observe.log")
+        board.run(observe, timeout=WIFI_UART_STEP_SECONDS, label="observe Wi-Fi and MQTT on the UART",
+                  log=logs / "observe.log")
     finally:
         erase_application(board)
 

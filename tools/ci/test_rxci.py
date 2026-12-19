@@ -3,6 +3,7 @@ import os
 import json
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -360,6 +361,245 @@ class BoardLeaseTests(unittest.TestCase):
                     if board._lock:
                         board._lock.close()
                     record.unlink()
+
+
+class BoardRfpLimitTests(unittest.TestCase):
+    """An rfp-cli call on a Raspberry Pi first waits for the host-wide lock, then runs the command itself."""
+
+    def board_module(self):
+        import importlib
+        import types
+        from unittest.mock import patch
+
+        with patch.dict(sys.modules, {"fcntl": types.ModuleType("fcntl")}):
+            return importlib.import_module("rxci_board")
+
+    def test_one_rfp_call_allows_the_lock_wait_and_the_command(self):
+        module = self.board_module()
+        self.assertEqual(600, rxci.RFP_HOST_LOCK_WAIT_SECONDS)
+        self.assertEqual(300, module.RFP_COMMAND_SECONDS)
+        self.assertEqual(900, module.RFP_SECONDS)
+        self.assertEqual(module.RFP_SECONDS, module.Board.run.__kwdefaults__["timeout"])
+
+    def test_park_and_install_pass_the_whole_rfp_limit(self):
+        from unittest.mock import patch
+
+        module = self.board_module()
+        board = module.Board(rxci.load_registry(), "rx671")
+        with patch.object(module.subprocess, "run") as run, \
+                patch("builtins.print"):
+            run.return_value.stdout = ""
+            board.park()
+        self.assertEqual(module.RFP_SECONDS, run.call_args.kwargs["timeout"])
+        with tempfile.TemporaryDirectory() as folder, patch.object(board, "run") as step, \
+                patch("builtins.print"):
+            board.download(Path(folder) / "app.rsu", Path(folder))
+        download, park = step.call_args_list
+        self.assertEqual(700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS, download.kwargs["timeout"])
+        # The park after the download is a step of its own, with the default limit of one rfp-cli call.
+        self.assertEqual("park", park.kwargs["label"])
+        self.assertNotIn("timeout", park.kwargs)
+
+    def test_plain_download_parks_the_board_and_the_fleet_observer_does_not(self):
+        """The application started by the download must not run into the next step.
+
+        Each later step releases the board with its own reset, which can be late (the host-wide
+        rfp-cli lock). The Fleet observer watches the application started by the download itself.
+        """
+        from unittest.mock import patch
+
+        module = self.board_module()
+        board = module.Board(rxci.load_registry(), "rx671")
+        order = []
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(board, "run", side_effect=lambda command, **kw: order.append(kw["label"])), \
+                patch.object(board, "park", side_effect=lambda: order.append("park")), \
+                patch("builtins.print"):
+            board.download(Path(folder) / "app.rsu", Path(folder))
+            self.assertEqual(["send the signed application over UART", "park"], order)
+            order.clear()
+            board.download(Path(folder) / "app.rsu", Path(folder), fleet_observer=["observer"])
+            self.assertEqual(["install and observe Fleet Provisioning on the UART"], order)
+
+    def test_a_failed_download_does_not_park(self):
+        """A failed step stops the test; the board is parked by the end of the test as before."""
+        from unittest.mock import patch
+
+        module = self.board_module()
+        board = module.Board(rxci.load_registry(), "rx72n")
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(board, "run", side_effect=subprocess.CalledProcessError(1, "download")), \
+                patch.object(board, "park") as park, patch("builtins.print"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                board.download(Path(folder) / "app.rsu", Path(folder))
+        park.assert_not_called()
+
+    def test_rx671_wifi_observer_allows_every_reset_attempt(self):
+        from unittest.mock import patch
+
+        module = self.board_module()
+        registry = rxci.load_registry()
+        board = module.Board(registry, "rx671")
+        test = {"backend": "sw", "tls": "tls13"}
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(module, "install_rx671"), patch.object(module, "erase_application"), \
+                patch.object(module.Board, "run") as step:
+            module.mqtt_rx671(registry, board, test, [Path(folder), Path(folder)], Path(folder))
+        command = [str(part) for part in step.call_args.args[0]]
+        reset = float(command[command.index("--reset-timeout") + 1])
+        observe = float(command[command.index("--timeout") + 1])
+        attempts = int(command[command.index("--startup-retries") + 1]) + 1
+        self.assertEqual(rxci.RFP_HOST_LOCK_WAIT_SECONDS + 90, reset)
+        self.assertEqual(2, attempts)
+        self.assertGreaterEqual(step.call_args.kwargs["timeout"], attempts * (reset + observe))
+
+    def test_rx671_provisioner_allows_the_lock_wait_for_its_four_rfp_calls(self):
+        from unittest.mock import patch
+
+        module = self.board_module()
+        registry = rxci.load_registry()
+        board = module.Board(registry, "rx671")
+        variable = board.config["tsip_thing_variable"]
+        certificate = board.config["tsip_certificate_variable"]
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.dict(os.environ, {variable: "fixture-thing", certificate: __file__}), \
+                patch.object(module, "endpoint", return_value="fixture.invalid"), \
+                patch.object(module.Board, "run") as step:
+            module.provision_rx671_tsip(registry, board, {"tls": "tls13"}, Path(folder), Path(folder))
+        command = [str(part) for part in step.call_args.args[0]]
+        rfp = float(command[command.index("--rfp-timeout") + 1])
+        self.assertEqual(rxci.RFP_HOST_LOCK_WAIT_SECONDS + 120, rfp)
+        self.assertEqual(900 + 4 * rxci.RFP_HOST_LOCK_WAIT_SECONDS, step.call_args.kwargs["timeout"])
+        self.assertGreater(step.call_args.kwargs["timeout"], 4 * rfp)
+
+
+class ObserverResetLimitTests(unittest.TestCase):
+    """Each reset or rfp-cli call of an observer allows the host-wide lock wait, and so does its step."""
+
+    def run_recipe(self, name, recipe, test, builds=2):
+        import importlib
+        import types
+        from contextlib import ExitStack
+        from unittest.mock import MagicMock, patch
+
+        with patch.dict(sys.modules, {"fcntl": types.ModuleType("fcntl")}):
+            module = importlib.import_module("rxci_board")
+        registry = rxci.load_registry()
+        board = module.Board(registry, name)
+        environment = {variable: "fixture" for variable in (
+            "AWS_IOT_FLEET_PROVISIONING_TEMPLATE_OSS", "AWS_OTA_SERVICE_ROLE_ARN_OSS", "AWS_OTA_S3_BUCKET_OSS",
+            "AWS_OTA_SIGNING_PROFILE_RX72N_02")}
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
+            stack.enter_context(patch.object(module.Board, "install"))
+            step = stack.enter_context(patch.object(module.Board, "run"))
+            for target in ("install_rx671", "erase_application", "cleanup_ota", "provision_rx671_tsip"):
+                stack.enter_context(patch.object(module, target))
+            stack.enter_context(patch.object(module, "required_file", return_value=__file__))
+            stack.enter_context(patch.object(module, "endpoint", return_value="fixture.invalid"))
+            stack.enter_context(patch.object(module, "tsip_thing", return_value=("FIXTURE", "fixture-thing")))
+            stack.enter_context(patch.object(rxci, "aws_session", return_value=MagicMock()))
+            aws = MagicMock()
+            aws.create_thing.return_value = {"certificate": "fixture", "private_key": "fixture"}
+            stack.enter_context(patch.dict(sys.modules, {"rxci_aws": aws}))
+            stack.enter_context(patch.dict(os.environ, environment))
+            getattr(module, recipe)(registry, board, test, [Path(folder)] * builds, Path(folder))
+            return module, step.call_args_list, module.install_rx671
+
+    @staticmethod
+    def find(calls, label):
+        call, = [call for call in calls if call.kwargs.get("label", "").startswith(label)]
+        return [str(part) for part in call.args[0]], call.kwargs["timeout"]
+
+    def value(self, command, option):
+        return float(command[command.index(option) + 1])
+
+    def test_rx72n_mqtt_fleet_and_ota_observers_reset_once(self):
+        lock = rxci.RFP_HOST_LOCK_WAIT_SECONDS
+        test = {"backend": "sw", "tls": "tls13"}
+        for recipe, builds, label, limit, before in (
+                ("mqtt_rx72n", 2, "observe MQTT", 180, 700),
+                ("fleet_rx72n", 2, "observe Fleet", 180, 700),
+                ("ota_rx72n", 3, "observe the OTA", 300, 1100)):
+            with self.subTest(recipe=recipe):
+                _, calls, _ = self.run_recipe("rx72n", recipe, test, builds)
+                command, timeout = self.find(calls, label)
+                self.assertEqual(lock + limit, self.value(command, "--reset-timeout"))
+                self.assertNotIn("--app-reset-retries", command)
+                self.assertEqual(before + lock, timeout)
+
+    def test_rx65n_fleet_observer_allows_one_reset_per_attempt(self):
+        lock = rxci.RFP_HOST_LOCK_WAIT_SECONDS
+        _, calls, _ = self.run_recipe("rx65n", "fleet_rx65n", {"backend": "sw", "tls": "tls13"})
+        command, timeout = self.find(calls, "observe Fleet")
+        attempts = 1 + int(self.value(command, "--app-reset-retries"))
+        self.assertEqual(lock + 180, self.value(command, "--reset-timeout"))
+        self.assertEqual(1500 + attempts * lock, timeout)
+
+    def test_rx671_fleet_observer_counts_the_download_reset_and_each_retry(self):
+        from unittest.mock import patch
+
+        lock = rxci.RFP_HOST_LOCK_WAIT_SECONDS
+        module, _, install_rx671 = self.run_recipe("rx671", "fleet_rx671", {"backend": "sw", "tls": "tls13"})
+        observer = [str(part) for part in install_rx671.call_args.kwargs["fleet_observer"]]
+        retries = int(self.value(observer, "--app-reset-retries"))
+        self.assertEqual(module.RX671_FLEET_APP_RESET_RETRIES, retries)
+        self.assertEqual(lock + 180, self.value(observer, "--reset-timeout"))
+        board = module.Board(rxci.load_registry(), "rx671")
+        with tempfile.TemporaryDirectory() as folder, patch.object(board, "run") as step, patch("builtins.print"):
+            board.download(Path(folder) / "app.rsu", Path(folder), fleet_observer=observer)
+        command = [str(part) for part in step.call_args.args[0]]
+        # The reset limit goes to the observer, not to the downloader after "--".
+        self.assertLess(command.index("--reset-timeout"), command.index("--"))
+        self.assertEqual(2200 + (1 + retries) * lock, step.call_args.kwargs["timeout"])
+
+    def test_rx72n_provisioner_allows_the_lock_wait_for_each_attempt(self):
+        lock = rxci.RFP_HOST_LOCK_WAIT_SECONDS
+        for recipe, builds, label in (
+                ("mqtt_rx72n", 2, "provision the device credentials"),
+                ("fleet_rx72n", 2, "provision the claim credentials"),
+                ("ota_rx72n", 3, "provision the device credentials")):
+            with self.subTest(recipe=recipe):
+                _, calls, _ = self.run_recipe("rx72n", recipe, {"backend": "sw", "tls": "tls13"}, builds)
+                command, timeout = self.find(calls, label)
+                # Each attempt runs the reset command (rfp-cli) once.
+                attempts = int(self.value(command, "--attempts"))
+                self.assertEqual(3, attempts)
+                self.assertEqual(400 + attempts * lock, timeout)
+
+    def test_rx65n_bg96_steps_allow_the_lock_wait_for_each_rfp_call(self):
+        lock = rxci.RFP_HOST_LOCK_WAIT_SECONDS
+        test = {"backend": "sw", "tls": "tls13"}
+        _, calls, _ = self.run_recipe("rx65n", "mqtt_rx65n", test)
+        command, timeout = self.find(calls, "provision the device credentials")
+        self.assertIn("--no-reset-after-provision", command)
+        self.assertEqual(400 + lock, timeout)
+        _, timeout = self.find(calls, "start the application")
+        self.assertEqual(120 + lock, timeout)
+        command, timeout = self.find(calls, "observe cellular attach")
+        # verify-mqtt starts the application once, then once more per retry.
+        self.assertEqual(1500 + (1 + int(self.value(command, "--app-reset-retries"))) * lock, timeout)
+
+        _, calls, _ = self.run_recipe("rx65n", "fleet_rx65n", test)
+        _, timeout = self.find(calls, "provision the claim credentials")
+        self.assertEqual(400 + lock, timeout)
+
+        _, calls, _ = self.run_recipe("rx65n", "ota_rx65n", test, builds=3)
+        command, timeout = self.find(calls, "provision the device credentials")
+        self.assertIn("--no-reset-after-provision", command)
+        self.assertEqual(400 + lock, timeout)
+        _, timeout = self.find(calls, "provision the code signing certificate")
+        self.assertEqual(300 + lock, timeout)
+        command, timeout = self.find(calls, "observe the OTA")
+        # Each attempt resets at its start and once more after the activation.
+        self.assertEqual(1100 + 2 * (1 + int(self.value(command, "--app-reset-retries"))) * lock, timeout)
+
+    def test_rx671_ota_observer_allows_the_release_and_each_startup_reset(self):
+        lock = rxci.RFP_HOST_LOCK_WAIT_SECONDS
+        _, calls, _ = self.run_recipe("rx671", "ota_rx671", {"backend": "tsip", "tls": "tls13"}, builds=1)
+        command, timeout = self.find(calls, "observe the OTA")
+        resets = int(self.value(command, "--startup-reset-retries"))
+        self.assertEqual(lock + 120, self.value(command, "--rfp-timeout"))
+        self.assertEqual(1500 + (1 + resets) * lock, timeout)
 
 
 class BoardRestTests(unittest.TestCase):
@@ -816,6 +1056,41 @@ class BenchmarkTests(unittest.TestCase):
         self.assertNotIn("--reset-cmd", keys)
         self.assertIn("--reset-after", keys)
 
+    def test_221_resets_allow_the_host_rfp_lock_wait(self):
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import rxci_benchmark_profiles as profiles
+
+        board = SimpleNamespace(uart="fixture", baud=115200, reset_command=lambda: "fixture reset")
+        values = {"RX671_BENCHMARK_TIMEOUT_SECONDS": "300",
+                  "RX671_TSIP_PROVISION_TIMEOUT_SECONDS": "30",
+                  "RX671_TSIP_PROVISION_CHUNK_SIZE": "128"}
+        lock_wait = rxci.RFP_HOST_LOCK_WAIT_SECONDS
+        self.assertEqual(600, lock_wait)
+        with (patch.dict(os.environ, {profiles.CERTIFICATE: "fixture-cert"}),
+              patch.object(profiles, "yaml_string", side_effect=lambda _repo, name: values[name]),
+              patch.object(profiles, "invoke") as invoke):
+            profiles.measure_rx671(Path("."), Path("."), board, 221, "tls-sink", {}, 9)
+        certificate, keys, _observer = invoke.call_args_list
+        command = certificate.args[1]
+        self.assertEqual(str(lock_wait + 60), command[command.index("--reset-timeout") + 1])
+        # tools/provision.py resets at most twice.
+        self.assertEqual(300 + 2 * lock_wait, certificate.kwargs["timeout"])
+        # Without a reset command the key provisioning keeps its limit.
+        self.assertNotIn("--reset-timeout", keys.args[1])
+        self.assertEqual(400, keys.kwargs["timeout"])
+
+        with (patch.object(profiles, "yaml_string", side_effect=lambda _repo, name: values[name]),
+              patch.object(profiles, "invoke") as invoke):
+            profiles.measure_rx671(Path("."), Path("."), board, 221, "tcp", {}, 9)
+        keys, _observer = invoke.call_args_list
+        command = keys.args[1]
+        self.assertEqual("fixture reset", command[command.index("--reset-cmd") + 1])
+        self.assertEqual(str(lock_wait + 60), command[command.index("--reset-timeout") + 1])
+        self.assertEqual(400 + lock_wait, keys.kwargs["timeout"])
+
     def test_212_uart_observer_opens_before_reset_as_in_standalone_ci(self):
         from types import SimpleNamespace
         from unittest.mock import patch
@@ -838,7 +1113,9 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(variant, command[command.index("--profile") + 1])
             self.assertEqual("10485760", command[command.index("--expected-bytes") + 1])
             self.assertEqual("1800", command[command.index("--timeout") + 1])
-            self.assertEqual(3690, invoke.call_args.kwargs["timeout"])
+            # The reset waits for the host-wide rfp-cli lock (600 s), then allows the command 30 s.
+            self.assertEqual("630", command[command.index("--reset-timeout") + 1])
+            self.assertEqual(2 * (1800 + 630) + 30, invoke.call_args.kwargs["timeout"])
 
     def test_selection_keeps_build_and_mr_without_measurements(self):
         registry = rxci.load_registry()

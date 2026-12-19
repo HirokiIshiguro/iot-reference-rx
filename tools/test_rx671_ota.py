@@ -19,6 +19,7 @@ from rx671_ota_host import (
     BufferedSerialReader,
     DEFAULT_BAUD,
     DEFAULT_PORT,
+    DEFAULT_RFP_TIMEOUT,
     RfpConfig,
     TimestampLog,
     cleanup_plaintext,
@@ -310,6 +311,7 @@ class Rx671OtaTransaction:
         run_checked(
             rfp.run_command(),
             label=f"RX671 OTA startup reset {reset_number}/{reset_limit}",
+            timeout=getattr(self.args, "rfp_timeout", DEFAULT_RFP_TIMEOUT),
         )
 
     def wait_for_application_ready(self, serial_port, rfp: RfpConfig) -> None:
@@ -421,7 +423,11 @@ class Rx671OtaTransaction:
             serial_port.reset_input_buffer()
             serial_port.reset_output_buffer()
             serial_port.start()
-            run_checked(rfp.run_command(), label="boot-loader release")
+            run_checked(
+                rfp.run_command(),
+                label="boot-loader release",
+                timeout=getattr(self.args, "rfp_timeout", DEFAULT_RFP_TIMEOUT),
+            )
             # LittleFS diagnostics can be emitted between the boot loader's
             # prefix and trailing "found." text.  Require both in order so the
             # proof remains strict without assuming one atomic UART line.
@@ -562,6 +568,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--rfp-interface", default="fine")
     parser.add_argument("--rfp-speed", default="500K")
     parser.add_argument("--rfp-auth-id", default="FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF")
+    # One rfp-cli call; the tool calls rfp-cli once, plus once per startup reset.
+    parser.add_argument("--rfp-timeout", type=float, default=DEFAULT_RFP_TIMEOUT)
     parser.add_argument("--boot-timeout", type=float, default=60.0)
     parser.add_argument("--transfer-timeout", type=float, default=180.0)
     parser.add_argument("--install-timeout", type=float, default=180.0)
@@ -578,6 +586,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.chunk_size <= 0:
         parser.error("--chunk-size must be positive")
+    if args.rfp_timeout <= 0:
+        parser.error("--rfp-timeout must be positive")
     if args.min_capacity_heap_bytes <= 0:
         parser.error("--min-capacity-heap-bytes must be positive")
     if args.min_capacity_network_buffers <= 0:

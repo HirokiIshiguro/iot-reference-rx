@@ -138,7 +138,10 @@ def monitor_once(args: argparse.Namespace, port: serial.Serial, attempt: int) ->
             print(message, end="")
             log_raw(args.raw_log, elapsed, message)
             port.reset_input_buffer()
+            reset_started = time.time()
             run_rfp(args, ["-sig", "-run"])
+            # rfp-cli may first wait for the host-wide lock; that wait does not count against the observation.
+            deadline += time.time() - reset_started
             activate_reset_done = True
             last_rx_time = time.time()
 

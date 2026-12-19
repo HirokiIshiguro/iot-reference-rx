@@ -199,13 +199,17 @@ class BoardTests(unittest.TestCase):
         board.name, board.uart, board.baud = "rx671", "test-port", 921600
         board.rfp = mock.Mock()
         board.rfp.run_command.return_value = ["rfp-cli", "-run"]
+        board.rfp.common_command.return_value = ["rfp-cli"]
         board.run = mock.Mock()
         board.download(Path("app.rsu"), Path("logs"))
-        command = [str(part) for part in board.run.call_args.args[0]]
+        download, park = board.run.call_args_list
+        command = [str(part) for part in download.args[0]]
         self.assertEqual(command[2:4], ["--rsu", "app.rsu"])
         self.assertEqual(command[command.index("--ready-timeout") + 1], "90")
         self.assertEqual(command[command.index("--send-chunk-size") + 1], "32768")
         self.assertEqual(command[command.index("--ready-message") + 1], 'send "userprog.rsu" via UART.')
+        # Then the board is held in reset until the next step releases it.
+        self.assertEqual(park.args[0], ["rfp-cli", "-sig", "-reset", "-noquery"])
 
     def test_run_hides_only_the_given_values_from_the_echo(self):
         rxci_board = board_module()

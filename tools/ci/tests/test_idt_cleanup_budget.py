@@ -46,10 +46,11 @@ class CleanupBudgetTests(unittest.TestCase):
             budget.flash_transaction_seconds("")
 
     def test_rfp_command_limit_matches_the_new_ci_and_fits_the_oidc_job(self):
-        # The new CI (tools/ci/rxci_board.py) allows 300 s per rfp-cli command. A smaller limit here
-        # stopped programming that would have succeeded and left the unsafe sentinel on the bench.
+        # The new CI (tools/ci/rxci_board.py) allows 300 s per rfp-cli command itself, after the wait for
+        # the host-wide rfp-cli lock. A smaller limit here stopped programming that would have succeeded
+        # and left the unsafe sentinel on the bench.
         source = (Path(__file__).resolve().parents[1] / "rxci_board.py").read_text(encoding="utf-8")
-        ci_seconds = int(re.search(r"^RFP_SECONDS\s*=\s*(\d+)", source, re.MULTILINE).group(1))
+        ci_seconds = int(re.search(r"^RFP_COMMAND_SECONDS\s*=\s*(\d+)", source, re.MULTILINE).group(1))
         self.assertEqual(ci_seconds, budget.FLASH_RFP_COMMAND_SECONDS)
         # The chained worst-case waits must still fit the longest OIDC job (oidc_job.MAX_JOB_SECONDS).
         self.assertLess(oidc_job.NATIVE_SECONDS + budget.owned_runtime_cleanup_seconds() +

@@ -39,6 +39,9 @@ except ImportError:
 
 
 RL78_G1C_VID_PID = "045B:8111"
+# Seconds allowed for the external reset command. A caller whose rfp-cli first
+# waits for a host-wide lock passes a longer --reset-timeout.
+DEFAULT_RESET_TIMEOUT = 300.0
 VERSION_RE = re.compile(r"Application version (\d+)\.(\d+)\.(\d+)")
 TLS_VERSION_RE = re.compile(r"TLS handshake successful: version\s+(\S+)")
 LOG_PREFIX_RE = re.compile(r"^(?:\[[^\]]+\])?\[\+([0-9]+(?:\.[0-9]+)?)s\]\s?(.*)$")
@@ -285,7 +288,7 @@ def reset_device_via_uart(ser):
     return cli_ready
 
 
-def reset_device_via_command(reset_cmd):
+def reset_device_via_command(reset_cmd, timeout=DEFAULT_RESET_TIMEOUT):
     print(f"Running reset command: {reset_cmd}")
     try:
         result = subprocess.run(
@@ -293,10 +296,10 @@ def reset_device_via_command(reset_cmd):
             shell=True,
             capture_output=True,
             text=True,
-            timeout=300,
+            timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        print("  ERROR: Reset command timed out (300s)")
+        print(f"  ERROR: Reset command timed out ({timeout:g}s)")
         return False
     except Exception as exc:
         print(f"  ERROR: Reset command failed: {exc}")
@@ -980,13 +983,14 @@ def analyze_log_file(path, expected_version=None, require_tls_version=None):
 
 
 def monitor_uart(port, baud, timeout, expected_version=None, reset_cmd=None,
-                 skip_reset=False, reset_after_open=False, raw_log_path=None, require_tls_version=None):
+                 skip_reset=False, reset_after_open=False, raw_log_path=None, require_tls_version=None,
+                 reset_timeout=DEFAULT_RESET_TIMEOUT):
     analyzer = OtaLogAnalyzer(expected_version=expected_version, require_tls_version=require_tls_version)
     total_bytes = 0
     raw_log_file = ensure_parent(raw_log_path)
 
     if reset_cmd and not reset_after_open:
-        if not reset_device_via_command(reset_cmd):
+        if not reset_device_via_command(reset_cmd, reset_timeout):
             print("WARNING: Reset command failed, continuing to monitor anyway...")
         print("Waiting 5s for USB-Serial bridge recovery...")
         time.sleep(5.0)
@@ -1001,7 +1005,7 @@ def monitor_uart(port, baud, timeout, expected_version=None, reset_cmd=None,
         print("Issuing external reset while keeping UART open...")
         ser.reset_input_buffer()
         ser.reset_output_buffer()
-        if not reset_device_via_command(reset_cmd):
+        if not reset_device_via_command(reset_cmd, reset_timeout):
             print("WARNING: Reset command failed, continuing to monitor anyway...")
 
     if skip_reset:
@@ -1157,6 +1161,8 @@ def main():
     )
     parser.add_argument("--reset-after-open", action="store_true",
                         help="Open UART first, then execute --reset-cmd before monitoring")
+    parser.add_argument("--reset-timeout", type=float, default=DEFAULT_RESET_TIMEOUT,
+                        help=f"Seconds allowed for --reset-cmd (default: {DEFAULT_RESET_TIMEOUT:g})")
     parser.add_argument("--no-reset", action="store_true", help="Skip UART reset in live mode")
     parser.add_argument(
         "--expected-version",
@@ -1167,6 +1173,8 @@ def main():
     parser.add_argument("--raw-log", default=None, help="Write timestamped UART log to this path")
     parser.add_argument("--summary-json", default=None, help="Write JSON summary to this path")
     args = parser.parse_args()
+    if args.reset_timeout <= 0:
+        parser.error("--reset-timeout must be positive")
 
     print("=" * 60)
     print("iot-reference-rx OTA Observability Helper")
@@ -1229,6 +1237,7 @@ def main():
             reset_after_open=args.reset_after_open,
             raw_log_path=args.raw_log,
             require_tls_version=args.require_tls_version,
+            reset_timeout=args.reset_timeout,
         )
 
     write_summary(args.summary_json, summary)

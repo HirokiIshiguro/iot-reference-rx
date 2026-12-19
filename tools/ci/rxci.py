@@ -35,6 +35,12 @@ REGION = os.environ.get("AWS_DEFAULT_REGION", "ap-northeast-1")
 # The job timeout is the sum of the two, so that the wait can never use up the time of the test itself.
 LOCK_WAIT_SECONDS = 3000
 TEST_SECONDS = 2400
+# On the Raspberry Pi runners, rfp-cli is a wrapper that lets one rfp-cli run at a time on the host:
+# exec flock -w 600 /var/lock/rfp-cli.lock /usr/local/bin/rfp-cli.real "$@". So one rfp-cli call there
+# can wait this long for another project's rfp-cli before its own command starts, and the limit of the
+# call is this wait plus the time of the command itself. The value comes from WAIT_SECONDS="${WAIT_SECONDS:-600}"
+# in scripts/host-setup/install_rfp_cli_lock.sh of oss/experiment/generic/scripts/python/gitlab-runner-handle.
+RFP_HOST_LOCK_WAIT_SECONDS = 600
 # AWS STS fetches the keys that sign the ID token from GitLab on each call. When GitLab answers late,
 # STS gives up with IDPCommunicationError or with InvalidIdentityToken "Couldn't retrieve verification
 # key ..."; the token itself is fine. The job then waits and asks again, up to about two minutes in all.
