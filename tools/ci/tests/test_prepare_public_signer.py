@@ -128,11 +128,55 @@ class PreparePublicSignerTests(unittest.TestCase):
             helper._source_state(fixture.source)
         git_fixture.git(nested, "checkout", "--", "tracked.txt")
 
+        pinned = git_fixture.git(nested, "rev-parse", "HEAD").strip()
+        (nested / "moved.txt").write_text("move the nested gitlink")
+        git_fixture.git(nested, "add", "--all")
+        git_fixture.commit_fixture_tree(nested)
+        with self.assertRaisesRegex(helper.SourceVerificationError, "clean committed"):
+            helper._source_state(fixture.source)
+        git_fixture.git(nested, "reset", "--quiet", "--hard", pinned)
+        self.assertEqual(commit, helper._source_state(fixture.source))
+
         (checkout / "new.txt").write_text("move the gitlink")
         git_fixture.git(checkout, "add", "--all")
         git_fixture.commit_fixture_tree(checkout)
         with self.assertRaisesRegex(helper.SourceVerificationError, "clean committed"):
             helper._source_state(fixture.source)
+
+    def test_source_verification_checks_each_repository_with_its_own_status(self):
+        # One status must never walk nested submodules: a recursive status of a
+        # submodule with about a hundred nested repositories exceeded the time
+        # limit of one Git call on a busy runner (#267).
+        fixture = self.fixture()
+        leaf = self.root / "leaf"
+        leaf.mkdir()
+        git_fixture.git(leaf, "init", "--quiet", "--template=")
+        (leaf / "tracked.txt").write_text("initial")
+        git_fixture.git(leaf, "add", "--all")
+        git_fixture.commit_fixture_tree(leaf)
+        module = self.root / "module"
+        module.mkdir()
+        git_fixture.git(module, "init", "--quiet", "--template=")
+        git_fixture.git(module, "-c", "protocol.file.allow=always", "submodule", "add", str(leaf), "nested")
+        git_fixture.commit_fixture_tree(module)
+        git_fixture.git(fixture.source, "-c", "protocol.file.allow=always", "submodule", "add", str(module), "module")
+        commit = git_fixture.commit_fixture_tree(fixture.source)
+        git_fixture.git(fixture.source, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
+        real_run = helper.subprocess.run
+        statuses = []
+
+        def run(command, **kwargs):
+            if "status" in command:
+                statuses.append((Path(command[command.index("-C") + 1]), command[command.index("status"):]))
+            return real_run(command, **kwargs)
+
+        with patch.object(helper.subprocess, "run", side_effect=run):
+            self.assertEqual(commit, helper._source_state(fixture.source))
+        expected = ["status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=dirty"]
+        self.assertEqual({fixture.source, fixture.source / "module", fixture.source / "module" / "nested"},
+                         {path for path, _ in statuses})
+        self.assertEqual(3, len(statuses))
+        self.assertTrue(all(arguments == expected for _, arguments in statuses))
 
     def test_dirty_source_partial_overrides_and_existing_output_refuse_producer_and_preserve_inputs(self):
         fixture=self.fixture();source_marker=fixture.source/"unexpected.txt";source_marker.write_text("uncommitted")
