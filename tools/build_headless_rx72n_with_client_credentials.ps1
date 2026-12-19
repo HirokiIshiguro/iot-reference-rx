@@ -5,7 +5,7 @@ param(
     [string]$CertInput = $env:AWS_IOT_CERT,
     [string]$KeyInput = $env:AWS_IOT_PRIVKEY,
     [string]$E2Studio = "C:\Renesas\e2_studio_2026_04_2\eclipse\e2studio-cli.exe",
-    [string]$Workspace = "C:\ai\codex\ws\iotref-rx72n-ws",
+    [string]$Workspace = "C:\b\ws\iotref-rx72n-ws",
     [string]$LogFile = $(Join-Path (Split-Path $PSScriptRoot -Parent) "rx72n_e2studio_build_mqtt_candidate.log"),
     [int]$E2StudioTimeoutSeconds = 600,
     [string]$TlsBackend = $(if ($env:RX72N_TLS_BACKEND) { $env:RX72N_TLS_BACKEND } else { "software" }),

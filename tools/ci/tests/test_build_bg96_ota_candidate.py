@@ -109,11 +109,11 @@ class Bg96CandidateTests(unittest.TestCase):
 @unittest.skipUnless(os.name == "nt" and PWSH, "Windows PowerShell 7 required")
 class SingleProjectWrapperTests(unittest.TestCase):
     def test_cold_workspace_exact_project_and_metadata_restoration_on_all_exits(self):
-        workspace_root = Path("C:/ai/codex/ws")
-        workspace_root.mkdir(parents=True, exist_ok=True)
+        # The user's temporary directory is one of the RX workspace roots (rx_e2studio_cli.ps1);
+        # the test leaves the CI and agent workspace roots alone.
         for mode, expected_exit in (("success", 0), ("build-error", 23), ("timeout", 124), ("throw", 124),
                                     ("restore-error", 124), ("bad-path", 124), ("overlap", 124), ("bad-timeout", 124)):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory(prefix="bg96-cli-mock-", dir=workspace_root) as temporary:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory(prefix="bg96-cli-mock-") as temporary:
                 base = Path(temporary)
                 wrapper = base / WRAPPER.name
                 shutil.copyfile(WRAPPER, wrapper)

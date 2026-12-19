@@ -23,7 +23,7 @@ set "E2STUDIO_CLI=%~2"
 if "%E2STUDIO_CLI%"=="" set "E2STUDIO_CLI=C:\Renesas\e2_studio_2026_04_2\eclipse\e2studio-cli.exe"
 
 set "WORKSPACE=%~3"
-if "%WORKSPACE%"=="" set "WORKSPACE=C:\ai\codex\ws\iotref-rx72n"
+if "%WORKSPACE%"=="" set "WORKSPACE=C:\b\ws\iotref-rx72n"
 set "BUILD_SCRIPT=%~dp0build_headless_rx72n.ps1"
 set "LOG_FILE=%REPO_ROOT%\rx72n_e2studio_build.log"
 

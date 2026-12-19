@@ -686,7 +686,9 @@ def command_doctor(args: argparse.Namespace) -> int:
     if args.role == "build":
         cli = os.environ.get("E2STUDIO_CLI") or registry["e2studio_cli"]
         report(Path(cli).exists(), "e2 studio command line", cli)
-        report(Path(registry["workspace_root"]).is_dir(), "workspace root", registry["workspace_root"])
+        # Build jobs create the workspace root below the runner's builds_dir (rxci_runner.py).
+        workspace_root = Path(registry["workspace_root"])
+        report(workspace_root.is_dir() or workspace_root.parent.is_dir(), "workspace root", registry["workspace_root"])
         report(shutil.which("pwsh") is not None, "pwsh")
     if args.role == "board":
         report(shutil.which("rfp-cli") is not None, "rfp-cli on PATH")

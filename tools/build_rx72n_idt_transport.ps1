@@ -65,7 +65,7 @@ foreach ($project in @($idtProject, $idtBootProject)) {
 }
 if (-not $Workspace) { $Workspace = Join-Path ([IO.Path]::GetTempPath()) "rx-idt-$Target-$TestGroup" }
 $idtWorkspace = [System.IO.Path]::GetFullPath($Workspace).TrimEnd('\')
-$allowedWorkspaceRoots = @('C:\ai\codex\ws\', [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\')
+$allowedWorkspaceRoots = @('C:\b\ws\', 'C:\ai\codex\ws\', [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\')
 $workspaceAllowed = @($allowedWorkspaceRoots | Where-Object {
     $idtWorkspace.StartsWith($_, [StringComparison]::OrdinalIgnoreCase)
 }).Count -gt 0
@@ -73,7 +73,7 @@ if (-not $workspaceAllowed -or
     $idtWorkspace.Equals($idtRoot, [StringComparison]::OrdinalIgnoreCase) -or
     $idtRoot.StartsWith($idtWorkspace + '\', [StringComparison]::OrdinalIgnoreCase) -or
     $idtWorkspace.StartsWith($idtRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'The disposable e2 studio workspace must be separate from the source tree and below C:\ai\codex\ws or the current temporary directory.'
+    throw 'The disposable e2 studio workspace must be separate from the source tree and below C:\b\ws, C:\ai\codex\ws or the current temporary directory.'
 }
 if (-not $OutputDirectory) {
     $OutputDirectory = Join-Path $idtRoot "artifacts\idt\build_transport"
