@@ -611,6 +611,9 @@ function Initialize-RxBuildDependencies {
         if (-not (Test-Path -LiteralPath (Join-Path $dependency '.gitmodules') -PathType Leaf)) { continue }
         $messages = & git -C $dependency @access submodule update --init --recursive --depth 1 2>&1
         if ($LASTEXITCODE -ne 0) {
+            # Keep Git's own reason in the job log; hide any user:password in URLs.
+            $detail = (@($messages | ForEach-Object { "$_" }) -join "`n") -replace '(?<=://)[^/@\s]+@', '[redacted]@'
+            [Console]::Error.WriteLine("git submodule update failed in ${relative}:`n$detail")
             if ($VerifyPins) { Assert-RxSubmodulePins -Repository $dependency -Access $access -Recursive }
             throw "Pinned nested dependency initialization failed: $relative"
         }

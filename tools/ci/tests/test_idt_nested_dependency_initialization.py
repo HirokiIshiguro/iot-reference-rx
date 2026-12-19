@@ -92,12 +92,15 @@ class IdtNestedInitializationTests(unittest.TestCase):
         self.git(source, "config", "include.path", str(policy))
         return source, agent, parent_b, child_b
 
-    def initialize(self, source):
+    def run_initializer(self, source):
         harness = self.folder / "initialize.ps1"
         harness.write_text("$ErrorActionPreference='Stop'\n. " + ps_quote(CLI) +
             "\nInitialize-RxBuildDependencies -ProjectRoot " + ps_quote(source) + "\n", encoding="utf-8")
-        result = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-File", str(harness)],
+        return subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-File", str(harness)],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=(120 if os.name == "nt" else 40))
+
+    def initialize(self, source):
+        result = self.run_initializer(source)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def capture(self, source):
@@ -117,6 +120,28 @@ class IdtNestedInitializationTests(unittest.TestCase):
         text = MATRIX.read_text(encoding="utf-8-sig")
         self.assertLess(text.index("Initialize-RxBuildDependencies -ProjectRoot $root"),
                         text.index("'idt_source_manifest.py') capture"))
+
+    def test_failed_nested_fetch_keeps_git_error_in_log(self):
+        source, agent, _, _ = self.nested_pin_fixture()
+        child = self.folder / "child-origin"
+        parent = self.folder / "agent-origin"
+        (child / "body.c").write_text("int fixture_child = 3;\n", encoding="utf-8")
+        child_c = self.commit(child, "Fixture child C")
+        self.git(parent / "source/dependency/coreMQTT", "fetch", "origin")
+        self.git(parent / "source/dependency/coreMQTT", "checkout", child_c)
+        parent_c = self.commit(parent, "Fixture parent C")
+        # Leave the nested commit unfetched, as a fresh CI checkout would.
+        self.git(agent, "fetch", "--no-recurse-submodules", "origin")
+        self.git(agent, "checkout", parent_c)
+        self.commit(source, "Fixture source pin needing an unfetched nested commit")
+        # The new nested pin can no longer be fetched from its origin.
+        child.rename(self.folder / "child-origin-moved")
+        result = self.run_initializer(source)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        output = result.stdout + result.stderr
+        self.assertIn("Pinned nested dependency initialization failed: " + AGENT_PATH, output)
+        self.assertIn("git submodule update failed in " + AGENT_PATH + ":", output)
+        self.assertIn("fatal:", output)
 
     def test_initializer_preserves_body_change_and_guard_still_rejects_it(self):
         source, agent, _, _ = self.nested_pin_fixture()
