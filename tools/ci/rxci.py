@@ -403,7 +403,9 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
         }
     jobs["retire benchmark sources"] = {
         **windows, "stage": "cleanup", "resource_group": lane(0), "when": "always",
-        "needs": [{"job": j, "artifacts": False} for j in builds],
+        # A skipped need can release a when:always DAG job early (GitLab #496174) and delete the
+        # sources before the other builds copy them, so follow the stage order instead.
+        "dependencies": [],
         "script": [f"python {BENCHMARK_TOOL} retire"],
     }
     return measurements

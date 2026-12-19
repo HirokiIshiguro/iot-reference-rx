@@ -1240,6 +1240,30 @@ class BenchmarkTests(unittest.TestCase):
                 self.assertEqual([], stop["dependencies"])
                 self.assertLess(jobs["stages"].index("test"), jobs["stages"].index(stop["stage"]))
 
+    def test_benchmark_sources_are_retired_after_every_build_even_if_one_is_skipped(self):
+        registry = rxci.load_registry()
+        boards = sorted({entry["board"] for entry in registry["benchmarks"]})
+        jobs, _ = rxci.child_pipeline(registry, "full", "", 1, benchmarks=boards)
+        retire = jobs["retire benchmark sources"]
+        self.assertEqual("cleanup", retire["stage"])
+        self.assertEqual([{"when": "always"}], retire["rules"])
+        self.assertNotIn("needs", retire)
+        self.assertEqual([], retire["dependencies"])
+        builds = [job for name, job in jobs.items() if name.startswith("build benchmark ")]
+        self.assertTrue(builds)
+        for build in builds:
+            self.assertLess(jobs["stages"].index(build["stage"]), jobs["stages"].index(retire["stage"]))
+
+    def test_when_always_jobs_do_not_use_needs(self):
+        # GitLab #496174: a skipped need releases a when:always DAG job before its other needs end.
+        registry = rxci.load_registry()
+        boards = sorted({entry["board"] for entry in registry["benchmarks"]})
+        jobs, _ = rxci.child_pipeline(registry, "full", "", 1, benchmarks=boards)
+        for name, job in jobs.items():
+            if isinstance(job, dict) and job.get("rules") == [{"when": "always"}]:
+                with self.subTest(job=name):
+                    self.assertNotIn("needs", job)
+
     def test_cellular_measure_and_record_keep_units_fairness_and_profile_order(self):
         from rxci_benchmark import measured_speeds, records
 
