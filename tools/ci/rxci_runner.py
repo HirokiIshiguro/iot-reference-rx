@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
 import time
 
 MIN_FREE_BYTES = 50_000_000_000
@@ -135,6 +136,40 @@ def cleanup(path: Path, *, older_than: float | None = None) -> bool:
         return False
 
 
+def git_bash_temp() -> Path | None:
+    """Return the folder that Git Bash maps /tmp to, or None when Git Bash cannot tell.
+
+    Git for Windows mounts /tmp at the TEMP of the first Git Bash process of the user and keeps
+    that mount while any Git Bash process of the user runs. When the first one starts inside a
+    job, /tmp stays at the job's temporary directory after the job ends (#272).
+    """
+    git = shutil.which("git")
+    if not git:
+        return None
+    for top in list(Path(git).resolve().parents)[:3]:
+        cygpath = top / "usr" / "bin" / "cygpath.exe"
+        if cygpath.is_file():
+            break
+    else:
+        return None
+    try:
+        result = subprocess.run([str(cygpath), "-w", "/tmp"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    folder = result.stdout.strip()
+    if result.returncode != 0 or not folder:
+        return None
+    return Path(os.path.abspath(folder))
+
+
+def holds(path: Path, inner: Path | None) -> bool:
+    """Tell whether removing path would remove inner."""
+    if inner is None:
+        return False
+    path = Path(os.path.abspath(path))
+    return inner == path or path in inner.parents
+
+
 def job_workspace(registry: dict, name: str) -> Path:
     return Path(registry["workspace_root"]) / f"rxci-{os.environ.get('CI_JOB_ID', 'local')}-{name}"
 
@@ -161,7 +196,7 @@ def check_free_space(*paths: Path) -> None:
             )
 
 
-def sweep(roots, *, now: float) -> int:
+def sweep(roots, *, now: float, keep: Path | None = None) -> int:
     cutoff = now - STALE_SECONDS
     removed = 0
     for location, root in roots:
@@ -169,6 +204,9 @@ def sweep(roots, *, now: float) -> int:
             plain_directory(root)
             for path in root.iterdir():
                 if any(name.fullmatch(path.name) for name in SWEEP_NAMES[location]):
+                    if holds(path, keep):
+                        print(f"Windows runner sweep kept {path.name}: Git Bash maps /tmp there.", flush=True)
+                        continue
                     removed += cleanup(path, older_than=cutoff)
         except FileNotFoundError:
             continue
@@ -188,7 +226,7 @@ def sweep_runner(root: Path) -> None:
         if (temporary.is_absolute() and temporary != Path(temporary.anchor)
                 and not excluded.intersection((temporary, *temporary.parents))):
             roots.append(("runner_temp", temporary))
-    removed = sweep(roots, now=time.time())
+    removed = sweep(roots, now=time.time(), keep=git_bash_temp())
     print(f"Windows runner sweep removed {removed} directories.")
 
 
@@ -251,9 +289,14 @@ def main() -> None:
         plain_directory(temporary)
         print(temporary)
     else:
+        keep = git_bash_temp()
         for path in root.iterdir():
             match = OWN_WORK.fullmatch(path.name)
             if match and match["job"] == job and path.is_dir():
+                if holds(path, keep):
+                    # The sweep removes it once /tmp points elsewhere and it has aged.
+                    print(f"Windows build cleanup kept {path.name}: Git Bash maps /tmp there.", flush=True)
+                    continue
                 cleanup(path)
         cache = root / "rxci-build-cache"
         if cache.is_dir():

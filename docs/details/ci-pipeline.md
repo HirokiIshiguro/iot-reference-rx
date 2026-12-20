@@ -227,6 +227,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - 作業場、ジョブごとの一時フォルダ（`rxci-<ジョブ番号>-temp`）、build の再利用先（`rxci-build-cache`）は、Windows Runner の `builds_dir` の下の `C:\b\ws` に置きます（`tests.json` の `workspace_root`）。`C:\b\ws` は、無ければ最初のジョブが作ります。`C:\b\tmp`（`temp_root`）も回収の対象です。
 - 以前は Codex の作業フォルダの `C:\ai\codex\ws`・`C:\ai\codex\tmp` を使っていました。そこは回収の対象に残し、CI の名前に一致する残り（以前の `rxci-build-cache` を含む）だけを削除します。ほかのファイルとフォルダには触れません。CI の残りが無くなったら、この回収を外します（[#270](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/270)）。
 - 各ビルドは、作業場と一時フォルダをジョブ番号入りの名前で作ります。終了時は、読み取り専用のファイルも含めて、そのジョブの作業場だけを削除します。ビルド・回収・Windows の診断ジョブのチェックアウト先は、成果物の転送後に Runner が削除します。
+- Git Bash の `/tmp` が指しているフォルダと、それを含むフォルダは、終了時にも回収でも削除しません。Git Bash は、同じ利用者の Git Bash のプロセスが 1 つも動いていない時に起動した最初のプロセスの TEMP を `/tmp` にし、Git Bash のプロセスが 1 つでも動いている間は変えません。ジョブの中で最初の Git Bash が起動すると、ジョブの一時フォルダを削除した後も `/tmp` がそこを指したまま残り、Git Bash を起動するたびに `could not find /tmp` の警告が出ます。`/tmp` の行き先は `cygpath -w /tmp` で調べ、`/tmp` がほかを指すようになった後の回収で削除します（[#272](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/272)）。
 - 取消しや Runner の停止で残った作業場は、ジョブ専用の名前に一致し、配下のファイルとフォルダの作成・更新のうち、最も新しい時刻から 6 時間以上経っている場合に回収します。コピー元の更新時刻が引き継がれても、コピー直後の作業場は回収しません。共用ソースは子パイプラインごとに保持し、`retire benchmark sources` で削除します。このジョブは、前の段の失敗でビルドが skipped になっても、ほかのビルドがソースを写す前に動かないよう、needs を使わずに `cleanup` ステージの順序で前のステージの完了を待ちます（[GitLab #496174](https://gitlab.com/gitlab-org/gitlab/-/issues/496174)）。Runner のチェックアウトは、後続のジョブも同じ場所を使うため、この回収の対象から外します。
 
 ### build の再利用

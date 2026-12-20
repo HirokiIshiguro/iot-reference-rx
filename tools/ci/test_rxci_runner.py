@@ -144,6 +144,63 @@ class RunnerDiskTests(unittest.TestCase):
         self.assertEqual(runner.sweep([("legacy_ws", self.root)], now=now), 1)
         self.assertFalse(cache.exists())
 
+    def test_sweep_keeps_the_folder_git_bash_maps_to_tmp(self):
+        now = time.time() + runner.STALE_SECONDS + 60
+        old = now - runner.STALE_SECONDS - 1
+        names = ("rxci-101-temp", "rxci-102-common", "rxci-103-temp")
+        for name in names:
+            (self.root / name / "sub").mkdir(parents=True)
+            os.utime(self.root / name / "sub", (old, old))
+            os.utime(self.root / name, (old, old))
+        self.assertEqual(runner.sweep([("ws", self.root)], now=now, keep=self.root / "rxci-101-temp"), 2)
+        self.assertEqual({path.name for path in self.root.iterdir()}, {"rxci-101-temp"})
+        # A folder that holds /tmp somewhere below it stays too.
+        for name in names[1:]:
+            (self.root / name).mkdir()
+            os.utime(self.root / name, (old, old))
+        keep = self.root / "rxci-102-common" / "tmp"
+        self.assertEqual(runner.sweep([("ws", self.root)], now=now, keep=keep), 2)
+        self.assertEqual({path.name for path in self.root.iterdir()}, {"rxci-102-common"})
+
+    def test_sweep_runner_asks_git_bash_for_tmp(self):
+        keep = self.root / "rxci-101-temp"
+        with patch.object(runner, "git_bash_temp", return_value=keep), \
+                patch.object(runner, "sweep", return_value=0) as sweep, \
+                patch.dict(os.environ, {"TEMP": ""}):
+            runner.sweep_runner(self.root / "ws")
+        self.assertEqual(sweep.call_args.kwargs["keep"], keep)
+
+    def test_git_bash_temp_reads_cygpath(self):
+        git = self.root / "Git" / "cmd" / "git.exe"
+        cygpath = self.root / "Git" / "usr" / "bin" / "cygpath.exe"
+        for path in (git, cygpath):
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"")
+        mapped = self.root / "b" / "ws" / "rxci-101-temp"
+        done = subprocess.CompletedProcess([], 0, stdout=f"{mapped}\n", stderr="")
+        with patch.object(runner.shutil, "which", return_value=str(git)), \
+                patch.object(runner.subprocess, "run", return_value=done) as run:
+            self.assertEqual(runner.git_bash_temp(), mapped)
+        self.assertEqual(run.call_args.args[0], [str(cygpath.resolve()), "-w", "/tmp"])
+        failed = subprocess.CompletedProcess([], 1, stdout="", stderr="error")
+        with patch.object(runner.shutil, "which", return_value=str(git)), \
+                patch.object(runner.subprocess, "run", return_value=failed):
+            self.assertIsNone(runner.git_bash_temp())
+        with patch.object(runner.shutil, "which", return_value=None):
+            self.assertIsNone(runner.git_bash_temp())
+
+    @unittest.skipUnless(os.name == "nt", "Windows build runner")
+    def test_cleanup_keeps_its_temp_while_git_bash_maps_tmp_there(self):
+        root = self.root / "ws"
+        for name in ("rxci-101-temp", "rxci-101-rx72n-common", "rxci-102-temp"):
+            (root / name).mkdir(parents=True)
+        with patch.object(runner, "WORKSPACE_ROOT", root), \
+                patch.object(runner, "git_bash_temp", return_value=root / "rxci-101-temp"), \
+                patch.object(sys, "argv", ["rxci_runner.py", "cleanup"]), \
+                patch.dict(os.environ, {"GITLAB_CI": "true", "CI_JOB_ID": "101"}):
+            runner.main()
+        self.assertEqual({path.name for path in root.iterdir()}, {"rxci-101-temp", "rxci-102-temp"})
+
     @unittest.skipUnless(os.name == "nt", "Windows build runner")
     def test_main_creates_the_workspace_root_below_builds_dir(self):
         root = self.root / "b" / "ws"
