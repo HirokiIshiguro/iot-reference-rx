@@ -1,7 +1,7 @@
 param(
     [string]$ProjectRoot = $(Split-Path $PSScriptRoot -Parent),
     [string]$E2Studio = "C:\Renesas\e2_studio_2026_04_2\eclipse\e2studio-cli.exe",
-    [string]$Workspace = "C:\ai\codex\ws\iotref-rx72n-ws",
+    [string]$Workspace = "C:\b\ws\iotref-rx72n-ws",
     [string]$ProjectsPath = "Projects",
     [string]$LogFile = $(Join-Path (Split-Path $PSScriptRoot -Parent) "rx72n_e2studio_build.log"),
     [int]$E2StudioTimeoutSeconds = 1200,

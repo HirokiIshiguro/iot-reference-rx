@@ -84,7 +84,8 @@
   },
   "build_resource_group": "windows-ccrx-build",
   "e2studio_cli": "C:/Renesas/e2_studio_2026_04_2/eclipse/e2studio-cli.exe",
-  "workspace_root": "C:/ai/codex/ws",
+  "workspace_root": "C:/b/ws",
+  "temp_root": "C:/b/tmp",
   "endpoints": {
     "tls12": {
       "variable": "AWS_IOT_MQTT_BROKER_ENDPOINT_RX72N_EK2"

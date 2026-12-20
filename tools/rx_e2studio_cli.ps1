@@ -4,7 +4,7 @@
 function Remove-RxE2Workspace {
     param([Parameter(Mandatory = $true)][string]$Path)
     $full = [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
-    $roots = @('C:\ai\codex\ws', 'C:\Temp', [IO.Path]::GetTempPath())
+    $roots = @('C:\b\ws', 'C:\ai\codex\ws', 'C:\Temp', [IO.Path]::GetTempPath())
     $allowed = @($roots | Where-Object {
         $prefix = [IO.Path]::GetFullPath($_).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
         $full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)

@@ -47,6 +47,9 @@ BOOTLOADER_PROJECT_RELATIVE = Path("Projects/boot_loader_rx671_ek/e2studio_ccrx"
 BOOTLOADER_SUBMODULE_RELATIVE = (
     BOOTLOADER_PROJECT_RELATIVE / "lib/rx_bootloader"
 )
+# CI workspace root below the Windows runner's builds_dir (tools/ci/tests.json), then the
+# root that manual runs used before the CI moved out of it.
+WORKSPACE_ROOTS = (Path("C:/b/ws"), Path("C:/ai/codex/ws"))
 LAYOUT_CONTRACT_NAME = "ota-layout-contract.json"
 PROVENANCE_MANIFEST_NAME = "ota-layout-provenance.json"
 REPORT_NAME = "ota-layout-report.json"
@@ -565,18 +568,22 @@ def _validate_output_root(path: Path, repo_root: Path) -> None:
 
 
 def _validate_workspace_root(path: Path) -> None:
-    allowed_root = Path("C:/ai/codex/ws").resolve()
     resolved = path.resolve()
-    try:
-        relative = resolved.relative_to(allowed_root)
-    except ValueError as exc:
-        raise ValueError(
-            f"e2 studio workspace must stay below {allowed_root}: {resolved}"
-        ) from exc
-    if not relative.parts:
-        raise ValueError(
-            f"e2 studio workspace must be a child of {allowed_root}"
-        )
+    for root in WORKSPACE_ROOTS:
+        allowed_root = root.resolve()
+        try:
+            relative = resolved.relative_to(allowed_root)
+        except ValueError:
+            continue
+        if not relative.parts:
+            raise ValueError(
+                f"e2 studio workspace must be a child of {allowed_root}"
+            )
+        return
+    allowed = ", ".join(str(root.resolve()) for root in WORKSPACE_ROOTS)
+    raise ValueError(
+        f"e2 studio workspace must stay below one of {allowed}: {resolved}"
+    )
 
 
 def _remove_transient_build_products(
@@ -1213,9 +1220,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--workspace-root",
         type=Path,
-        default=Path(
-            "C:/ai/codex/ws/iot-reference-rx-rx671-ota-2026-04-2"
-        ),
+        default=WORKSPACE_ROOTS[0] / "iot-reference-rx-rx671-ota-2026-04-2",
     )
     parser.add_argument(
         "--e2studio",

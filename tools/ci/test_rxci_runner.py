@@ -1,9 +1,11 @@
 """Exercise cleanup with disposable directories and controlled timestamps."""
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import time
@@ -87,6 +89,73 @@ class RunnerDiskTests(unittest.TestCase):
         self.assertEqual(runner.sweep([("ws", self.root)], now=now), 0)
         self.assertTrue((work / "data").is_file())
 
+    def test_legacy_roots_sweep_only_ci_names(self):
+        # Transition (#270): the old Codex folders keep only CI-named leftovers in the sweep.
+        now = time.time() + runner.STALE_SECONDS + 60
+        old = now - runner.STALE_SECONDS - 1
+        workspace = self.root / "ws"
+        temporary = self.root / "tmp"
+        ci_names = {
+            workspace: ("rxci-101-rx72n-common", "rxci-102-temp", "rx671-benchmark-normal-801-105",
+                        "rxci-build-cache"),
+            temporary: ("rx671-benchmark-normal-801-106", "normal-boot-801-107"),
+        }
+        agent_names = {
+            workspace: ("233-178", "rxci-bench-src-888", "rxci-build-cache-copy", "iotref-rx72n-ws"),
+            temporary: ("132-connect-photos", "rxci-103-temp"),
+        }
+        for root in (workspace, temporary):
+            for name in (*ci_names[root], *agent_names[root]):
+                (root / name).mkdir(parents=True)
+                os.utime(root / name, (old, old))
+        entry = workspace / "rxci-build-cache" / ("a" * 40)
+        entry.mkdir()
+        os.utime(entry, (old, old))
+        (workspace / "133-language-recheck.log").write_text("agent")
+        (temporary / "134-build.txt").write_text("agent")
+        with patch.object(runner, "LEGACY_WORKSPACE_ROOT", workspace), \
+                patch.object(runner, "LEGACY_TEMP_ROOT", temporary), \
+                patch.object(runner, "TEMP_ROOT", self.root / "new-tmp"), \
+                patch.object(runner, "CELLULAR_TEMP_ROOT", self.root / "cellular-temp"), \
+                patch.object(runner, "sweep", wraps=runner.sweep) as sweep, \
+                patch.object(runner.time, "time", return_value=now), \
+                patch.dict(os.environ, {"TEMP": ""}):
+            runner.sweep_runner(self.root / "new-ws")
+        self.assertIn(("legacy_ws", workspace), sweep.call_args.args[0])
+        self.assertIn(("tmp", temporary), sweep.call_args.args[0])
+        self.assertEqual({path.name for path in workspace.iterdir()},
+                         {*agent_names[workspace], "133-language-recheck.log"})
+        self.assertEqual({path.name for path in temporary.iterdir()},
+                         {*agent_names[temporary], "134-build.txt"})
+
+    def test_legacy_build_cache_waits_for_old_contents(self):
+        now = time.time() + runner.STALE_SECONDS + 60
+        old = now - runner.STALE_SECONDS - 1
+        cache = self.root / "rxci-build-cache"
+        entry = cache / ("b" * 40)
+        entry.mkdir(parents=True)
+        os.utime(entry, (now, now))
+        os.utime(cache, (old, old))
+        self.assertEqual(runner.sweep([("legacy_ws", self.root)], now=now), 0)
+        self.assertTrue(entry.is_dir())
+        # The new workspace root keeps its build cache: only the legacy location sweeps it whole.
+        os.utime(entry, (old, old))
+        self.assertEqual(runner.sweep([("ws", self.root)], now=now), 0)
+        self.assertEqual(runner.sweep([("legacy_ws", self.root)], now=now), 1)
+        self.assertFalse(cache.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows build runner")
+    def test_main_creates_the_workspace_root_below_builds_dir(self):
+        root = self.root / "b" / "ws"
+        (self.root / "b").mkdir()
+        with patch.object(runner, "WORKSPACE_ROOT", root), \
+                patch.object(runner, "sweep_runner") as sweep_runner, \
+                patch.object(sys, "argv", ["rxci_runner.py", "sweep"]), \
+                patch.dict(os.environ, {"GITLAB_CI": "true", "CI_JOB_ID": "101"}):
+            runner.main()
+        self.assertTrue(root.is_dir())
+        sweep_runner.assert_called_once_with(root)
+
     @unittest.skipUnless(os.name == "nt", "Windows cache lock")
     def test_cache_lock_retries_until_released(self):
         from msvcrt import LK_NBLCK, LK_UNLCK, locking
@@ -144,6 +213,42 @@ class RunnerDiskTests(unittest.TestCase):
             if name.startswith("build ") and not name.startswith("build benchmark"):
                 self.assertIn({"job": sweep, "artifacts": False}, job["needs"])
 
+
+    def test_ci_roots_are_below_the_runner_builds_dir(self):
+        registry = rxci.load_registry()
+        self.assertEqual(runner.WORKSPACE_ROOT, Path("C:/b/ws"))
+        self.assertEqual(runner.TEMP_ROOT, Path("C:/b/tmp"))
+        self.assertEqual(Path(registry["workspace_root"]), runner.WORKSPACE_ROOT)
+        self.assertEqual(Path(registry["temp_root"]), runner.TEMP_ROOT)
+        self.assertEqual(runner.LEGACY_WORKSPACE_ROOT, Path("C:/ai/codex/ws"))
+        self.assertEqual(runner.LEGACY_TEMP_ROOT, Path("C:/ai/codex/tmp"))
+
+    def test_sweep_runner_covers_new_and_legacy_roots(self):
+        with patch.object(runner, "sweep", return_value=0) as sweep, patch.dict(os.environ, {"TEMP": ""}):
+            runner.sweep_runner(runner.WORKSPACE_ROOT)
+        roots = sweep.call_args.args[0]
+        for location in (("ws", runner.WORKSPACE_ROOT), ("tmp", runner.TEMP_ROOT),
+                         ("cache", runner.WORKSPACE_ROOT / "rxci-build-cache"),
+                         ("legacy_ws", runner.LEGACY_WORKSPACE_ROOT), ("tmp", runner.LEGACY_TEMP_ROOT)):
+            self.assertIn(location, roots)
+        # The legacy cache is swept as a whole folder, never as entries inside it.
+        self.assertNotIn(("cache", runner.LEGACY_WORKSPACE_ROOT / "rxci-build-cache"), roots)
+
+    def test_build_scripts_accept_the_ci_workspace_root(self):
+        root = Path(__file__).resolve().parents[2]
+        windows_root = str(runner.WORKSPACE_ROOT).replace("/", "\\")
+        scripts = ("tools/rx_e2studio_cli.ps1", "tools/build_headless_rx671_wifi.ps1",
+                   "tools/build_headless_rx671_bootloader.ps1", "tools/build_rx72n_idt_transport.ps1")
+        quoted = re.compile(rf"""['"]{re.escape(windows_root)}\\?['"]""")
+        for script in scripts:
+            with self.subTest(script=script):
+                self.assertRegex((root / script).read_text(encoding="utf-8"), quoted)
+        defaults = ("tools/build_headless.bat", "tools/run_rx72n_local_baseline.ps1",
+                    *(str(path.relative_to(root)) for path in sorted((root / "tools").glob("build_headless_*.ps1"))))
+        for script in defaults:
+            with self.subTest(script=script):
+                text = (root / script).read_text(encoding="utf-8")
+                self.assertNotRegex(text, r'(?i)(\$Workspace|WORKSPACE)\s*=\s*"?C:\\ai\\codex')
 
     def test_windows_doctor_cleans_its_checkout(self):
         jobs, _ = rxci.child_pipeline(rxci.load_registry(), "doctor", "", 1)

@@ -1,7 +1,7 @@
 param(
     [string]$ProjectRoot = $(Split-Path $PSScriptRoot -Parent),
     [string]$E2Studio = "C:\Renesas\e2_studio_2026_04_2\eclipse\e2studio-cli.exe",
-    [string]$Workspace = "C:\ai\codex\ws\e2ws_iot_ref_rx671_bootloader_2026_04_2",
+    [string]$Workspace = "C:\b\ws\e2ws_iot_ref_rx671_bootloader_2026_04_2",
     [string]$LogFile = $(Join-Path (Split-Path $PSScriptRoot -Parent) "rx671_bootloader_e2studio_build.log"),
     [string]$SourceProvenanceFile = "",
     [string]$Python = 'python',
@@ -62,6 +62,7 @@ $hardwareDebug = Join-Path $projectPath "HardwareDebug"
 $workspaceRoots = @(
     [System.IO.Path]::GetFullPath("C:\Temp"),
     [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()),
+    [System.IO.Path]::GetFullPath("C:\b\ws"),
     [System.IO.Path]::GetFullPath("C:\ai\codex\ws")
 ) | Select-Object -Unique
 $workspaceRoot = $workspaceRoots | Where-Object {
@@ -69,7 +70,7 @@ $workspaceRoot = $workspaceRoots | Where-Object {
     $workspacePath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)
 } | Select-Object -First 1
 if ([string]::IsNullOrWhiteSpace($workspaceRoot)) {
-    throw "Workspace '$workspacePath' must be below C:\Temp, the current user's temp directory, or C:\ai\codex\ws."
+    throw "Workspace '$workspacePath' must be below C:\Temp, the current user's temp directory, C:\b\ws, or C:\ai\codex\ws."
 }
 $generatedMetadata = @(
     (Join-Path $projectPath ".settings\com.renesas.smc.generationsetting.properties"),

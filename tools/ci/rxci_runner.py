@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import errno
+import json
 import os
 from pathlib import Path
 import re
@@ -16,8 +17,16 @@ MIN_FREE_BYTES = 50_000_000_000
 CACHE_MAX_BYTES = 2_000_000_000
 CACHE_LOCK_TIMEOUT = 600
 STALE_SECONDS = 6 * 60 * 60
-WORKSPACE_ROOT = Path("C:/ai/codex/ws")
-TEMP_ROOT = Path("C:/ai/codex/tmp")
+# The CI-owned roots below the Windows runner's builds_dir are defined once in tests.json.
+_REGISTRY = json.loads((Path(__file__).resolve().parent / "tests.json").read_text(encoding="utf-8"))
+WORKSPACE_ROOT = Path(_REGISTRY["workspace_root"])
+TEMP_ROOT = Path(_REGISTRY["temp_root"])
+del _REGISTRY
+# Transition (#270): before the move, CI used the Codex agent's own folders. The sweep keeps
+# removing CI-named leftovers there and touches nothing else. Remove these roots, the
+# "legacy_ws" location and their use in sweep_runner once both folders hold no CI entries.
+LEGACY_WORKSPACE_ROOT = Path("C:/ai/codex/ws")
+LEGACY_TEMP_ROOT = Path("C:/ai/codex/tmp")
 CELLULAR_TEMP_ROOT = Path("C:/Temp")
 CACHE_KEY = r"[0-9a-f]{40}"
 OWN_WORK = re.compile(r"(?:rxci|rxbench)-(?P<job>[0-9]+)-[a-z0-9_-]+")
@@ -43,6 +52,8 @@ SWEEP_NAMES = {
     "cellular_temp": (re.compile(r"rct_[0-9]+_[0-9]+"),),
     "runner_temp": (re.compile(r"rx72n-mbedtls-project-[0-9]+"),),
 }
+# The old workspace root also holds the whole build cache of before the move.
+SWEEP_NAMES["legacy_ws"] = (*SWEEP_NAMES["ws"], re.compile(r"rxci-build-cache"))
 
 
 
@@ -168,7 +179,9 @@ def sweep(roots, *, now: float) -> int:
 
 def sweep_runner(root: Path) -> None:
     roots = [("ws", root), ("tmp", TEMP_ROOT), ("cache", root / "rxci-build-cache"),
-             ("cellular_temp", CELLULAR_TEMP_ROOT)]
+             ("cellular_temp", CELLULAR_TEMP_ROOT),
+             # Transition (#270): remove after the old Codex folders hold no CI entries.
+             ("legacy_ws", LEGACY_WORKSPACE_ROOT), ("tmp", LEGACY_TEMP_ROOT)]
     if runner_temp := os.environ.get("TEMP"):
         temporary = Path(runner_temp)
         excluded = {Path("C:/ai/claude"), Path("C:/Renesas")}
@@ -226,6 +239,8 @@ def main() -> None:
         raise SystemExit("This command is for Windows GitLab build jobs.")
     job = job_id()
     root = WORKSPACE_ROOT
+    # Create only the CI root; a missing builds_dir is a runner setup error.
+    root.mkdir(exist_ok=True)
     plain_directory(root)
     if args.action == "sweep":
         sweep_runner(root)

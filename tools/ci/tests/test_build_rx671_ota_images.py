@@ -391,23 +391,34 @@ class OutputSafetyTests(unittest.TestCase):
                 builder._validate_output_root(repo / "artifacts/rx671-ota", repo)
 
     @unittest.skipUnless(sys.platform == "win32", "Windows path contract")
-    def test_workspace_must_stay_under_codex_workspace_root(self) -> None:
-        builder._validate_workspace_root(
-            Path("C:/ai/codex/ws/iot-reference-rx-rx671-ota-test")
+    def test_workspace_must_stay_under_a_workspace_root(self) -> None:
+        # The CI root below the runner's builds_dir comes first and is the default.
+        self.assertEqual(
+            builder.WORKSPACE_ROOTS, (Path("C:/b/ws"), Path("C:/ai/codex/ws"))
         )
+        self.assertEqual(
+            builder.parse_args([]).workspace_root.parent, Path("C:/b/ws")
+        )
+        for root in ("C:/b/ws", "C:/ai/codex/ws"):
+            builder._validate_workspace_root(
+                Path(root) / "iot-reference-rx-rx671-ota-test"
+            )
+            with self.assertRaisesRegex(ValueError, "must be a child"):
+                builder._validate_workspace_root(Path(root))
         with self.assertRaisesRegex(ValueError, "must stay below"):
             builder._validate_workspace_root(Path("C:/Temp/not-approved"))
-        with self.assertRaisesRegex(ValueError, "must be a child"):
-            builder._validate_workspace_root(Path("C:/ai/codex/ws"))
+        with self.assertRaisesRegex(ValueError, "must stay below"):
+            builder._validate_workspace_root(Path("C:/b/ws2/sibling"))
 
     @unittest.skipUnless(sys.platform == "win32", "Windows path contract")
     def test_transient_build_products_are_removed_from_project_and_workspace(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory(
-            dir="C:/ai/codex/ws",
             prefix="rx671-ota-cleanup-test-",
-        ) as temporary:
+        ) as temporary, patch.object(
+            builder, "WORKSPACE_ROOTS", (Path(temporary),)
+        ):
             root = Path(temporary)
             project = root / "project"
             hardware_debug = project / "HardwareDebug"

@@ -224,6 +224,8 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 ### Windows Runner のディスク容量
 
 - 最初に Windows Runner で作業場を回収します。ビルドと共用ソースの取得は、その後で空き容量を測ります。作業場またはチェックアウトのドライブで空きが 50 GB 未満なら、依存の取得や e² studio の起動前に、ドライブと空き容量をジョブのログに出して停止します。
+- 作業場、ジョブごとの一時フォルダ（`rxci-<ジョブ番号>-temp`）、build の再利用先（`rxci-build-cache`）は、Windows Runner の `builds_dir` の下の `C:\b\ws` に置きます（`tests.json` の `workspace_root`）。`C:\b\ws` は、無ければ最初のジョブが作ります。`C:\b\tmp`（`temp_root`）も回収の対象です。
+- 以前は Codex の作業フォルダの `C:\ai\codex\ws`・`C:\ai\codex\tmp` を使っていました。そこは回収の対象に残し、CI の名前に一致する残り（以前の `rxci-build-cache` を含む）だけを削除します。ほかのファイルとフォルダには触れません。CI の残りが無くなったら、この回収を外します（[#270](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/270)）。
 - 各ビルドは、作業場と一時フォルダをジョブ番号入りの名前で作ります。終了時は、読み取り専用のファイルも含めて、そのジョブの作業場だけを削除します。ビルド・回収・Windows の診断ジョブのチェックアウト先は、成果物の転送後に Runner が削除します。
 - 取消しや Runner の停止で残った作業場は、ジョブ専用の名前に一致し、配下のファイルとフォルダの作成・更新のうち、最も新しい時刻から 6 時間以上経っている場合に回収します。コピー元の更新時刻が引き継がれても、コピー直後の作業場は回収しません。共用ソースは子パイプラインごとに保持し、`retire benchmark sources` で削除します。このジョブは、前の段の失敗でビルドが skipped になっても、ほかのビルドがソースを写す前に動かないよう、needs を使わずに `cleanup` ステージの順序で前のステージの完了を待ちます（[GitLab #496174](https://gitlab.com/gitlab-org/gitlab/-/issues/496174)）。Runner のチェックアウトは、後続のジョブも同じ場所を使うため、この回収の対象から外します。
 
@@ -232,7 +234,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 試験用のビルドで入力が同じなら、既存のビルド成果物を再利用します。ベンチマークと共用するビルドは毎回作り直します。
 
 - 入力は、commit に入っているファイル（依存する submodule は固定された commit で）、build の名前、`tests.json` の基板の設定、e² studio の command line の場所です。文書（`docs/`・`*.md`）、`.gitlab-ci.yml`、試験や基板側のスクリプトなど、ビルド結果に影響しないファイルは入力に数えません。
-- 再利用するビルド成果物は、build 用 runner の作業用フォルダの `rxci-build-cache` に、入力から作った名前で置きます。読み込み・書き込み・削除を排他し、最後に使った時刻が新しい順に最大 80 件、合計 2 GB まで残します。
+- 再利用するビルド成果物は、build 用 runner の `C:\b\ws\rxci-build-cache` に、入力から作った名前で置きます。読み込み・書き込み・削除を排他し、最後に使った時刻が新しい順に最大 80 件、合計 2 GB まで残します。
 - 認証情報を含む image（RX671 の `app` と `fleet`）は、再利用しません。毎回作り、暗号化して artifact にします。
 - `REBUILD=true`、または schedule の pipeline は、再利用せず、作り直して置き換えます。コンパイラや e² studio を同じ場所のまま更新した時は、`REBUILD=true` で 1 回実行します。
 

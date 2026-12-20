@@ -7,7 +7,7 @@ param(
     [string]$CcrxBin = "",
     [string]$SourceProvenanceFile = "",
     [string]$Python = 'python',
-    [string]$Workspace = "C:\ai\codex\ws\iotref-rx671-wifi-ws",
+    [string]$Workspace = "C:\b\ws\iotref-rx671-wifi-ws",
     [string]$LogFile = $(Join-Path (Split-Path $PSScriptRoot -Parent) "rx671_wifi_e2studio_build.log"),
     [string]$WifiConfigFile = "",
     [string]$AwsIotConfigDir = "",
@@ -891,7 +891,7 @@ function Remove-DirectoryBestEffort {
             $fullPath.StartsWith($sourcePrefix, [StringComparison]::OrdinalIgnoreCase)) {
             throw 'The disposable e2 studio workspace must be separate from the source tree.'
         }
-        $allowedRoots = @('C:\Temp', 'C:\ai\codex\ws', [IO.Path]::GetTempPath(), 'C:\iotref-rx671-wifi-ws')
+        $allowedRoots = @('C:\Temp', 'C:\b\ws', 'C:\ai\codex\ws', [IO.Path]::GetTempPath(), 'C:\iotref-rx671-wifi-ws')
         $allowed = @($allowedRoots | Where-Object {
             $allowedRoot = [IO.Path]::GetFullPath($_).TrimEnd('\', '/')
             $fullPath.StartsWith($allowedRoot + '\', [StringComparison]::OrdinalIgnoreCase) -or
