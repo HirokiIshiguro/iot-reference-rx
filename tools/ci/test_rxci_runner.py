@@ -162,6 +162,27 @@ class RunnerDiskTests(unittest.TestCase):
         self.assertEqual(runner.sweep([("ws", self.root)], now=now, keep=keep), 2)
         self.assertEqual({path.name for path in self.root.iterdir()}, {"rxci-102-common"})
 
+    @unittest.skipUnless(os.name == "nt", "Windows short names")
+    def test_sweep_keeps_tmp_given_by_short_name(self):
+        import ctypes
+
+        now = time.time() + runner.STALE_SECONDS + 60
+        old = now - runner.STALE_SECONDS - 1
+        work = self.root / "rxci-123456-temp"
+        (work / "sub").mkdir(parents=True)
+        os.utime(work / "sub", (old, old))
+        os.utime(work, (old, old))
+        buffer = ctypes.create_unicode_buffer(32768)
+        if not ctypes.windll.kernel32.GetShortPathNameW(str(work), buffer, len(buffer)):
+            self.skipTest("the volume has no short name for the folder")
+        short = Path(buffer.value)
+        if short.name.lower() == work.name.lower():
+            self.skipTest("the volume does not make 8.3 short names")
+        self.assertEqual(runner.sweep([("ws", self.root)], now=now, keep=short), 0)
+        self.assertTrue(work.is_dir())
+        self.assertEqual(runner.sweep([("ws", self.root)], now=now, keep=short / "sub"), 0)
+        self.assertTrue(work.is_dir())
+
     def test_sweep_runner_asks_git_bash_for_tmp(self):
         keep = self.root / "rxci-101-temp"
         with patch.object(runner, "git_bash_temp", return_value=keep), \

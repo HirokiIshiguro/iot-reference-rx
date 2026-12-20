@@ -163,10 +163,10 @@ def git_bash_temp() -> Path | None:
 
 
 def holds(path: Path, inner: Path | None) -> bool:
-    """Tell whether removing path would remove inner."""
+    """Tell whether removing path would remove inner, also when one of them uses 8.3 short names."""
     if inner is None:
         return False
-    path = Path(os.path.abspath(path))
+    path, inner = Path(path).resolve(), Path(inner).resolve()
     return inner == path or path in inner.parents
 
 
