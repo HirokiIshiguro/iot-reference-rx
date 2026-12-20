@@ -162,12 +162,39 @@ def git_bash_temp() -> Path | None:
     return Path(os.path.abspath(folder))
 
 
+def long_name(path: Path) -> Path:
+    """Return path with 8.3 short names expanded, as far as Windows can tell."""
+    path = Path(path).resolve()
+    if os.name != "nt":
+        return path
+    import ctypes
+
+    # resolve() keeps short names when it cannot open the folder (for example, access denied).
+    # GetLongPathNameW only needs to list the parent folders.
+    buffer = ctypes.create_unicode_buffer(32768)
+    if ctypes.windll.kernel32.GetLongPathNameW(str(path), buffer, len(buffer)):
+        return Path(buffer.value)
+    return path
+
+
+def same_folder(one: Path, other: Path) -> bool:
+    try:
+        first, second = os.stat(one), os.stat(other)
+    except OSError:
+        return False
+    # Windows reports st_ino 0 when it can read only the directory entry; that proves nothing.
+    return first.st_ino != 0 and (first.st_dev, first.st_ino) == (second.st_dev, second.st_ino)
+
+
 def holds(path: Path, inner: Path | None) -> bool:
     """Tell whether removing path would remove inner, also when one of them uses 8.3 short names."""
     if inner is None:
         return False
-    path, inner = Path(path).resolve(), Path(inner).resolve()
-    return inner == path or path in inner.parents
+    path, inner = long_name(path), long_name(inner)
+    if inner == path or path in inner.parents:
+        return True
+    # Fall back to file identity when the names still differ.
+    return any(same_folder(path, folder) for folder in (inner, *inner.parents))
 
 
 def job_workspace(registry: dict, name: str) -> Path:

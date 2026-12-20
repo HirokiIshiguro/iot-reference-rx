@@ -182,6 +182,17 @@ class RunnerDiskTests(unittest.TestCase):
         self.assertTrue(work.is_dir())
         self.assertEqual(runner.sweep([("ws", self.root)], now=now, keep=short / "sub"), 0)
         self.assertTrue(work.is_dir())
+        # resolve() leaves short names alone when it cannot open the folder; holds() must still match.
+        with patch.object(runner.Path, "resolve", lambda self, strict=False: self):
+            self.assertTrue(runner.holds(work, short))
+            self.assertTrue(runner.holds(work, short / "sub"))
+            self.assertTrue(runner.holds(short, work / "sub"))
+            self.assertEqual(runner.sweep([("ws", self.root)], now=now, keep=short), 0)
+        with patch.object(runner.Path, "resolve", lambda self, strict=False: self), \
+                patch.object(runner, "long_name", lambda path: Path(path)):
+            self.assertTrue(runner.holds(work, short / "sub"))
+            self.assertFalse(runner.holds(self.root / "rxci-1-temp", short))
+        self.assertTrue(work.is_dir())
 
     def test_sweep_runner_asks_git_bash_for_tmp(self):
         keep = self.root / "rxci-101-temp"
