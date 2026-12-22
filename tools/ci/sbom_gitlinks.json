@@ -1,5 +1,5 @@
 {
-  "created": "2026-12-16T14:37:29Z",
+  "created": "2026-12-22T12:08:43Z",
   "repositories": {
     "github.com/amazon-freertos/pkcs11@9304ef6842d08d881ccd1daa8d3a428f3a9671ee": {
       "children": {},
@@ -1634,7 +1634,7 @@
       "children": {},
       "tags": []
     },
-    "gitlab.saffti.jp/oss/import/github/freertos/freertos-plus-tcp@ce805a5c90e2c13930e926a2913cd6ecd1f40470": {
+    "gitlab.saffti.jp/oss/import/github/freertos/freertos-plus-tcp@97a2e1eb6df3d29fcca4f699f26ed565fb1d8cf1": {
       "children": {
         "test/FreeRTOS-Kernel": [
           "https://github.com/FreeRTOS/FreeRTOS-Kernel",
@@ -1646,9 +1646,8 @@
         ]
       },
       "license": "MIT",
-      "tags": [
-        "release-v4.4.1.saffti-custom.2"
-      ]
+      "manifestVersion": "V4.4.1",
+      "tags": []
     },
     "gitlab.saffti.jp/oss/import/github/infineon/wifi-host-driver@13119afc1570ee2d97fae3d782db02db356f12a6": {
       "children": {},
