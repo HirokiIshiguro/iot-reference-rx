@@ -220,6 +220,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - OTA の試験は、通常のアプリと、版を上げた更新用のファームウェアの両方が要ります。RX671 の OTA は、provisioner・boot loader・基準のアプリ・更新用のファームウェアを 1 つの build にまとめます。
 - RX671 の TSIP の MQTT は、専用の build を持ちません。OTA の成果物一式（`tsip-<tls>/ota`）に入っている基準のアプリを使います。
 - build の同時数は 5 本です（`tests.json` の `build_lanes`）。build を `resource_group`（`windows-ccrx-build-1`〜`-5`）に振り分けて、pipeline をまたいでも 5 本を超えないようにします。
+- 親のビルドは、使わない submodule の `Middleware/Renesas/rx-driver-package` を取得しません。ベンチマーク用のソースには含めます。
 - build の時間の上限は 50 分です。build の artifact は `out/<build の名前>/` で、3 日間残ります。
 
 ### Windows Runner のディスク容量

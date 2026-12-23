@@ -483,18 +483,24 @@ def trim_cache(folder: Path) -> None:
             retained += 1
 
 
+# 726 MiB that no build of this project reads (Issue #285). Benchmarks 146 and 190 use it.
+UNUSED_DEPENDENCIES = ("Middleware/Renesas/rx-driver-package",)
+
+
 def fetch_dependencies() -> None:
     """Clone the pinned dependencies. The job checked out only this repository."""
     if not os.environ.get("CI") or os.environ.get("RXCI_BENCHMARK_COMMON"):
         return          # local and benchmark checkouts already have their dependencies
-    fetch_source_dependencies(ROOT, depth=20)
+    fetch_source_dependencies(ROOT, depth=20, skip=UNUSED_DEPENDENCIES)
 
 
-def fetch_source_dependencies(root: Path, *, depth: int) -> None:
+def fetch_source_dependencies(root: Path, *, depth: int, skip: tuple = ()) -> None:
     """Fetch the parent's top-level gitlinks without recursing into them."""
     include = dependency_include()
-    access = ["-c", f"include.path={include}"] if include else []
-    run(["git", "-C", root, *access, "submodule", "update", "--init",
+    options = ["-c", f"include.path={include}"] if include else []
+    for name in skip:
+        options += ["-c", f"submodule.{name}.update=none"]
+    run(["git", "-C", root, *options, "submodule", "update", "--init",
          "--depth", depth, "--jobs", "8"], timeout=1500)
 
 
