@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Check on the UART that RX72N refuses a server whose certificate cannot be verified (TLS 1.2).
+
+Run it on a board that already connects to AWS IoT Core. Only the settings of the CLI are changed; the firmware is not.
+
+  hostname  The endpoint becomes an IPv4 address of the same server. The server sends its normal certificate, which
+            does not name that address. With TLS 1.3 the server refuses such a client, so use the TLS 1.2 endpoint.
+  root-ca   The root CA becomes a self-signed certificate made for this run.
+
+The changed settings stay in the data flash: write the endpoint and the root CA again, or erase the chip, afterwards.
+"""
+import argparse
+import datetime
+import re
+import socket
+import sys
+import time
+
+import provision_rx72n as cli
+
+CASES = {
+    "hostname": re.compile(r"Server certificate verify flags=0x0*4:"),
+    # With the TSIP client key the TSIP rejects the root CA itself; otherwise mbed TLS rejects the chain.
+    "root-ca": re.compile(r"Server certificate verify flags=0x0*8:|Failed to RootCA certificate verification"),
+}
+CONNECTED = "TLS handshake successful"
+
+
+def judge(line, case):
+    """True: refused for the expected reason. False: connected. None: the line does not decide."""
+    if CONNECTED in line:
+        return False
+    return True if CASES[case].search(line) else None
+
+
+def other_root_ca():
+    """Self-signed RSA-2048 CA that did not sign the certificate of the server. The TSIP takes RSA-2048 roots only."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "TLS rejection test CA")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    certificate = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+                   .serial_number(x509.random_serial_number())
+                   .not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=30))
+                   .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+                   .sign(key, hashes.SHA256()))
+    return certificate.public_bytes(serialization.Encoding.PEM).decode("ascii")
+
+
+def configure(ser, case, endpoint):
+    """Write the settings of one case through the CLI and save them."""
+    if case == "hostname":
+        endpoint = socket.getaddrinfo(endpoint, 8883, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+    if cli.send_command(ser, f"conf set endpoint {endpoint}", cli.DEFAULT_CHAR_DELAY, cli.DEFAULT_LINE_DELAY,
+                        required_tokens=("OK",)) is None:
+        return False
+    if case == "root-ca" and not cli.send_pem_content_command(ser, "rootca", other_root_ca(), "self-signed test CA",
+                                                              cli.DEFAULT_CHAR_DELAY, cli.DEFAULT_LINE_DELAY):
+        return False
+    ser.reset_input_buffer()
+    cli.send_chars(ser, "conf commit", cli.DEFAULT_CHAR_DELAY)
+    ser.write(b"\r\n")
+    return cli.wait_for_response_tokens(ser, cli.DEFAULT_COMMIT_TIMEOUT, ("Configuration save",)) is not None
+
+
+def observe(ser, case, timeout):
+    """Read the UART until a line decides the case."""
+    deadline = time.monotonic() + timeout
+    buffer = ""
+    while time.monotonic() < deadline:
+        buffer += ser.read(ser.in_waiting or 1).decode("ascii", errors="replace")
+        *lines, buffer = buffer.split("\n")
+        for line in lines:
+            print(cli.mask_sensitive_output(line.rstrip("\r")))
+            result = judge(line, case)
+            if result is not None:
+                return result
+    print(f"ERROR: neither a refusal nor a connection within {timeout}s")
+    return False
+
+
+def run_case(ser, args, case):
+    print(f"=== {case} ===")
+    if not cli.run_reset_command(args.reset_cmd, "Reset the board to enter the CLI..."):
+        return False
+    boot, _ = cli.wait_for_boot(ser, cli.DEFAULT_BOOT_WAIT, stop_tokens=cli.CLI_INVITE_MARKERS + cli.CLI_READY_MARKERS)
+    if not cli.enter_cli_mode(ser, cli.DEFAULT_CHAR_DELAY, cli.DEFAULT_LINE_DELAY, cli.DEFAULT_CLI_TIMEOUT,
+                              cli.DEFAULT_CLI_RETRY_INTERVAL, initial_output=boot):
+        return False
+    if not configure(ser, case, args.endpoint):
+        return False
+    ser.reset_input_buffer()
+    if not cli.run_reset_command(args.reset_cmd, "Reset the board to connect with these settings..."):
+        return False
+    return observe(ser, case, args.timeout)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--port", required=True)
+    parser.add_argument("--baud", type=int, default=cli.DEFAULT_BAUD)
+    parser.add_argument("--endpoint", required=True, help="AWS IoT endpoint that negotiates TLS 1.2")
+    parser.add_argument("--reset-cmd", required=True, help="command that resets the board and starts the application")
+    parser.add_argument("--timeout", type=float, default=180, help="seconds to wait for the refusal")
+    parser.add_argument("--case", choices=CASES, action="append", help="default: all cases")
+    args = parser.parse_args()
+
+    cli.reset_run_stats()
+    failed = []
+    with cli.serial.Serial(args.port, args.baud, timeout=1.0) as ser:
+        for case in args.case or CASES:
+            passed = run_case(ser, args, case)
+            print(f"[{'PASS' if passed else 'FAIL'}] {case}")
+            if not passed:
+                failed.append(case)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
