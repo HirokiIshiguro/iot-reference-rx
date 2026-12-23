@@ -198,7 +198,7 @@ CI の定義とスクリプトは、次の file に分かれています。何�
 
 146 の EC2 対向を停止するジョブは、後続の計測が使う対向を先に止めないよう、`cleanup` ステージの順序で前のステージの完了を待ちます。計測が失敗またはスキップされた場合も終了処理は実行します。[GitLab #496174](https://gitlab.com/gitlab-org/gitlab/-/issues/496174)
 
-146 の TSIP で共有する EC2 対向は RPi #4 の `start TSIP benchmark peer` で起動します。起動変数 `LANBENCH_CA_DIR=/etc/lanbench-ca` を指定し、同じディレクトリの `rootca.crt` と `rootca.key` をジョブから読みます。
+146 の TSIP で共有する EC2 対向は RPi #4 の `start TSIP benchmark peer` で起動します。CA は RPi #4 の `/etc/lanbench-ca` の `rootca.crt` と `rootca.key` です。場所は `tools/ci/rxci.py` がジョブの変数 `LANBENCH_CA_DIR` で渡すので、起動時の指定は要りません。
 CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した短期サーバー証明書とその秘密鍵だけです。
 
 | 対象 | 変数名 | 定義元と親のジョブでの利用 |
