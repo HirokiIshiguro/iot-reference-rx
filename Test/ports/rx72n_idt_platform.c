@@ -19,7 +19,8 @@ typedef struct IdtThread
     void * argument;
 } IdtThread_t;
 
-extern void get_random_number( uint8_t * data, uint32_t len );
+extern int mbedtls_hardware_poll( void * data, unsigned char * output,
+                                  size_t len, size_t * olen );
 
 static void prvThread( void * argument )
 {
@@ -110,6 +111,13 @@ void FRTest_MemoryFree( void * pointer )
 int FRTest_GenerateRandInt( void )
 {
     uint32_t random = 0U;
-    get_random_number( ( uint8_t * ) &random, sizeof( random ) );
+    size_t length = 0U;
+
+    if( ( mbedtls_hardware_poll( NULL, ( unsigned char * ) &random, sizeof( random ), &length ) != 0 ) ||
+        ( length != sizeof( random ) ) )
+    {
+        configPRINT_STRING( "IDT_PORT_FATAL: random number generation failed\r\n" );
+        configASSERT( pdFALSE );
+    }
     return ( int ) ( random & 0x7fffffffU );
 }
