@@ -235,7 +235,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 
 試験用のビルドで入力が同じなら、既存のビルド成果物を再利用します。ベンチマークと共用するビルドは毎回作り直します。
 
-- 入力は、commit に入っているファイル（依存する submodule は固定された commit で）、build の名前、`tests.json` の基板の設定、e² studio の command line の場所です。文書（`docs/`・`*.md`）、`.gitlab-ci.yml`、試験や基板側のスクリプトなど、ビルド結果に影響しないファイルは入力に数えません。
+- 入力は、commit に入っているファイル（依存する submodule は固定された commit で）、build の名前、`tests.json` の基板の設定、e² studio の command line の場所です。文書（`docs/`・`*.md`）、`.gitlab-ci.yml`、試験や基板側のスクリプト、ほかの基板の `Projects/` のフォルダなど、ビルド結果に影響しないファイルは入力に数えません。`tools/ci/` にファイルを追加した時は、`rxci_build.py` の `NOT_BUILD_INPUTS` か、`test_rxci_build_cache.py` の `CI_BUILD_INPUTS` に入れます。
 - 再利用するビルド成果物は、build 用 runner の `C:\b\ws\rxci-build-cache` に、入力から作った名前で置きます。読み込み・書き込み・削除を排他し、最後に使った時刻が新しい順に最大 80 件、合計 2 GB まで残します。
 - 認証情報を含む image（RX671 の `app` と `fleet`）は、再利用しません。毎回作り、暗号化して artifact にします。
 - `REBUILD=true`、または schedule の pipeline は、再利用せず、作り直して置き換えます。コンパイラや e² studio を同じ場所のまま更新した時は、`REBUILD=true` で 1 回実行します。
