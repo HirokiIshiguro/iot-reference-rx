@@ -1021,7 +1021,7 @@ class BenchmarkTests(unittest.TestCase):
                 self.assertEqual("900", command[command.index("-E2StudioTimeoutSeconds") + 1])
                 self.assertEqual(repo / "application/HardwareDebug/fixture.mot", sign.call_args.args[1])
 
-    def test_212_build_uses_the_parent_rx671_compiler_timeout(self):
+    def test_212_build_uses_the_parent_compiler_timeout_and_no_aws_certificate(self):
         import os
         import tempfile
         from unittest.mock import patch
@@ -1034,7 +1034,8 @@ class BenchmarkTests(unittest.TestCase):
                       "RX671_SOFTWARE_BENCHMARK_HOST": "fixture.invalid",
                       "RX671_SOFTWARE_BENCHMARK_BYTES": "4096",
                       "RX671_SOFTWARE_BENCHMARK_START_DELAY_MS": "1000"}
-            with (patch.dict(os.environ, dict.fromkeys(profiles.WIFI, "fixture")),
+            settings = dict.fromkeys((*profiles.WIFI, *profiles.RX671_MQTT_BUILD_SELECTORS), "fixture")
+            with (patch.dict(os.environ, settings),
                   patch.object(profiles, "yaml_string", side_effect=lambda _repo, name: values[name]),
                   patch.object(profiles, "rx671_compiler_timeout", return_value="900"),
                   patch.object(profiles, "invoke") as invoke,
@@ -1045,6 +1046,7 @@ class BenchmarkTests(unittest.TestCase):
             command = invoke.call_args.args[1]
             self.assertIn("tools/build_rx671_software_benchmark.ps1", command)
             self.assertEqual("900", command[command.index("-E2StudioTimeoutSeconds") + 1])
+            self.assertTrue(set(profiles.RX671_MQTT_BUILD_SELECTORS).isdisjoint(invoke.call_args.kwargs["env"]))
 
     def test_221_certificate_provisioning_monitors_uart_during_reset(self):
         import os
