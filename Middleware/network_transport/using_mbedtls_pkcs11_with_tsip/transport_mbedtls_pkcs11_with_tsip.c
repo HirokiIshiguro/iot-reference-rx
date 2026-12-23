@@ -593,16 +593,20 @@ static TlsTransportStatus_t tlsSetup( NetworkContext_t * pNetworkContext,
         tsip_rootca_rsa_pubkey_scnt = 0U;
         mbedtls_rsa_context * p_tmprsa = mbedtls_pk_rsa(pTlsTransportParams->sslContext.rootCa.pk);
 
+        if( ( p_tmprsa == NULL ) ||
+            ( mbedtls_pk_get_bitlen( &( pTlsTransportParams->sslContext.rootCa.pk ) ) != 2048U ) )
+        {
+            LogError( ( "TSIP supports only an RSA-2048 Root CA." ) );
+            returnStatus = TLS_TRANSPORT_INVALID_CREDENTIALS;
+        }
 #if defined(MBEDTLS_THREADING_C)
-        mbedtlsError = mbedtls_mutex_lock( &mutexUseTsip );
-
-        if( mbedtlsError != 0 )
+        else if( ( mbedtlsError = mbedtls_mutex_lock( &mutexUseTsip ) ) != 0 )
         {
             LogError( ( "Failed to lock the TSIP hardware mutex for Root CA verification." ) );
             returnStatus = TLS_TRANSPORT_INTERNAL_ERROR;
         }
-        else
 #endif
+        else
         {
             mbedtlsError = R_TSIP_TlsRootCertificateVerification(
                     (uint32_t)R_TSIP_TLS_PUBLIC_KEY_TYPE_RSA2048, // 0 : RSA 2048bit
