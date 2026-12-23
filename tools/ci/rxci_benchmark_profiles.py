@@ -195,8 +195,10 @@ def build_firmware(repo, parent, firmware, entry, registry):
             mot = repo / project_path / "HardwareDebug" / (yaml_string(repo, "PROJECT_NAME") + ".mot")
             timeout = ["-E2StudioTimeoutSeconds", rx671_compiler_timeout(parent)]
             port = ["-LanbenchTlsPort", str(rx671_tls13_peer_port())] if project == 221 and profile == "lanbench-tls13" else []
+            # Without this switch, project 212 replaces the commit under test with its own pin.
+            source = ["-UseExistingParent"] if software else []
             invoke_compile(repo, ["pwsh", "-NoProfile", "-File", script, "-ProjectRoot", repo,
-                          "-Profile", profile, "-E2Studio", cli, "-Workspace", workspace, *timeout, *port,
+                          "-Profile", profile, "-E2Studio", cli, "-Workspace", workspace, *timeout, *port, *source,
                           "-LanbenchHost", yaml_string(repo, prefix + "_HOST"),
                           "-LanbenchBytes", yaml_string(repo, prefix + "_BYTES"),
                           "-StartDelayMs", yaml_string(repo, prefix + "_START_DELAY_MS")],

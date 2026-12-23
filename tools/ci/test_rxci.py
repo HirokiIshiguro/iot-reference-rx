@@ -1034,6 +1034,7 @@ class BenchmarkTests(unittest.TestCase):
             command = invoke.call_args.args[1]
             self.assertIn("tools/build_rx671_software_benchmark.ps1", command)
             self.assertEqual("900", command[command.index("-E2StudioTimeoutSeconds") + 1])
+            self.assertIn("-UseExistingParent", command)
             self.assertTrue(set(profiles.RX671_MQTT_BUILD_SELECTORS).isdisjoint(invoke.call_args.kwargs["env"]))
 
     def test_221_certificate_provisioning_monitors_uart_during_reset(self):
