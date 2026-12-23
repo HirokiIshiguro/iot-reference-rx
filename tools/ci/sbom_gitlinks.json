@@ -1,5 +1,5 @@
 {
-  "created": "2026-12-16T14:37:29Z",
+  "created": "2026-12-23T02:14:13Z",
   "repositories": {
     "github.com/amazon-freertos/pkcs11@9304ef6842d08d881ccd1daa8d3a428f3a9671ee": {
       "children": {},
@@ -1656,7 +1656,7 @@
         "release-v1.70.0.saffti-custom.1"
       ]
     },
-    "gitlab.saffti.jp/oss/import/github/mbed-tls/mbedtls@76f3ee32997547592d325bcec3be478671e81e18": {
+    "gitlab.saffti.jp/oss/import/github/mbed-tls/mbedtls@c88b988edad8015832c0caf4c044ce6af0c15212": {
       "children": {},
       "tags": []
     }
