@@ -1225,6 +1225,8 @@ class BenchmarkTests(unittest.TestCase):
         start = "start TSIP benchmark peer"
         self.assertIn("ef-saffti-001-rpi-linux-004", jobs[start]["tags"])
         self.assertIn("out/benchmarks/peer-tsip.json", jobs[start]["artifacts"]["paths"])
+        # Without an entry in the form of the pipeline.
+        self.assertEqual("/etc/lanbench-ca", jobs[start]["variables"]["LANBENCH_CA_DIR"])
         for entry in variants:
             name = entry["name"]
             self.assertIn({"job": start, "artifacts": True}, jobs[f"measure benchmark {name}"]["needs"])

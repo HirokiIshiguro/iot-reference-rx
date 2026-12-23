@@ -358,7 +358,8 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
             if start_peer not in jobs:
                 jobs[start_peer] = {
                     "stage": "build", "tags": ["exec-shell", "os-linux", "ef-saffti-001-rpi-linux-004"],
-                    "variables": dict(shallow), "id_tokens": OIDC,
+                    # The CA that signs the certificate of the peer is only on this runner.
+                    "variables": {**shallow, "LANBENCH_CA_DIR": "/etc/lanbench-ca"}, "id_tokens": OIDC,
                     "needs": [{"job": source_job, "artifacts": False}],
                     "script": [f"python3 {BENCHMARK_TOOL} peer-up {name}"],
                     "artifacts": {"paths": ["out/benchmarks/peer-tsip.json"], "expire_in": "6 hours"},
@@ -664,8 +665,6 @@ def command_plan(args: argparse.Namespace) -> int:
                          f"Choose one of {', '.join(with_benchmarks) or '(none)'}, or all.")
     jobs, summary = child_pipeline(registry, args.profile, pattern, args.repeat, keep=args.keep == "true",
                                    rebuild=args.rebuild == "true", benchmarks=boards)
-    if "start TSIP benchmark peer" in jobs and (ca_dir := os.environ.get("LANBENCH_CA_DIR")):
-        jobs["start TSIP benchmark peer"]["variables"]["LANBENCH_CA_DIR"] = ca_dir
     Path(args.output).write_text(json.dumps(jobs, indent=2) + "\n", encoding="utf-8")
     Path(args.summary).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"profile={summary['profile']} test={summary['test'] or '(all in profile)'} repeat={summary['repeat']}")
