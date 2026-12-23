@@ -21,8 +21,8 @@ from rxci_peer_capture import capture_peer
 CERTIFICATE = "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM"
 WIFI = ("SAFFTI_001_WIFI_SSID", "SAFFTI_001_WIFI_PASSPHRASE")
 
-# The pinned TSIP builder enables AWS_IOT_MQTT_ENABLE whenever any of these
-# certificate inputs are present. A LAN-only build must inherit none of them.
+# The pinned RX671 builders configure AWS IoT whenever any of these certificate
+# inputs are present. A LAN-only build must inherit none of them.
 RX671_MQTT_BUILD_SELECTORS = (
     "RX671_EK_AWS_IOT_CERT_PEM", "RX671_EK_AWS_IOT_CERT_PEM_FILE",
     "AWS_IOT_CERT_PEM", "AWS_IOT_CERT_FILE",
@@ -186,9 +186,8 @@ def build_firmware(repo, parent, firmware, entry, registry):
             for suffix, source in zip(("SSID", "PASSPHRASE"), WIFI, strict=True):
                 env[f"{prefix}_WIFI_{suffix}"] = os.environ[source]
                 env[f"RX671_EK_WIFI_{suffix}"] = os.environ[source]
-            if project == 221:
-                for name in RX671_MQTT_BUILD_SELECTORS:
-                    env.pop(name, None)
+            for name in RX671_MQTT_BUILD_SELECTORS:
+                env.pop(name, None)
             script = ("tools/build_rx671_software_benchmark.ps1" if software
                       else "tools/build_rx671_benchmark_profile.ps1")
             project_path = yaml_string(repo, "PROJECT_REL_PATH")
