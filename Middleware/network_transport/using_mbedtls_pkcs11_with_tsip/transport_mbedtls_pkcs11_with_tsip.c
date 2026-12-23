@@ -278,6 +278,13 @@ void vTlsTransportClearDisableTsipTlsAccelOverride( void )
     glTlsDisableTsipTlsAccelOverride = 0;
 }
 
+/* mbedtls_pk_get_bitlen() rounds an RSA key up to whole bytes, so count the bits of the modulus. */
+static BaseType_t prvIsRsa2048( const mbedtls_rsa_context * pxRsa )
+{
+    return ( ( pxRsa != NULL ) &&
+             ( mbedtls_mpi_bitlen( &( pxRsa->MBEDTLS_PRIVATE( N ) ) ) == 2048U ) ) ? pdTRUE : pdFALSE;
+}
+
 #if defined(TSIP_TLS_API_ENABLE) && defined(TSIP_RUNTIME_PROVISIONING_ENABLE)
 static const unsigned char * prvGetRootCaSignatureForTsip( uint8_t * pucBuffer,
                                                            uint32_t * pulActualSize )
@@ -593,8 +600,7 @@ static TlsTransportStatus_t tlsSetup( NetworkContext_t * pNetworkContext,
         tsip_rootca_rsa_pubkey_scnt = 0U;
         mbedtls_rsa_context * p_tmprsa = mbedtls_pk_rsa(pTlsTransportParams->sslContext.rootCa.pk);
 
-        if( ( p_tmprsa == NULL ) ||
-            ( mbedtls_pk_get_bitlen( &( pTlsTransportParams->sslContext.rootCa.pk ) ) != 2048U ) )
+        if( prvIsRsa2048( p_tmprsa ) == pdFALSE )
         {
             LogError( ( "TSIP supports only an RSA-2048 Root CA." ) );
             returnStatus = TLS_TRANSPORT_INVALID_CREDENTIALS;
