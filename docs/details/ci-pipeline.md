@@ -145,7 +145,7 @@ CI の定義とスクリプトは、次の file に分かれています。何�
 | [`.gitlab-ci.yml`](../../.gitlab-ci.yml) | 既定の範囲を決め、子 pipeline を 1 本起動する。`plan` と `run` の 2 job だけを持つ |
 | [`tools/ci/rxci.py`](../../tools/ci/rxci.py) | 入口。`plan`（子 pipeline の定義を書く）、`list`、`doctor`、`build`、`test`、`finish`（試験 job の `after_script`）、`sweep` の各 command を持つ |
 | [`tools/ci/rxci_build.py`](../../tools/ci/rxci_build.py) | Windows の runner でのファームウェアの build と、build の再利用 |
-| [`tools/ci/rxci_process.py`](../../tools/ci/rxci_process.py) | ビルドとベンチマークのコマンドの実行。Windows では、終了時と時間切れの時に、孫のプロセスまで終了する |
+| [`tools/ci/rxci_process.py`](../../tools/ci/rxci_process.py) | ビルドとベンチマークのコマンドの実行。Windows では、終了時と時間切れの時に、孫のプロセスまで終了する。Linux では、UART のログをメモリに書いてからコピーする |
 | [`tools/ci/rxci_board.py`](../../tools/ci/rxci_board.py) | 基板につないだ runner での、1 試験の流れ（排他・書き込み・設定・観測・後処理） |
 | [`tools/ci/rxci_aws.py`](../../tools/ci/rxci_aws.py) | AWS の試験用資源の作成と削除 |
 | [`tools/ci/tests.json`](../../tools/ci/tests.json) | 試験の一覧（軸の値・テスト番号・実装済みの試験・smoke の試験）、ベンチマークの project（`benchmarks`）、基板ごとの設定、runner の tag、build の同時数 |
@@ -290,7 +290,7 @@ RX671 で認証情報を含むアプリを書き込んだ場合は、試験終�
 
 ## 失敗した時に見る file
 
-試験 job の artifact は `out/logs/` に 14 日間残ります。
+試験 job の artifact は `out/logs/` に 14 日間残ります。UART を読んでいる間のログは、メモリ上の `/dev/shm` に書き、手順の終了後に `out/logs/` へコピーします。ベンチマークのログも同じです。microSD への書き込みの待ちで、UART の行が欠けるのを防ぐためです。
 
 | file | 内容 |
 |---|---|

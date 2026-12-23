@@ -23,6 +23,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 import rxci
 from rxci_benchmark_diagnostics import redact_text
+from rxci_process import logs_in_ram
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
@@ -166,8 +167,8 @@ class Board:
             log.parent.mkdir(parents=True, exist_ok=True)
             started = time.monotonic()
             try:
-                with open(log, "wb") as stream:
-                    subprocess.run(arguments, cwd=ROOT, check=True, timeout=timeout, env=environment,
+                with logs_in_ram(arguments, log) as (command, output), open(output, "wb") as stream:
+                    subprocess.run(command, cwd=ROOT, check=True, timeout=timeout, env=environment,
                                    stdout=stream, stderr=subprocess.STDOUT)
             finally:
                 text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""

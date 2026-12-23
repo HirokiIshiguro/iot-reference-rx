@@ -7,16 +7,61 @@ together with this function, and also when this Python process itself is stopped
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "idt"))
 import windows_build_job as windows_job  # noqa: E402
 
 CREATE_SUSPENDED = 0x00000004
+RAM = Path("/dev/shm")
+# Options that name a log file of a UART tool. A tool that only reads its --log gets the same content.
+LOG_OPTIONS = ("--output-log", "--raw-log", "--log")
+
+
+@contextlib.contextmanager
+def logs_in_ram(command: list, log: Path):
+    """Yield the command and its output file with every log file moved to RAM; copy them back at the end.
+
+    The UART tools read the port and write their logs in the same loop. The microSD card of a runner
+    can block a write for seconds, and the port is not read meanwhile (Issue #287). Without /dev/shm
+    the logs are written in place.
+    """
+    command = list(command)
+    if os.name == "nt" or not RAM.is_dir():
+        yield command, log
+        return
+    for folder in RAM.glob("rxci-log-*"):
+        if not Path("/proc", folder.name.split("-")[2]).exists():  # Its job was killed before it could tidy up.
+            shutil.rmtree(folder, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix=f"rxci-log-{os.getpid()}-", dir=RAM) as ram:
+        origins = {}
+
+        def move(path: Path) -> Path:
+            folder = Path(ram, str(len(origins)))
+            folder.mkdir()
+            origins[folder] = path.parent
+            if path.is_file():
+                shutil.copyfile(path, folder / path.name)
+            return folder / path.name
+
+        output = move(log)
+        for index, option in enumerate(command[:-1]):
+            if option in LOG_OPTIONS:
+                command[index + 1] = str(move(Path(command[index + 1])))
+        try:
+            yield command, output
+        finally:
+            for folder, origin in origins.items():
+                origin.mkdir(parents=True, exist_ok=True)
+                for path in folder.iterdir():  # A tool may add files, such as one log per attempt.
+                    (origin / path.name).write_bytes(path.read_bytes())
 
 
 def run_tree(command: list, *, timeout: float | None = None, check: bool = False, pass_fds=(),

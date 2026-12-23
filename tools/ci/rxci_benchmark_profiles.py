@@ -16,7 +16,7 @@ import tempfile
 import rxci_build
 from rxci_benchmark_diagnostics import redact_text
 from rxci_peer_capture import capture_peer
-from rxci_process import run_tree
+from rxci_process import logs_in_ram, run_tree
 
 
 CERTIFICATE = "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM"
@@ -49,7 +49,7 @@ def invoke(repo, argv, *, env=None, log=None, timeout=1500, pass_fds=(), accepte
     if log is None:
         run_tree(argv, cwd=repo, env=env, timeout=timeout, check=True, pass_fds=pass_fds)
         return
-    with log.open("ab") as stream:
+    with logs_in_ram(argv, log) as (argv, output), output.open("ab") as stream:
         try:
             result = run_tree(argv, cwd=repo, env=env, timeout=timeout,
                               stdout=stream, stderr=subprocess.STDOUT, pass_fds=pass_fds)
