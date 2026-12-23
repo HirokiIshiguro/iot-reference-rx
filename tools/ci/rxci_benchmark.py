@@ -19,6 +19,7 @@ from rxci_benchmark_profiles import (
     build_firmware, invoke, measure_firmware, peer_action, read_json,
     rx72n_observation_seconds, set_rx72n_observation_timeout,
 )
+from rxci_process import run_tree
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -205,7 +206,7 @@ def build(registry, entry):
         return
     env = {**os.environ, "RXCI_BENCHMARK_COMMON": str(common), "RXCI_BENCHMARK_BOOT": str(boot),
            "CI_COMMIT_BRANCH": ""}
-    subprocess.run([sys.executable, "-B", "tools/build.py"], cwd=repo, env=env, check=True)
+    run_tree([sys.executable, "-B", "tools/build.py"], cwd=repo, env=env, check=True)
     # Publish only the files that the hardware job consumes. The legacy build
     # directory also contains build logs and other files unrelated to installation.
     for name in ("common", "app"):

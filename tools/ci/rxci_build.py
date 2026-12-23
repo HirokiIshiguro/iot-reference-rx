@@ -37,6 +37,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from rxci_process import run_tree
 from rxci_runner import CACHE_KEY, CACHE_MAX_BYTES, cache_lock, cleanup, is_link, job_workspace, remove_directory, tree_bytes
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,7 +58,7 @@ NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxc
 
 def run(command: list, *, timeout: int, env: dict | None = None) -> None:
     print("+ " + " ".join(str(part) for part in command), flush=True)
-    subprocess.run([str(part) for part in command], cwd=ROOT, check=True, timeout=timeout, env=env)
+    run_tree([str(part) for part in command], cwd=ROOT, check=True, timeout=timeout, env=env)
 
 
 def workspace(registry: dict, name: str) -> Path:
