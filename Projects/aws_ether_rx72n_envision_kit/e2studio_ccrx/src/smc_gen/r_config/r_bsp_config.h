@@ -116,7 +116,6 @@ Configuration Options
    H            = 0x11            = Encryption module included
 */
 #define BSP_CFG_MCU_PART_FUNCTION       (0x11) /* Generated value. Do not edit this manually */
-#define BSP_CFG_MCU_PART_ENCRYPTION_INCLUDED   (true)
 
 /* ROM, RAM, and Data Flash Capacity.
    Character(s) = Value for macro = ROM Size/Ram Size/Data Flash Size

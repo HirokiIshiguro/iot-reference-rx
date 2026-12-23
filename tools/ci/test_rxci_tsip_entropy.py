@@ -1,4 +1,9 @@
-"""Exercise the real TSIP entropy callback with a stub FIT driver."""
+"""Exercise the real TSIP entropy callback with a stub FIT driver.
+
+The BSP configuration is the real r_bsp_config.h of each application project: a
+fallback that depends on it, as RX671 once had, fails here. A project without the
+TSIP is not found here, but by the #error of the real driver in its build.
+"""
 import unittest
 
 from tools.ci.tests import test_product_oss_api as host
@@ -6,11 +11,19 @@ from tools.ci.tests import test_product_oss_api as host
 
 @unittest.skipUnless(host.GCC or host.MSVC, "Host C compiler required")
 class TsipEntropyTests(unittest.TestCase):
-    def test_reports_driver_errors_and_never_copies_failed_output(self):
+    def test_every_application_project_uses_tsip(self):
+        configs = sorted(host.ROOT.glob("Projects/aws_*/e2studio_ccrx/src/smc_gen/r_config/r_bsp_config.h"))
+        self.assertEqual(len(configs), 7)
+        # Projects for the same board share the same file: compile each content once.
+        for config in {config.read_bytes(): config for config in configs}.values():
+            with self.subTest(project=config.parents[4].name):
+                self.check_entropy_callback(config)
+
+    def check_entropy_callback(self, bsp_config):
         headers = {
             "platform.h": (
                 "#include <stdbool.h>\n#include <stdint.h>\n"
-                "#define BSP_CFG_MCU_PART_ENCRYPTION_INCLUDED true\n"
+                f'#include "{bsp_config.as_posix()}"\n'
                 "#define INTERNAL_NOT_USED(value) (void)(value)\n"
                 "#define __LIT 1\n"
             ),

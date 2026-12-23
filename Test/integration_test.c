@@ -60,6 +60,7 @@ typedef struct TaskParam
 
 /* Function declaration. */
 uint32_t MqttTestGetTimeMs( void );
+extern int mbedtls_hardware_poll( void * data, unsigned char * output, size_t len, size_t * olen );
 void prvTransportTestDelay( uint32_t delayMs );
 /**
  * @brief Socket send and receive timeouts to use.  Specified in milliseconds.
@@ -119,8 +120,11 @@ int FRTest_GenerateRandInt(void)
 {
 
 	uint32_t random_number = 0;
-	get_random_number( ( uint8_t * ) &random_number, sizeof( uint32_t ) );
-	return random_number;
+	size_t length = 0;
+	int result = mbedtls_hardware_poll( NULL, ( unsigned char * ) &random_number, sizeof( random_number ), &length );
+
+	configASSERT( ( 0 == result ) && ( sizeof( random_number ) == length ) );
+	return ( int ) random_number;
 }
 
 /*-----------------------------------------------------------*/

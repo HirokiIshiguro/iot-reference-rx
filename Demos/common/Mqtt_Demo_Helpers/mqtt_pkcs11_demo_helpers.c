@@ -59,6 +59,9 @@
 /* Transport interface implementation include header for TLS. */
 #include "transport_mbedtls_pkcs11.h"
 
+/* PKCS #11 random number helper. */
+#include "pkcs11_helpers.h"
+
 /* Demo specific config. */
 #include "demo_config.h"
 #include "store.h"
@@ -354,8 +357,6 @@ static uint32_t prvGetTimeMs (void);
 static MQTTStatus_t prvProcessLoopWithTimeout (MQTTContext_t *pMqttContext,
                                               uint32_t ulTimeoutMs);
 
-extern void get_random_number (uint8_t *data, uint32_t len);
-
 /*-----------------------------------------------------------*/
 
 /**********************************************************************************************************************
@@ -457,11 +458,9 @@ static TlsTransportStatus_t prvConnectToServerWithBackoffRetries(NetworkContext_
             uint32_t random_number = 0;
 
             /* Generate a random number and calculate backoff value (in milliseconds) for
-             * the next connection retry.
-             * Note: It is recommended to seed the random number generator with a device-specific
-             * entropy source so that possibility of multiple devices retrying failed network operations
-             * at similar intervals can be avoided. */
-            get_random_number((uint8_t *)&random_number, sizeof(uint32_t));
+             * the next connection retry. If PKCS #11 fails, random_number stays 0: the retry
+             * follows without a delay, and the number of attempts is still limited. */
+            (void)xPkcs11GenerateRandomNumber((uint8_t *)&random_number, sizeof(random_number));
             xBackoffAlgStatus = BackoffAlgorithm_GetNextBackoff(&xReconnectParams, random_number, &usNextRetryBackOff);
 
             if (BackoffAlgorithmRetriesExhausted == xBackoffAlgStatus)

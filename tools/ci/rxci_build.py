@@ -63,7 +63,8 @@ NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxc
                     "tools/create_bg96_ota_update.py", "tools/create_ota_update.py",
                     "tools/manage_ephemeral_iot_thing.py", "tools/provision_rx72n.py",
                     "tools/provision_tsip_over_uart.py", "tools/test_fleet_rx72n.py", "tools/test_mqtt_rx72n.py",
-                    "tools/test_ota.py", "tools/test_rx671_ota.py", "tools/verify_ota_aws_state.py")
+                    "tools/test_ota.py", "tools/test_rx671_ota.py", "tools/test_tls_rejection_rx72n.py",
+                    "tools/verify_ota_aws_state.py")
 
 
 def run(command: list, *, timeout: int, env: dict | None = None) -> None:

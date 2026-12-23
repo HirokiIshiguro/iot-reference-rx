@@ -87,10 +87,8 @@ BaseType_t xPkcs11GenerateRandomNumber( uint8_t * pusRandomNumBuffer,
             LogError( ( "Failed to generate random number. "
                         "PKCS #11 API, C_GenerateRandom, failed to generate random number." ) );
         }
-    }
 
-    if( xStatus == pdPASS )
-    {
+        /* The session is open here: close it even if C_GenerateRandom failed. */
         if( pxFunctionList->C_CloseSession( xSession ) != CKR_OK )
         {
             xStatus = pdFAIL;

@@ -566,6 +566,18 @@ class ObserverResetLimitTests(unittest.TestCase):
                 self.assertEqual(3, attempts)
                 self.assertEqual(400 + attempts * lock, timeout)
 
+    def test_rx72n_tsip_tls12_mqtt_ends_with_the_refusal_of_an_unverified_server(self):
+        label = "refuse a server"
+        _, calls, _ = self.run_recipe("rx72n", "mqtt_rx72n", {"backend": "tsip", "tls": "tls12"})
+        command, timeout = self.find(calls, label)
+        self.assertTrue(calls[-1].kwargs["label"].startswith(label))    # Last: it changes the settings of the board.
+        self.assertIn("test_tls_rejection_rx72n.py", command[1])
+        # Two cases and the restore, each with two resets (rfp-cli).
+        self.assertEqual(3 * (120 + 180 + 2 * rxci.RFP_HOST_LOCK_WAIT_SECONDS), timeout)
+        for test in ({"backend": "sw", "tls": "tls12"}, {"backend": "tsip", "tls": "tls13"}):
+            _, calls, _ = self.run_recipe("rx72n", "mqtt_rx72n", test)
+            self.assertFalse([call for call in calls if call.kwargs.get("label", "").startswith(label)])
+
     def test_rx65n_bg96_steps_allow_the_lock_wait_for_each_rfp_call(self):
         lock = rxci.RFP_HOST_LOCK_WAIT_SECONDS
         test = {"backend": "sw", "tls": "tls13"}
