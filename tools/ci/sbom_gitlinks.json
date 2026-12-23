@@ -1594,11 +1594,10 @@
       "children": {},
       "tags": []
     },
-    "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/r_cellular@24452b4958c5b4f873a450e1f23beee04e2ab49e": {
+    "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/r_cellular@fc5283ffeded25f729679be3e305bfce1d88f7c5": {
       "children": {},
-      "tags": [
-        "v1.13.saffti-custom.8"
-      ]
+      "manifestVersion": "1.13.saffti-custom.8+issue28-29",
+      "tags": []
     },
     "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_flash_rx/r_flash_rx@5304d35e22002d0b0b0d24ae7773c64788ede5b3": {
       "children": {},

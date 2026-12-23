@@ -2,7 +2,7 @@ SPDXVersion: SPDX-2.3
 DataLicense: CC0-1.0
 SPDXID: SPDXRef-DOCUMENT
 DocumentName: iot-reference-rx-submodules
-DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/45b2bf15e901e344954e6189cfbeca5203fd31d9e924ff288b98f66382bed82f
+DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/877721c2c408d05c04213da1a62cd2cd7588eaba9f664df7a023acea5e4d7154
 Creator: Tool: tools/ci/generate_sbom.py
 Created: 2026-12-23T04:33:52Z
 DocumentComment: <text>Git submodule inventory for the source checkout, including nested test and example repositories. CONTAINS follows Git links. Vendored files and dependencies selected by individual firmware builds are outside this inventory.</text>
@@ -1379,13 +1379,14 @@ PackageLicenseDeclared: NOASSERTION
 PackageCopyrightText: NOASSERTION
 
 PackageName: r_cellular
-SPDXID: SPDXRef-18cf1397bd973e5579e45e77a520a33a8f16a8a22de75c25c09d670c52d1544b
-PackageVersion: 1.13.saffti-custom.8
-PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/r_cellular.git@24452b4958c5b4f873a450e1f23beee04e2ab49e
+SPDXID: SPDXRef-6e34680e5a614baf57a48abd6f6f8149b07562d1dcd5b4b6df702735f54eaa1d
+PackageVersion: 1.13.saffti-custom.8+issue28-29
+PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/r_cellular.git@fc5283ffeded25f729679be3e305bfce1d88f7c5
 FilesAnalyzed: false
 PackageLicenseConcluded: NOASSERTION
 PackageLicenseDeclared: NOASSERTION
 PackageCopyrightText: NOASSERTION
+PackageSourceInfo: Version declared in README.md at the pinned commit.
 
 PackageName: r_flash_rx
 SPDXID: SPDXRef-50a99c7188629eb94d5dd28b2e70a07a4ad045b99607b5337f2ba9b3d40de516
@@ -2036,9 +2037,6 @@ RelationshipComment: <text>Middleware/Renesas/rm_rtos_abstraction_rx</text>
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-0dd7b34bf563483a69cf81aa8979113a158bbefbd6fe81262062b8516947c23b
 RelationshipComment: <text>Test/FreeRTOS-Libraries-Integration-Tests</text>
 
-Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-18cf1397bd973e5579e45e77a520a33a8f16a8a22de75c25c09d670c52d1544b
-RelationshipComment: <text>Middleware/Renesas/r_cellular</text>
-
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-1a5ab368c47b1617dd0f3cc700ab4194095e3f9a58ddd5a1d2a36796c7425408
 RelationshipComment: <text>Middleware/FreeRTOS/coreMQTT-Agent</text>
 
@@ -2074,6 +2072,9 @@ RelationshipComment: <text>Middleware/3rdparty/littlefs</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-6b4849c10f6656fba9dda73ad8a6659f1b7ba3700dfb45983f8fcdf3fe20ed6b
 RelationshipComment: <text>Projects/boot_loader_ck_rx65n/e2studio_ccrx/lib/rx_bootloader, Projects/boot_loader_rx671_ek/e2studio_ccrx/lib/rx_bootloader</text>
+
+Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-6e34680e5a614baf57a48abd6f6f8149b07562d1dcd5b4b6df702735f54eaa1d
+RelationshipComment: <text>Middleware/Renesas/r_cellular</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-706f41fd96519dbe379977cfa111bb1737e89c90b2baecf5ce19f721333b4220
 RelationshipComment: <text>Middleware/Renesas/rm_littlefs_rx</text>
