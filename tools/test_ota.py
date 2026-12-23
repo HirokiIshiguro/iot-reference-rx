@@ -13,7 +13,6 @@ It records progress markers, classifies likely failure points, and can emit:
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -22,12 +21,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Force unbuffered stdout for CI environments.
-if not sys.stdout.isatty():
-    sys.stdout = os.fdopen(sys.stdout.fileno(), "w", buffering=1)
+# Print every line at once in CI. A second stream on the same descriptor would close stdout when it is discarded.
 if hasattr(sys.stdout, "reconfigure"):
     try:
-        sys.stdout.reconfigure(errors="backslashreplace")
+        sys.stdout.reconfigure(line_buffering=True, errors="backslashreplace")
     except Exception:
         pass
 

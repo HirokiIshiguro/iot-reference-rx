@@ -143,7 +143,7 @@ CI の定義とスクリプトは、次の file に分かれています。何�
 | file | 役割 |
 |---|---|
 | [`.gitlab-ci.yml`](../../.gitlab-ci.yml) | 既定の範囲を決め、子 pipeline を 1 本起動する。`plan` と `run` の 2 job だけを持つ |
-| [`tools/ci/rxci.py`](../../tools/ci/rxci.py) | 入口。`plan`（子 pipeline の定義を書く）、`list`、`doctor`、`build`、`test`、`finish`（試験 job の `after_script`）、`sweep` の各 command を持つ |
+| [`tools/ci/rxci.py`](../../tools/ci/rxci.py) | 入口。`plan`（子 pipeline の定義を書く）、`list`、`check`（スクリプトの単体試験）、`doctor`、`build`、`test`、`finish`（試験 job の `after_script`）、`sweep` の各 command を持つ |
 | [`tools/ci/rxci_build.py`](../../tools/ci/rxci_build.py) | Windows の runner でのファームウェアの build と、build の再利用 |
 | [`tools/ci/rxci_board.py`](../../tools/ci/rxci_board.py) | 基板につないだ runner での、1 試験の流れ（排他・書き込み・設定・観測・後処理） |
 | [`tools/ci/rxci_aws.py`](../../tools/ci/rxci_aws.py) | AWS の試験用資源の作成と削除 |
@@ -153,7 +153,7 @@ CI の定義とスクリプトは、次の file に分かれています。何�
 - AWS の API へは、GitLab が job ごとに発行する ID token（OIDC）で入ります。使う role は、保護された group 変数 `AWS_ROLE_ARN` で指定します。共通の設定は[ハードウェア構成の台帳](https://gitlab.saffti.jp/oss/infra/hardware-config/-/blob/main/docs/ci-variables.md)にあります。
 - AWS の STS は、ID token を確かめる鍵を、その都度 GitLab から取ります。GitLab の応答が遅くて STS が鍵を取れなかった時（`IDPCommunicationError`、または `InvalidIdentityToken` の「Couldn't retrieve verification key」）だけ、job は 20 秒おきに最大 7 回まで再試行し、再試行するたびにログを 1 行出力します。token や role の誤りでは再試行しません。
 - 基板側のスクリプトは、仮想環境を runner の利用者ごとに作って使います。仮想環境は [`tools/ci/requirements.txt`](../../tools/ci/requirements.txt) が変わった時だけ作り直します。
-- 単体試験は `python3 -m unittest discover -s tools/ci -p 'test_rxci*.py'` で、`check` job が実行します。
+- 単体試験は、`check` job が 2 つに分けて実行します。CI 自身の試験は `python3 -m unittest discover -s tools/ci -p 'test_rxci*.py'`、CI が起動するスクリプトの試験は `python3 tools/ci/rxci.py check` です。後者は `tools/ci/tests/` のうち submodule が要らない物で、一覧は `rxci.py` の `CHECK_TESTS` にあります。
 
 ### 試験を追加する時の変更箇所
 
