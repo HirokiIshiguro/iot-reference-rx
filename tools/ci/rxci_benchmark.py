@@ -187,6 +187,7 @@ def build(registry, entry):
             if not (parent / "Middleware/3rdparty/mbedtls_with_TSIP/include/mbedtls/ssl.h").is_file():
                 update_submodules(parent, "Middleware/3rdparty/mbedtls_with_TSIP")
         build_firmware(repo, parent, firmware, entry, registry)
+        check_parent(parent)        # build scripts of the benchmark project may move the submodule
         keep = ("build.json", "public_signer_provisioner.mot", "signer.crt.pem", "signer.pub.pem")
         (firmware / "common").mkdir()
         for name in keep:
@@ -207,6 +208,7 @@ def build(registry, entry):
     env = {**os.environ, "RXCI_BENCHMARK_COMMON": str(common), "RXCI_BENCHMARK_BOOT": str(boot),
            "CI_COMMIT_BRANCH": ""}
     run_tree([sys.executable, "-B", "tools/build.py"], cwd=repo, env=env, check=True)
+    check_parent(parent)
     # Publish only the files that the hardware job consumes. The legacy build
     # directory also contains build logs and other files unrelated to installation.
     for name in ("common", "app"):
