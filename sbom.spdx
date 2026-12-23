@@ -2,9 +2,9 @@ SPDXVersion: SPDX-2.3
 DataLicense: CC0-1.0
 SPDXID: SPDXRef-DOCUMENT
 DocumentName: iot-reference-rx-submodules
-DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/4cc19ea8ddbf4070d0a240a7a08dcd885d8aaab6e51dbb4e72919bcb471eab51
+DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/bcc5227322242d21cc699973198bd121bfd80248c22e5e7c2c9e563317289c86
 Creator: Tool: tools/ci/generate_sbom.py
-Created: 2026-12-23T02:39:23Z
+Created: 2026-12-23T03:21:22Z
 DocumentComment: <text>Git submodule inventory for the source checkout, including nested test and example repositories. CONTAINS follows Git links. Vendored files and dependencies selected by individual firmware builds are outside this inventory.</text>
 
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-iot-reference-rx
@@ -1470,9 +1470,9 @@ PackageLicenseDeclared: NOASSERTION
 PackageCopyrightText: NOASSERTION
 
 PackageName: mbedtls
-SPDXID: SPDXRef-4707c2c94454d985d3f4a9093a03636f0525535a681badf8799248e9ad028150
-PackageVersion: eaeecd0108ab27af975acfc1474b38e39596b9d2
-PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/import/github/mbed-tls/mbedtls.git@eaeecd0108ab27af975acfc1474b38e39596b9d2
+SPDXID: SPDXRef-a5de4d8aefea165606849c5cb886b7941ce787cad12be0cce89992df66f3567c
+PackageVersion: 32924c56b04b2fee3bea28184655ca1873b1db46
+PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/import/github/mbed-tls/mbedtls.git@32924c56b04b2fee3bea28184655ca1873b1db46
 FilesAnalyzed: false
 PackageLicenseConcluded: NOASSERTION
 PackageLicenseDeclared: NOASSERTION
@@ -2054,9 +2054,6 @@ RelationshipComment: <text>Middleware/AWS/Jobs-for-AWS-IoT-embedded-sdk</text>
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-360f37b88573e707459f0f8ebc73f18ab799474ccc73ea19f449c09f50da7129
 RelationshipComment: <text>Middleware/FreeRTOS/FreeRTOS-Kernel</text>
 
-Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-4707c2c94454d985d3f4a9093a03636f0525535a681badf8799248e9ad028150
-RelationshipComment: <text>Middleware/3rdparty/mbedtls_with_TSIP</text>
-
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-491ef09ea40082c7033f1ffa1cb73dec684dcc5899e6d99474862edd0670f187
 RelationshipComment: <text>tools/provisioning</text>
 
@@ -2113,6 +2110,9 @@ RelationshipComment: <text>Middleware/Renesas/r_simple_graphic_rx</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-a4c12e15f98a25e2ccf4d0e3e3d6f471c14ce739e48087de6b3fea3482a6b412
 RelationshipComment: <text>Middleware/FreeRTOS/corePKCS11</text>
+
+Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-a5de4d8aefea165606849c5cb886b7941ce787cad12be0cce89992df66f3567c
+RelationshipComment: <text>Middleware/3rdparty/mbedtls_with_TSIP</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-b7e9ab41fc514056859da1733ef77cf596334b126b85004f54bdb01e5e1bde0d
 RelationshipComment: <text>Middleware/FreeRTOS/coreSNTP</text>
