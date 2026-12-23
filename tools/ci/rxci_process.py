@@ -11,9 +11,11 @@ import contextlib
 import ctypes
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "idt"))
@@ -23,6 +25,22 @@ CREATE_SUSPENDED = 0x00000004
 RAM = Path("/dev/shm")
 # Options that name a log file of a UART tool. A tool that only reads its --log gets the same content.
 LOG_OPTIONS = ("--output-log", "--raw-log", "--log")
+
+
+@contextlib.contextmanager
+def sigterm_deferred():
+    """Handle a SIGTERM that arrives inside this block only after the block has finished."""
+    if threading.current_thread() is not threading.main_thread():  # Python runs signal handlers only there.
+        yield
+        return
+    received = []
+    previous = signal.signal(signal.SIGTERM, lambda number, _frame: received.append(number))
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        if received:
+            signal.raise_signal(signal.SIGTERM)
 
 
 @contextlib.contextmanager
@@ -58,10 +76,11 @@ def logs_in_ram(command: list, log: Path):
         try:
             yield command, output
         finally:
-            for folder, origin in origins.items():
-                origin.mkdir(parents=True, exist_ok=True)
-                for path in folder.iterdir():  # A tool may add files, such as one log per attempt.
-                    (origin / path.name).write_bytes(path.read_bytes())
+            with sigterm_deferred():  # The only copy is in RAM until this loop ends.
+                for folder, origin in origins.items():
+                    origin.mkdir(parents=True, exist_ok=True)
+                    for path in folder.iterdir():  # A tool may add files, such as one log per attempt.
+                        (origin / path.name).write_bytes(path.read_bytes())
 
 
 def run_tree(command: list, *, timeout: float | None = None, check: bool = False, pass_fds=(),
