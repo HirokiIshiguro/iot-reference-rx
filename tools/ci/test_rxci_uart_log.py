@@ -106,6 +106,23 @@ class RamLogTests(UartLogTests):
         process.wait(timeout=30)
         self.assert_logs_kept(process.pid)
 
+    def test_a_job_cancelled_during_the_copy_keeps_the_logs(self):
+        def cancelled(*_):
+            sys.exit("cancelled")
+
+        write = Path.write_bytes
+
+        def write_while_cancelled(path, data):
+            signal.raise_signal(signal.SIGTERM)
+            return write(path, data)
+
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, cancelled))
+        with mock.patch.object(Path, "write_bytes", write_while_cancelled):
+            with self.assertRaisesRegex(SystemExit, "cancelled"):
+                self.run_board("0")
+        self.assertIs(cancelled, signal.getsignal(signal.SIGTERM))
+        self.assert_logs_kept()
+
     def test_the_next_step_removes_what_a_killed_job_left(self):
         process = self.job()
         process.kill()
