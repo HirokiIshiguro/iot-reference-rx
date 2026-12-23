@@ -117,14 +117,6 @@ static const char * pNoLowLevelMbedTlsCodeStr = "<No-Low-Level-Code>";
 #if defined(TSIP_TLS_API_ENABLE) && defined(TSIP_RUNTIME_PROVISIONING_ENABLE)
     #define TSIP_ROOT_CA_SIGNATURE_SIZE    ( 256U )
 
-    #ifndef TSIP_RUNTIME_ROOT_CA_VERIFY_REQUIRED
-        #define TSIP_RUNTIME_ROOT_CA_VERIFY_REQUIRED    ( 0 )
-    #endif
-
-    #ifndef TSIP_RUNTIME_SERVER_CERT_VERIFY_REQUIRED
-        #define TSIP_RUNTIME_SERVER_CERT_VERIFY_REQUIRED    ( 0 )
-    #endif
-
     extern BaseType_t xTsipProvisioningReadRootCaSignature( uint8_t * pucBuffer,
                                                             uint32_t ulBufferSize,
                                                             uint32_t * pulActualSize );
@@ -133,7 +125,6 @@ static const char * pNoLowLevelMbedTlsCodeStr = "<No-Low-Level-Code>";
     static const unsigned char * gpTlsRootCaSignatureOverride = NULL;
     static size_t gxTlsRootCaSignatureOverrideSize = 0U;
 #endif /* TSIP_TLS_API_ENABLE && TSIP_RUNTIME_PROVISIONING_ENABLE */
-static int glTlsServerCertAuthModeOverride = -1;
 static int glTlsDisableTsipTlsAccelOverride = 0;
 
 #if defined(TSIP_TLS_API_ENABLE) && defined(MBEDTLS_THREADING_C)
@@ -275,16 +266,6 @@ void vTlsTransportClearRootCaSignatureOverride( void )
     gpTlsRootCaSignatureOverride = NULL;
     gxTlsRootCaSignatureOverrideSize = 0U;
 #endif
-}
-
-void vTlsTransportSetServerCertAuthModeOverride( int lAuthMode )
-{
-    glTlsServerCertAuthModeOverride = lAuthMode;
-}
-
-void vTlsTransportClearServerCertAuthModeOverride( void )
-{
-    glTlsServerCertAuthModeOverride = -1;
 }
 
 void vTlsTransportSetDisableTsipTlsAccelOverride( int lDisable )
@@ -430,23 +411,8 @@ static TlsTransportStatus_t tlsSetup( NetworkContext_t * pNetworkContext,
         }
 
         /* Set SSL authmode and the RNG context. */
-        if( glTlsServerCertAuthModeOverride >= 0 )
-        {
-            mbedtls_ssl_conf_authmode( &( pTlsTransportParams->sslContext.config ),
-                                       glTlsServerCertAuthModeOverride );
-        }
-#if defined(TSIP_TLS_API_ENABLE) && defined(TSIP_RUNTIME_PROVISIONING_ENABLE)
-        else if( TSIP_RUNTIME_SERVER_CERT_VERIFY_REQUIRED != 1 )
-        {
-            mbedtls_ssl_conf_authmode( &( pTlsTransportParams->sslContext.config ),
-                                       MBEDTLS_SSL_VERIFY_OPTIONAL );
-        }
-#endif
-        else
-        {
-            mbedtls_ssl_conf_authmode( &( pTlsTransportParams->sslContext.config ),
-                                       MBEDTLS_SSL_VERIFY_REQUIRED );
-        }
+        mbedtls_ssl_conf_authmode( &( pTlsTransportParams->sslContext.config ),
+                                   MBEDTLS_SSL_VERIFY_REQUIRED );
         mbedtls_ssl_conf_rng( &( pTlsTransportParams->sslContext.config ),
                               generateRandomBytes,
                               &pTlsTransportParams->sslContext );
@@ -615,11 +581,14 @@ static TlsTransportStatus_t tlsSetup( NetworkContext_t * pNetworkContext,
     }
 #endif /* TSIP_TLS_API_ENABLE && TSIP_RUNTIME_PROVISIONING_ENABLE */
 
-    if( ( returnStatus == TLS_TRANSPORT_SUCCESS ) &&
 #if defined(TSIP_TLS_API_ENABLE) && defined(TSIP_RUNTIME_PROVISIONING_ENABLE)
-        ( xUseTsipRuntimeKey == pdTRUE ) &&
+    if( xUseTsipRuntimeKey == pdFALSE )
+    {
+        tsip_rootca_rsa_pubkey_scnt = 0U;
+    }
+    else
 #endif
-        ( glTlsServerCertAuthModeOverride != MBEDTLS_SSL_VERIFY_NONE ) )
+    if( returnStatus == TLS_TRANSPORT_SUCCESS )
     {
         tsip_rootca_rsa_pubkey_scnt = 0U;
         mbedtls_rsa_context * p_tmprsa = mbedtls_pk_rsa(pTlsTransportParams->sslContext.rootCa.pk);
@@ -664,26 +633,13 @@ static TlsTransportStatus_t tlsSetup( NetworkContext_t * pNetworkContext,
         if( ( returnStatus == TLS_TRANSPORT_SUCCESS ) &&
             ( TSIP_SUCCESS != mbedtlsError ) )
         {
-        #if ( TSIP_RUNTIME_ROOT_CA_VERIFY_REQUIRED == 1 )
             LogError(("Failed to RootCA certificate verification (tsip=%d)", (int)mbedtlsError));
             returnStatus = TLS_TRANSPORT_INVALID_CREDENTIALS;
-        #else
-            LogWarn(("Failed to RootCA certificate verification (tsip=%d); continuing with mbed TLS CA verification.", (int)mbedtlsError));
-        #endif
         }
         else if( returnStatus == TLS_TRANSPORT_SUCCESS )
         {
             tsip_rootca_rsa_pubkey_scnt = 1U;
         }
-    }
-#if defined(TSIP_TLS_API_ENABLE) && defined(TSIP_RUNTIME_PROVISIONING_ENABLE)
-    else if( ( xUseTsipRuntimeKey == pdFALSE ) ||
-             ( glTlsServerCertAuthModeOverride == MBEDTLS_SSL_VERIFY_NONE ) )
-#else
-    else if( glTlsServerCertAuthModeOverride == MBEDTLS_SSL_VERIFY_NONE )
-#endif
-    {
-        tsip_rootca_rsa_pubkey_scnt = 0U;
     }
 
     if( ( returnStatus == TLS_TRANSPORT_SUCCESS ) && ( pNetworkCredentials->pAlpnProtos != NULL ) )
@@ -831,9 +787,24 @@ static TlsTransportStatus_t tlsSetup( NetworkContext_t * pNetworkContext,
 
         if( mbedtlsError != 0 )
         {
+            uint32_t verifyFlags = mbedtls_ssl_get_verify_result( &( pTlsTransportParams->sslContext.context ) );
+
             LogError( ( "Failed to perform TLS handshake: mbedTLSError= %s : %s.",
                         mbedtlsHighLevelCodeOrDefault( mbedtlsError ),
                         mbedtlsLowLevelCodeOrDefault( mbedtlsError ) ) );
+
+            if( verifyFlags != 0U )
+            {
+                char verifyInfo[ 256 ];
+
+                mbedtls_x509_crt_verify_info( verifyInfo,
+                                              sizeof( verifyInfo ),
+                                              "  ! ",
+                                              verifyFlags );
+                LogError( ( "Server certificate verify flags=0x%08lx:%s",
+                            ( unsigned long ) verifyFlags,
+                            verifyInfo ) );
+            }
 
             returnStatus = TLS_TRANSPORT_HANDSHAKE_FAILED;
         }
