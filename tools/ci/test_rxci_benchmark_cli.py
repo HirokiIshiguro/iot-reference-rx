@@ -110,6 +110,32 @@ class RetiredBenchmarkSourceTests(unittest.TestCase):
             self.assertFalse(stale.with_suffix(".retired").exists())
             self.assertTrue(all(path.is_dir() for path in (active, recent, current, unrelated)))
 
+    def test_a_build_that_moves_the_parent_source_fails(self):
+        commit = "a" * 40
+        for project in (212, 178):
+            with self.subTest(project=project), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                parent, seed = root / "repo/external/iot-reference-rx", root / "seed"
+                (seed / ".git").mkdir(parents=True)
+                (seed / ".git/rxci-benchmark-source.ready").write_text(commit, encoding="ascii")
+                heads = {seed: commit, parent: commit}
+
+                def move(*_args, **_kwargs):
+                    heads[parent] = "b" * 40
+
+                with (patch.dict(os.environ, {"CI_COMMIT_SHA": commit}),
+                      patch.object(rxci_benchmark, "ROOT", root),
+                      patch.object(rxci_benchmark, "paths", return_value=(root / "repo", root / "out")),
+                      patch.object(rxci_benchmark, "benchmark_checkout", return_value=parent),
+                      patch.object(rxci_benchmark, "source_path", return_value=seed),
+                      patch.object(rxci_benchmark, "artifact_commit"),
+                      patch.object(rxci_benchmark, "git", side_effect=lambda repo, *_a, **_k: heads[repo]),
+                      patch.object(rxci_benchmark, "build_firmware", side_effect=move),
+                      patch.object(rxci_benchmark, "run_tree", side_effect=move),
+                      self.assertRaisesRegex(ValueError, "Parent checkout differs")):
+                    rxci_benchmark.build({}, {"name": "fixture", "project_id": project, "board": "rx671",
+                                              "backend": "sw", "variant": "fixture", "commit": "c" * 40})
+
     def test_prepare_reopens_its_own_source_without_leaving_a_retirement_marker(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

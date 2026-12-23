@@ -1046,6 +1046,7 @@ class BenchmarkTests(unittest.TestCase):
             command = invoke.call_args.args[1]
             self.assertIn("tools/build_rx671_software_benchmark.ps1", command)
             self.assertEqual("900", command[command.index("-E2StudioTimeoutSeconds") + 1])
+            self.assertIn("-UseExistingParent", command)
             self.assertTrue(set(profiles.RX671_MQTT_BUILD_SELECTORS).isdisjoint(invoke.call_args.kwargs["env"]))
 
     def test_221_certificate_provisioning_monitors_uart_during_reset(self):
@@ -1237,6 +1238,8 @@ class BenchmarkTests(unittest.TestCase):
         start = "start TSIP benchmark peer"
         self.assertIn("ef-saffti-001-rpi-linux-004", jobs[start]["tags"])
         self.assertIn("out/benchmarks/peer-tsip.json", jobs[start]["artifacts"]["paths"])
+        # Without an entry in the form of the pipeline.
+        self.assertEqual("/etc/lanbench-ca", jobs[start]["variables"]["LANBENCH_CA_DIR"])
         for entry in variants:
             name = entry["name"]
             self.assertIn({"job": start, "artifacts": True}, jobs[f"measure benchmark {name}"]["needs"])

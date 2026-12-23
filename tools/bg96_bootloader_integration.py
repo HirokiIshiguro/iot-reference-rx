@@ -44,9 +44,10 @@ MQTT_SUCCESS_MARKERS = (
     "Successfully sent QoS",
     "---------Finish PubSub Demo Task",
 )
+MQTT_CONNECT_START_MARKER = "Creating a TLS connection"
 MQTT_REACHED_MARKERS = (
     "Start MQTT Agent Task",
-    "Creating a TLS connection",
+    MQTT_CONNECT_START_MARKER,
 )
 MQTT_MISSING_CREDENTIAL_MARKERS = (
     "Invalid input parameter(s): Arguments cannot be NULL",
@@ -795,6 +796,7 @@ def verify_app_mqtt(
     qisend_errors = 0
     qisend_error_limit = int(os.environ.get("BG96_MQTT_QISEND_ERROR_LIMIT", "30"))
     mqtt_connect_errors = 0
+    attempt_failed = False      # One failed attempt logs an error in the socket layer and one in the TLS layer.
     mqtt_connect_error_limit = int(os.environ.get("BG96_MQTT_CONNECT_ERROR_LIMIT", "3"))
     deadline = time.time() + timeout
     buffer = ""
@@ -824,6 +826,9 @@ def verify_app_mqtt(
                 if marker in stripped:
                     detected.add(marker)
 
+            if MQTT_CONNECT_START_MARKER in stripped:
+                attempt_failed = False
+
             for marker in MQTT_REACHED_MARKERS:
                 if marker in stripped:
                     mqtt_reached.add(marker)
@@ -845,7 +850,10 @@ def verify_app_mqtt(
                         marker.lower() in stripped.lower()
                         for marker in APP_RECOVERABLE_MQTT_ERROR_MARKERS
                     )
-                    if is_recoverable:
+                    if not is_recoverable:
+                        raise RuntimeError(f"app reported MQTT error: {stripped}")
+                    if not attempt_failed:
+                        attempt_failed = True
                         mqtt_connect_errors += 1
                         if mqtt_connect_errors >= mqtt_connect_error_limit:
                             raise RuntimeError(
@@ -855,8 +863,6 @@ def verify_app_mqtt(
                             "\n[APP] observed recoverable MQTT connectivity error; "
                             f"waiting for cellular recovery ({mqtt_connect_errors}/{mqtt_connect_error_limit}): {stripped}"
                         )
-                    else:
-                        raise RuntimeError(f"app reported MQTT error: {stripped}")
 
             if "generated AT command: AT+QISEND" in stripped:
                 last_qisend_at = time.time()
