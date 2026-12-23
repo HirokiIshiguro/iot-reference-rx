@@ -7,10 +7,12 @@ Run it on a board that already connects to AWS IoT Core. Only the settings of th
             does not name that address. With TLS 1.3 the server refuses such a client, so use the TLS 1.2 endpoint.
   root-ca   The root CA becomes a self-signed certificate made for this run.
 
-The changed settings stay in the data flash: write the endpoint and the root CA again, or erase the chip, afterwards.
+Afterwards, also when a case failed, the endpoint and the root CA of the firmware are written back. The board must
+then connect again, so it is left running with working settings.
 """
 import argparse
 import datetime
+from pathlib import Path
 import re
 import socket
 import sys
@@ -24,13 +26,18 @@ CASES = {
     "root-ca": re.compile(r"Server certificate verify flags=0x0*8:|Failed to RootCA certificate verification"),
 }
 CONNECTED = "TLS handshake successful"
+RESTORE = "restore"
+ROOT_CERTIFICATES = Path(__file__).resolve().parents[1] / "Demos/include/iot_default_root_certificates.h"
 
 
 def judge(line, case):
-    """True: refused for the expected reason. False: connected. None: the line does not decide."""
+    """True: refused for the expected reason. False: connected. None: the line does not decide.
+
+    RESTORE is the opposite: True when the board connects.
+    """
     if CONNECTED in line:
-        return False
-    return True if CASES[case].search(line) else None
+        return case == RESTORE
+    return True if case != RESTORE and CASES[case].search(line) else None
 
 
 def other_root_ca():
@@ -50,6 +57,13 @@ def other_root_ca():
     return certificate.public_bytes(serialization.Encoding.PEM).decode("ascii")
 
 
+def firmware_root_ca():
+    """The root CA that the firmware uses when its data flash has none (Amazon Root CA 1)."""
+    source = ROOT_CERTIFICATES.read_text(encoding="utf-8")
+    literal = source.split("tlsATS1_ROOT_CERTIFICATE_PEM[] =", 1)[1].split(";", 1)[0]
+    return "".join(re.findall(r'"([^"]*)"', literal)).replace("\\n", "\n")
+
+
 def configure(ser, case, endpoint):
     """Write the settings of one case through the CLI and save them."""
     if case == "hostname":
@@ -57,9 +71,12 @@ def configure(ser, case, endpoint):
     if cli.send_command(ser, f"conf set endpoint {endpoint}", cli.DEFAULT_CHAR_DELAY, cli.DEFAULT_LINE_DELAY,
                         required_tokens=("OK",)) is None:
         return False
-    if case == "root-ca" and not cli.send_pem_content_command(ser, "rootca", other_root_ca(), "self-signed test CA",
-                                                              cli.DEFAULT_CHAR_DELAY, cli.DEFAULT_LINE_DELAY):
-        return False
+    root_ca = {"root-ca": (other_root_ca, "self-signed test CA"), RESTORE: (firmware_root_ca, "Amazon Root CA 1")}
+    if case in root_ca:
+        make, label = root_ca[case]
+        if not cli.send_pem_content_command(ser, "rootca", make(), label, cli.DEFAULT_CHAR_DELAY,
+                                            cli.DEFAULT_LINE_DELAY):
+            return False
     ser.reset_input_buffer()
     cli.send_chars(ser, "conf commit", cli.DEFAULT_CHAR_DELAY)
     ser.write(b"\r\n")
@@ -78,7 +95,8 @@ def observe(ser, case, timeout):
             result = judge(line, case)
             if result is not None:
                 return result
-    print(f"ERROR: neither a refusal nor a connection within {timeout}s")
+    expected = "no connection" if case == RESTORE else "neither a refusal nor a connection"
+    print(f"ERROR: {expected} within {timeout}s")
     return False
 
 
@@ -104,18 +122,24 @@ def main():
     parser.add_argument("--baud", type=int, default=cli.DEFAULT_BAUD)
     parser.add_argument("--endpoint", required=True, help="AWS IoT endpoint that negotiates TLS 1.2")
     parser.add_argument("--reset-cmd", required=True, help="command that resets the board and starts the application")
-    parser.add_argument("--timeout", type=float, default=180, help="seconds to wait for the refusal")
+    parser.add_argument("--timeout", type=float, default=180, help="seconds to wait for the result of a case")
     parser.add_argument("--case", choices=CASES, action="append", help="default: all cases")
     args = parser.parse_args()
 
     cli.reset_run_stats()
     failed = []
     with cli.serial.Serial(args.port, args.baud, timeout=1.0) as ser:
-        for case in args.case or CASES:
+        def run(case):
             passed = run_case(ser, args, case)
             print(f"[{'PASS' if passed else 'FAIL'}] {case}")
             if not passed:
                 failed.append(case)
+
+        try:
+            for case in args.case or CASES:
+                run(case)
+        finally:
+            run(RESTORE)
     return 1 if failed else 0
 
 

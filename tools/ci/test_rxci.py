@@ -572,8 +572,8 @@ class ObserverResetLimitTests(unittest.TestCase):
         command, timeout = self.find(calls, label)
         self.assertTrue(calls[-1].kwargs["label"].startswith(label))    # Last: it changes the settings of the board.
         self.assertIn("test_tls_rejection_rx72n.py", command[1])
-        # Two cases, each with two resets (rfp-cli).
-        self.assertEqual(2 * (120 + 180 + 2 * rxci.RFP_HOST_LOCK_WAIT_SECONDS), timeout)
+        # Two cases and the restore, each with two resets (rfp-cli).
+        self.assertEqual(3 * (120 + 180 + 2 * rxci.RFP_HOST_LOCK_WAIT_SECONDS), timeout)
         for test in ({"backend": "sw", "tls": "tls12"}, {"backend": "tsip", "tls": "tls13"}):
             _, calls, _ = self.run_recipe("rx72n", "mqtt_rx72n", test)
             self.assertFalse([call for call in calls if call.kwargs.get("label", "").startswith(label)])

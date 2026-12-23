@@ -1,7 +1,8 @@
 """Exercise the real TSIP entropy callback with a stub FIT driver.
 
-The BSP configuration is the real r_bsp_config.h of each application project, so
-a project whose configuration does not lead to TSIP fails here.
+The BSP configuration is the real r_bsp_config.h of each application project: a
+fallback that depends on it, as RX671 once had, fails here. A project without the
+TSIP is not found here, but by the #error of the real driver in its build.
 """
 import unittest
 

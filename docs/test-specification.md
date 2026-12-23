@@ -165,6 +165,7 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 - 接続の中止の確認（`rx72n:tsip:tls12:mqtt` だけ）: 上の合格のあと、[`tools/test_tls_rejection_rx72n.py`](../tools/test_tls_rejection_rx72n.py) が CLI で設定を 1 つ変更してリセットし、最大 180 秒、UART を読みます。設定は 2 通りです。どちらも、`TLS handshake successful` が先に出た時と、制限時間に達した時は不合格です。
   - 接続先を、同じサーバの IP アドレスにする。ホスト名の不一致を示す `Server certificate verify flags=0x00000004:` が出れば合格。
   - ルート CA を、その場で作成した別の証明書にする。`Failed to RootCA certificate verification` か `Server certificate verify flags=0x00000008:` が出れば合格。
+  - 最後に、接続先とルート CA を元の設定に戻してリセットし、もう一度接続する。最大 180 秒の間に `TLS handshake successful` が出れば合格。上の 2 通りが不合格の時も、設定は元に戻す。
 - 見ない: `Failed to connect to MQTT broker`・`TLS connection failed` などのエラーの行は、表示するだけで、合否に使いません。
 
 #### M2 RX65N の MQTT

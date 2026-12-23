@@ -109,6 +109,46 @@ class TlsRejectionTest(unittest.TestCase):
         self.assertEqual(certificate.public_key().key_size, 2048)
         certificate.verify_directly_issued_by(certificate)
 
+    def test_restore_writes_the_root_ca_of_the_firmware_and_expects_a_connection(self):
+        passed, commands = self.run_case(subject.RESTORE, CHAIN + CONNECTED)
+        self.assertTrue(passed)
+        self.assertEqual(commands[0], "conf set endpoint broker.example.com")
+        self.assertIn("conf set rootca -----BEGIN CERTIFICATE-----\nMIIDQTCCAimgAwIBAgITBmyfz5m", "\n".join(commands))
+        self.assertEqual(commands[-1], "conf commit")
+        self.assertFalse(self.run_case(subject.RESTORE, CHAIN)[0])
+
+    @unittest.skipUnless(importlib.util.find_spec("cryptography"), "Requires cryptography")
+    def test_the_root_ca_of_the_firmware_is_a_whole_certificate(self):
+        from cryptography import x509
+
+        certificate = x509.load_pem_x509_certificate(subject.firmware_root_ca().encode("ascii"))
+        self.assertIn("CN=Amazon Root CA 1", certificate.subject.rfc4514_string())
+        certificate.verify_directly_issued_by(certificate)
+
+    def test_the_settings_are_restored_after_every_result(self):
+        for outcome, expected in ({"hostname": True, "root-ca": True, "restore": True}, 0), \
+                ({"hostname": False, "root-ca": True, "restore": True}, 1), \
+                ({"hostname": True, "root-ca": True, "restore": False}, 1), \
+                ({"hostname": OSError("UART"), "restore": True}, None):
+            with self.subTest(outcome=outcome):
+                ran = []
+
+                def run_case(_ser, _args, case):
+                    ran.append(case)
+                    if isinstance(outcome[case], Exception):
+                        raise outcome[case]
+                    return outcome[case]
+
+                arguments = ["test", "--port", "uart", "--endpoint", "broker.example.com", "--reset-cmd", "reset"]
+                with contextlib.redirect_stdout(io.StringIO()), patch.object(sys, "argv", arguments), \
+                        patch.object(cli.serial, "Serial", lambda *_, **__: contextlib.nullcontext(), create=True), \
+                        patch.object(subject, "run_case", run_case):
+                    if expected is None:
+                        self.assertRaises(OSError, subject.main)
+                    else:
+                        self.assertEqual(expected, subject.main())
+                self.assertEqual(list(outcome), ran)
+
     def test_connection_other_reason_and_silence_fail(self):
         for case in subject.CASES:
             other = CHAIN if case == "hostname" else HOST
