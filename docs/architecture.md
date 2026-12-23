@@ -117,7 +117,7 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 | `REQ-17`（TLS 1.3 の再開と 0-RTT） | CI の対象外（[試験仕様](test-specification.md#非対象)） |
 | `REQ-18`（通信の速度） | 36 試験とは別に、CI で [BENCH-01〜36](test-specification.md#条件の一覧) を software と TSIP の両構成で測定する。測定値は [記録ジョブの成果物](test-specification.md#試験結果の置き場) に残す |
 | `REQ-19`（OTA の時間） | 合否の判定には使わない。測定値は [OTA 性能](details/validation/ota-performance.md) |
-| `REQ-22`（36 試験を CI で実行できる）、`REQ-23`（基板の排他と AWS の資源の削除） | CI 自身の決まり。CI のスクリプトの単体試験（`tools/ci/test_rxci*.py`）で確かめる |
+| `REQ-22`（36 試験を CI で実行できる）、`REQ-23`（基板の排他と AWS の資源の削除） | CI 自身の決まり。CI のスクリプトの単体試験（`tools/ci/test_rxci*.py`、`rxci.py check`）で確かめる |
 | `REQ-24`（IDT） | CI の対象外（[IDT 検証](details/idt/idt-validation.md)） |
 | `REQ-25`（Maximum Fragment Length の無効化）、`REQ-26`（Tracealyzer と RTT） | 個別の機能で、CI の試験が無い |
 

@@ -23,6 +23,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 import rxci
 from rxci_benchmark_diagnostics import redact_text
+from rxci_process import logs_in_ram
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
@@ -166,8 +167,8 @@ class Board:
             log.parent.mkdir(parents=True, exist_ok=True)
             started = time.monotonic()
             try:
-                with open(log, "wb") as stream:
-                    subprocess.run(arguments, cwd=ROOT, check=True, timeout=timeout, env=environment,
+                with logs_in_ram(arguments, log) as (command, output), open(output, "wb") as stream:
+                    subprocess.run(command, cwd=ROOT, check=True, timeout=timeout, env=environment,
                                    stdout=stream, stderr=subprocess.STDOUT)
             finally:
                 text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
@@ -178,6 +179,7 @@ class Board:
                     print("  | " + line[:200], flush=True)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             error.cmd = echo  # The traceback must not print the original command line.
+            error.step = label or Path(arguments[0]).name
             raise
 
     def reset_command(self) -> str:
@@ -793,6 +795,14 @@ def write_junit(path: Path, name: str, seconds: float, failure: str) -> None:
         encoding="utf-8")
 
 
+def step_name(error: subprocess.SubprocessError) -> str:
+    """Name of the failed step: the label given to Board.run, or the tool of a command started without it."""
+    if hasattr(error, "step"):
+        return error.step
+    command = error.cmd if isinstance(error.cmd, (list, tuple)) else [error.cmd]
+    return Path(str(command[1] if len(command) > 1 else command[0])).name
+
+
 def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
     recipe = RECIPES.get((test["board"], test["feature"]))
     if recipe is None or not test["ready"]:
@@ -801,6 +811,7 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
     board = Board(registry, test["board"])
     started = time.monotonic()
     failure = ""
+    unexpected = None
     # A cancelled job receives SIGTERM: leave through the finally blocks instead of dying in place.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("the job was cancelled"))
     board.lock()
@@ -814,13 +825,16 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
     try:
         recipe(registry, board, test, builds, logs)
     except subprocess.CalledProcessError as error:
-        failure = f"step failed with exit code {error.returncode}: {Path(str(error.cmd[1])).name if len(error.cmd) > 1 else error.cmd[0]}"
+        failure = f"step failed with exit code {error.returncode}: {step_name(error)}"
     except subprocess.TimeoutExpired as error:
-        failure = f"step exceeded {error.timeout} s: {Path(str(error.cmd[1])).name if len(error.cmd) > 1 else error.cmd[0]}"
+        failure = f"step exceeded {error.timeout:.0f} s: {step_name(error)}"
     except (RuntimeError, OSError, ValueError) as error:
         failure = f"{type(error).__name__}: {error}"
     except SystemExit as error:
         failure = str(error)
+    except Exception as error:  # For example a botocore ClientError of the AWS cleanup.
+        failure = f"{type(error).__name__}: {error}"
+        unexpected = error
     finally:
         try:
             if test["board"] == "rx72n" and test.get("backend") == "compat":
@@ -837,9 +851,11 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
     if left:
         # No "finished" mark: after_script (finish_test) deletes them again.
         print(f"The OTA cleanup did not finish ({', '.join(left)}); after_script will try again.", flush=True)
-    else:
+    elif unexpected is None:
         (logs / "finished").write_text("the test process parked the board and cleaned up\n", encoding="utf-8")
     print(f"{'FAIL' if failure else 'PASS'}  {test['name']}  {seconds:.0f} s  {failure}", flush=True)
+    if unexpected is not None:
+        raise unexpected  # Shows the traceback; without the "finished" mark after_script cleans up again.
     return 1 if failure else 0
 
 

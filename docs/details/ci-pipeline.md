@@ -143,8 +143,9 @@ CI の定義とスクリプトは、次の file に分かれています。何�
 | file | 役割 |
 |---|---|
 | [`.gitlab-ci.yml`](../../.gitlab-ci.yml) | 既定の範囲を決め、子 pipeline を 1 本起動する。`plan` と `run` の 2 job だけを持つ |
-| [`tools/ci/rxci.py`](../../tools/ci/rxci.py) | 入口。`plan`（子 pipeline の定義を書く）、`list`、`doctor`、`build`、`test`、`finish`（試験 job の `after_script`）、`sweep` の各 command を持つ |
+| [`tools/ci/rxci.py`](../../tools/ci/rxci.py) | 入口。`plan`（子 pipeline の定義を書く）、`list`、`check`（スクリプトの単体試験）、`doctor`、`build`、`test`、`finish`（試験 job の `after_script`）、`sweep` の各 command を持つ |
 | [`tools/ci/rxci_build.py`](../../tools/ci/rxci_build.py) | Windows の runner でのファームウェアの build と、build の再利用 |
+| [`tools/ci/rxci_process.py`](../../tools/ci/rxci_process.py) | ビルドとベンチマークのコマンドの実行。Windows では、終了時と時間切れの時に、孫のプロセスまで終了する。Linux では、UART のログをメモリに書いてからコピーする |
 | [`tools/ci/rxci_board.py`](../../tools/ci/rxci_board.py) | 基板につないだ runner での、1 試験の流れ（排他・書き込み・設定・観測・後処理） |
 | [`tools/ci/rxci_aws.py`](../../tools/ci/rxci_aws.py) | AWS の試験用資源の作成と削除 |
 | [`tools/ci/tests.json`](../../tools/ci/tests.json) | 試験の一覧（軸の値・テスト番号・実装済みの試験・smoke の試験）、ベンチマークの project（`benchmarks`）、基板ごとの設定、runner の tag、build の同時数 |
@@ -153,7 +154,7 @@ CI の定義とスクリプトは、次の file に分かれています。何�
 - AWS の API へは、GitLab が job ごとに発行する ID token（OIDC）で入ります。使う role は、保護された group 変数 `AWS_ROLE_ARN` で指定します。共通の設定は[ハードウェア構成の台帳](https://gitlab.saffti.jp/oss/infra/hardware-config/-/blob/main/docs/ci-variables.md)にあります。
 - AWS の STS は、ID token を確かめる鍵を、その都度 GitLab から取ります。GitLab の応答が遅くて STS が鍵を取れなかった時（`IDPCommunicationError`、または `InvalidIdentityToken` の「Couldn't retrieve verification key」）だけ、job は 20 秒おきに最大 7 回まで再試行し、再試行するたびにログを 1 行出力します。token や role の誤りでは再試行しません。
 - 基板側のスクリプトは、仮想環境を runner の利用者ごとに作って使います。仮想環境は [`tools/ci/requirements.txt`](../../tools/ci/requirements.txt) が変わった時だけ作り直します。
-- 単体試験は `python3 -m unittest discover -s tools/ci -p 'test_rxci*.py'` で、`check` job が実行します。
+- 単体試験は、`check` job が 2 つに分けて実行します。CI 自身の試験は `python3 -m unittest discover -s tools/ci -p 'test_rxci*.py'`、CI が起動するスクリプトの試験は `python3 tools/ci/rxci.py check` です。後者は `tools/ci/tests/` のうち submodule が要らない物で、一覧は `rxci.py` の `CHECK_TESTS` にあります。
 
 ### 試験を追加する時の変更箇所
 
@@ -219,6 +220,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - OTA の試験は、通常のアプリと、版を上げた更新用のファームウェアの両方が要ります。RX671 の OTA は、provisioner・boot loader・基準のアプリ・更新用のファームウェアを 1 つの build にまとめます。
 - RX671 の TSIP の MQTT は、専用の build を持ちません。OTA の成果物一式（`tsip-<tls>/ota`）に入っている基準のアプリを使います。
 - build の同時数は 5 本です（`tests.json` の `build_lanes`）。build を `resource_group`（`windows-ccrx-build-1`〜`-5`）に振り分けて、pipeline をまたいでも 5 本を超えないようにします。
+- 親のビルドは、使わない submodule の `Middleware/Renesas/rx-driver-package` を取得しません。ベンチマーク用のソースには含めます。
 - build の時間の上限は 50 分です。build の artifact は `out/<build の名前>/` で、3 日間残ります。
 
 ### Windows Runner のディスク容量
@@ -234,7 +236,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 
 試験用のビルドで入力が同じなら、既存のビルド成果物を再利用します。ベンチマークと共用するビルドは毎回作り直します。
 
-- 入力は、commit に入っているファイル（依存する submodule は固定された commit で）、build の名前、`tests.json` の基板の設定、e² studio の command line の場所です。文書（`docs/`・`*.md`）、`.gitlab-ci.yml`、試験や基板側のスクリプトなど、ビルド結果に影響しないファイルは入力に数えません。
+- 入力は、commit に入っているファイル（依存する submodule は固定された commit で）、build の名前、`tests.json` の基板の設定、e² studio の command line の場所です。文書（`docs/`・`*.md`）、`.gitlab-ci.yml`、試験や基板側のスクリプト、ほかの基板の `Projects/` のフォルダなど、ビルド結果に影響しないファイルは入力に数えません。`tools/ci/` にファイルを追加した時は、`rxci_build.py` の `NOT_BUILD_INPUTS` か、`test_rxci_build_cache.py` の `CI_BUILD_INPUTS` に入れます。
 - 再利用するビルド成果物は、build 用 runner の `C:\b\ws\rxci-build-cache` に、入力から作った名前で置きます。読み込み・書き込み・削除を排他し、最後に使った時刻が新しい順に最大 80 件、合計 2 GB まで残します。
 - 認証情報を含む image（RX671 の `app` と `fleet`）は、再利用しません。毎回作り、暗号化して artifact にします。
 - `REBUILD=true`、または schedule の pipeline は、再利用せず、作り直して置き換えます。コンパイラや e² studio を同じ場所のまま更新した時は、`REBUILD=true` で 1 回実行します。
@@ -288,7 +290,7 @@ RX671 で認証情報を含むアプリを書き込んだ場合は、試験終�
 
 ## 失敗した時に見る file
 
-試験 job の artifact は `out/logs/` に 14 日間残ります。
+試験 job の artifact は `out/logs/` に 14 日間残ります。UART を読んでいる間のログは、メモリ上の `/dev/shm` に書き、手順の終了後に `out/logs/` へコピーします。ベンチマークのログも同じです。microSD への書き込みの待ちで、UART の行が欠けるのを防ぐためです。
 
 | file | 内容 |
 |---|---|

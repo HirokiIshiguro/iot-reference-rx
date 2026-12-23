@@ -37,6 +37,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from rxci_process import run_tree
 from rxci_runner import CACHE_KEY, CACHE_MAX_BYTES, cache_lock, cleanup, is_link, job_workspace, remove_directory, tree_bytes
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,9 +45,19 @@ SIGNING_KEY = ROOT / "sample_keys" / "secp256r1.privatekey"
 
 
 CACHE_ENTRIES = 80
-# Committed files that do not change what a build produces.
+# Committed files that do not change what a build produces (beginnings of their paths).
+# A file missing here is only built again; test_rxci_build_cache.py checks every file of tools/ci.
 NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxci_board.py", "tools/ci/rxci_aws.py",
-                    "tools/ci/test_rxci.py", "tools/ci/tests.json", "tools/ci/requirements.txt", "tools/ci/tests/",
+                    "tools/ci/tests.json", "tools/ci/requirements.txt", "tools/ci/tests/",
+                    # Benchmarks, unit tests, and how a job uses its runner.
+                    "tools/ci/rxci_benchmark", "tools/ci/rxci_peer_capture.py", "tools/ci/capture_rx671_peer.sh",
+                    "tools/ci/test_rx", "tools/ci/rxci_runner.py", "tools/ci/rxci_process.py",
+                    "sbom.spdx", "tools/ci/generate_sbom.py", "tools/ci/sbom_gitlinks.json",
+                    # Tools that no build calls.
+                    "tools/ci/check_rx72n_tsip_driver.py", "tools/ci/cleanup_rx671_fleet_runtime.py",
+                    "tools/ci/compare_rx72n_e2studio_builds.py", "tools/ci/monitor_multi_tls.py",
+                    "tools/ci/protect_secret_artifact.py", "tools/ci/protected_normal_bundle.py",
+                    "tools/ci/rx_ci_settings.py",
                     # Tools that run next to the board or talk to AWS; no build script uses them.
                     "tools/bg96_bootloader_integration.py", "tools/bg96_ota_monitor.py", "tools/bg96_ota_prepare.py",
                     "tools/create_bg96_ota_update.py", "tools/create_ota_update.py",
@@ -57,7 +68,7 @@ NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxc
 
 def run(command: list, *, timeout: int, env: dict | None = None) -> None:
     print("+ " + " ".join(str(part) for part in command), flush=True)
-    subprocess.run([str(part) for part in command], cwd=ROOT, check=True, timeout=timeout, env=env)
+    run_tree([str(part) for part in command], cwd=ROOT, check=True, timeout=timeout, env=env)
 
 
 def workspace(registry: dict, name: str) -> Path:
@@ -400,6 +411,14 @@ def build_rx72n_app(registry: dict, backend: str, tls: str, kind: str, out: Path
         cleanup(work)
 
 
+def is_build_input(path: str, board: str) -> bool:
+    """Whether a committed file can change a build of this board. Unknown files count as inputs."""
+    if path.startswith(NOT_BUILD_INPUTS) or path.endswith(".md"):
+        return False
+    folder, _, rest = path.partition("/")
+    return folder != "Projects" or "/" not in rest or board in rest.partition("/")[0]
+
+
 def cache_key(registry: dict, variant: str) -> str:
     """Name of the build inputs, or "" when the build must not be kept."""
     board, _, name = variant.partition("/")
@@ -407,8 +426,7 @@ def cache_key(registry: dict, variant: str) -> str:
         return ""       # the image carries credentials from CI variables
     tree = subprocess.run(["git", "ls-tree", "-r", "HEAD"], cwd=ROOT, check=True, capture_output=True,
                           text=True).stdout.splitlines()
-    inputs = [line for line in tree
-              if not line.split("\t", 1)[1].startswith(NOT_BUILD_INPUTS) and not line.endswith(".md")]
+    inputs = [line for line in tree if is_build_input(line.split("\t", 1)[1], board)]
     digest = hashlib.sha256()
     for part in ("rxci build v1", variant, json.dumps(registry["boards"][board], sort_keys=True),
                  os.environ.get("E2STUDIO_CLI") or registry["e2studio_cli"], "\n".join(inputs)):
@@ -465,18 +483,24 @@ def trim_cache(folder: Path) -> None:
             retained += 1
 
 
+# 726 MiB that no build of this project reads (Issue #285). Benchmarks 146 and 190 use it.
+UNUSED_DEPENDENCIES = ("Middleware/Renesas/rx-driver-package",)
+
+
 def fetch_dependencies() -> None:
     """Clone the pinned dependencies. The job checked out only this repository."""
     if not os.environ.get("CI") or os.environ.get("RXCI_BENCHMARK_COMMON"):
         return          # local and benchmark checkouts already have their dependencies
-    fetch_source_dependencies(ROOT, depth=20)
+    fetch_source_dependencies(ROOT, depth=20, skip=UNUSED_DEPENDENCIES)
 
 
-def fetch_source_dependencies(root: Path, *, depth: int) -> None:
+def fetch_source_dependencies(root: Path, *, depth: int, skip: tuple = ()) -> None:
     """Fetch the parent's top-level gitlinks without recursing into them."""
     include = dependency_include()
-    access = ["-c", f"include.path={include}"] if include else []
-    run(["git", "-C", root, *access, "submodule", "update", "--init",
+    options = ["-c", f"include.path={include}"] if include else []
+    for name in skip:
+        options += ["-c", f"submodule.{name}.update=none"]
+    run(["git", "-C", root, *options, "submodule", "update", "--init",
          "--depth", depth, "--jobs", "8"], timeout=1500)
 
 

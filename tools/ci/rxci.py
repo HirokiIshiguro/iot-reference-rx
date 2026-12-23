@@ -52,6 +52,23 @@ STS_WAIT_SECONDS = 20
 # Python environment of the Linux runners
 # --------------------------------------------------------------------------
 
+# Tests in tools/ci/tests that the check job runs: they exercise scripts of today's CI and need no submodule.
+CHECK_TESTS = (
+    # How a test on a board is judged.
+    "test_test_ota", "test_tls_version_judgement", "test_monitor_multi_tls", "test_rx671_wifi_uart",
+    "test_fleet_junit", "test_fleet_startup_retry", "test_observer_reset_timeouts",
+    "test_bg96_ota_monitor_reset_wait", "test_uart_download_errors",
+    # Preparation of a board.
+    "test_bg96_bootloader_download", "test_bg96_ota_prepare", "test_provision_rx72n_retry",
+    "test_provision_rx72n_wait", "test_rfp_cli_locked", "test_idt_targets",
+    # Resources on AWS.
+    "test_manage_ephemeral_iot_thing", "test_verify_ota_aws_state", "test_ota_aws_evidence_ci_contract",
+    # Packaging of the images.
+    "test_build_bg96_ota_candidate", "test_build_rx671_fwup_v2_rsu", "test_build_public_signer_provisioner",
+    "test_protect_secret_artifact",
+)
+
+
 def enter_venv() -> None:
     """Re-run the calling CLI inside a virtualenv that has tools/ci/requirements.txt.
 
@@ -461,7 +478,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             "stage": "check",
             "tags": registry["runners"]["check"],
             "variables": {"GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"},
-            "script": ["python3 -B -m unittest discover -s tools/ci -p 'test_rxci*.py' -v"],
+            "script": ["python3 -B -m unittest discover -s tools/ci -p 'test_rxci*.py' -v", f"python3 -B {TOOL} check"],
         },
     }
     lanes = int(registry.get("build_lanes", 1))
@@ -750,6 +767,12 @@ def command_sweep(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_check(args: argparse.Namespace) -> int:
+    enter_venv()        # some of the scripts import pyserial
+    return subprocess.run([sys.executable, "-B", "-m", "unittest", "-v",
+                           *(f"tools.ci.tests.{name}" for name in CHECK_TESTS)], cwd=HERE.parents[1]).returncode
+
+
 def command_list(args: argparse.Namespace) -> int:
     for test in load_registry()["tests"]:
         state = "ready" if test["ready"] else "todo "
@@ -782,6 +805,9 @@ def main(argv: list[str] | None = None) -> int:
 
     listing = commands.add_parser("list", help="print every test name")
     listing.set_defaults(run=command_list)
+
+    check = commands.add_parser("check", help="run the unit tests of the scripts that the CI calls")
+    check.set_defaults(run=command_check)
 
     doctor = commands.add_parser("doctor", help="print what this runner has (tools, modules, AWS access)")
     doctor.add_argument("--role", choices=("check", "build", "board"), default="check")
