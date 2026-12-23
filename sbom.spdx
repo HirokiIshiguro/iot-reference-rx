@@ -2,7 +2,7 @@ SPDXVersion: SPDX-2.3
 DataLicense: CC0-1.0
 SPDXID: SPDXRef-DOCUMENT
 DocumentName: iot-reference-rx-submodules
-DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/fd77e0e00c7abecfddb828c93c48d4af7ca2613d46415676af80aa6857d9d3f2
+DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/07d761bd58735919c7ea6466025823b3712cc27017ff31c4db9b7a88fea9a3aa
 Creator: Tool: tools/ci/generate_sbom.py
 Created: 2026-12-22T12:08:43Z
 DocumentComment: <text>Git submodule inventory for the source checkout, including nested test and example repositories. CONTAINS follows Git links. Vendored files and dependencies selected by individual firmware builds are outside this inventory.</text>
@@ -1452,9 +1452,9 @@ PackageLicenseDeclared: NOASSERTION
 PackageCopyrightText: NOASSERTION
 
 PackageName: FreeRTOS-Plus-TCP
-SPDXID: SPDXRef-44eb202713c7c788bac7a055c747d227bd083f7488eb9ebb8076d7afc25a7bf9
+SPDXID: SPDXRef-e9c3a337439845c69cfefb1df1f8d69746950569643ec680f116deec111dba46
 PackageVersion: V4.4.1
-PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/import/github/freertos/FreeRTOS-Plus-TCP.git@d1b51d7ee7fc6866ddfbdd6e40ca2db85e0c7f43
+PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/import/github/freertos/FreeRTOS-Plus-TCP.git@07500ff296e133c28ebd59d323506f716b603eeb
 FilesAnalyzed: false
 PackageLicenseConcluded: NOASSERTION
 PackageLicenseDeclared: MIT
@@ -1734,12 +1734,6 @@ RelationshipComment: <text>test/cbmc/aws-templates-for-cbmc-proofs</text>
 Relationship: SPDXRef-3c80f558184fdcd8975da332ccdfd2399e0ddc86813982e3b64c43bedfb4e041 CONTAINS SPDXRef-6c370ef5e2b64dd40032393efd6d9ca017c53b07afdc25aeb66f8be5f276c316
 RelationshipComment: <text>test/cbmc/litani</text>
 
-Relationship: SPDXRef-44eb202713c7c788bac7a055c747d227bd083f7488eb9ebb8076d7afc25a7bf9 CONTAINS SPDXRef-590327520802078f7d69d78c4eb8d20cad1894675cc7601e879c542e9ec5f6fd
-RelationshipComment: <text>tools/CMock</text>
-
-Relationship: SPDXRef-44eb202713c7c788bac7a055c747d227bd083f7488eb9ebb8076d7afc25a7bf9 CONTAINS SPDXRef-5cb3ec399350715cdafa236cc87d43cc6b9a45728366a994c9a719bd21a97218
-RelationshipComment: <text>test/FreeRTOS-Kernel</text>
-
 Relationship: SPDXRef-52cd3b1dbe4be152685cdc6567b6b067321293929cc6f7c8855d61a368fa7c27 CONTAINS SPDXRef-47c577815e0cea92baaade48dbfd16669d33e0598cda1ccb5447067e12eb20b3
 RelationshipComment: <text>test/FreeRTOS-Kernel</text>
 
@@ -1992,6 +1986,12 @@ RelationshipComment: <text>vendor/c_exception</text>
 Relationship: SPDXRef-e66d7e49830d94f7e882ad9800ab2cc3d7134d34fdc86afc887563d1bfc563fd CONTAINS SPDXRef-548d96c90b2a6df366bc8697060e731954b36ab78d4e660c230edfaa4350297d
 RelationshipComment: <text>vendor/unity</text>
 
+Relationship: SPDXRef-e9c3a337439845c69cfefb1df1f8d69746950569643ec680f116deec111dba46 CONTAINS SPDXRef-590327520802078f7d69d78c4eb8d20cad1894675cc7601e879c542e9ec5f6fd
+RelationshipComment: <text>tools/CMock</text>
+
+Relationship: SPDXRef-e9c3a337439845c69cfefb1df1f8d69746950569643ec680f116deec111dba46 CONTAINS SPDXRef-5cb3ec399350715cdafa236cc87d43cc6b9a45728366a994c9a719bd21a97218
+RelationshipComment: <text>test/FreeRTOS-Kernel</text>
+
 Relationship: SPDXRef-f498dfdd14912663490d685c65f7be7138c073275b83559d19f6da1b39a9e040 CONTAINS SPDXRef-75f012b4cd1b562fac77a2226f86827be74039a57c5e59334ce3071aa4024fc8
 RelationshipComment: <text>test/unit-test/Unity</text>
 
@@ -2054,9 +2054,6 @@ RelationshipComment: <text>Middleware/AWS/Jobs-for-AWS-IoT-embedded-sdk</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-360f37b88573e707459f0f8ebc73f18ab799474ccc73ea19f449c09f50da7129
 RelationshipComment: <text>Middleware/FreeRTOS/FreeRTOS-Kernel</text>
-
-Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-44eb202713c7c788bac7a055c747d227bd083f7488eb9ebb8076d7afc25a7bf9
-RelationshipComment: <text>Middleware/FreeRTOS/FreeRTOS-Plus-TCP</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-491ef09ea40082c7033f1ffa1cb73dec684dcc5899e6d99474862edd0670f187
 RelationshipComment: <text>tools/provisioning</text>
@@ -2135,6 +2132,9 @@ RelationshipComment: <text>Test/Unity</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-e566fd7a9b864441011f63b5b7990e53a0f2f990be582acc0a43ae71c28a2e32
 RelationshipComment: <text>Middleware/FreeRTOS/coreHTTP</text>
+
+Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-e9c3a337439845c69cfefb1df1f8d69746950569643ec680f116deec111dba46
+RelationshipComment: <text>Middleware/FreeRTOS/FreeRTOS-Plus-TCP</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-f92cc9ccb6910b83dea132578ba230e12f78efe07674355f097ec0483ecbc9ac
 RelationshipComment: <text>Middleware/FreeRTOS/backoffAlgorithm</text>
