@@ -51,6 +51,7 @@
 #define BG96_QIRD_TRAILER_MAX      (16U)
 #define BG96_QIRD_UNREAD_LIMIT     (32767)
 #define BG96_RECV_URC_COALESCE_DELAY_MS  (0U)
+#define BG96_MALFORMED_URC_LOG_MAX (40U)
 #endif /* CELLULAR_TARGET_BG96 */
 
 /**********************************************************************************************************************
@@ -203,6 +204,7 @@ static void cellular_exit (st_cellular_ctrl_t * p_ctrl, st_cellular_receive_t * 
 #if defined(CELLULAR_TARGET_BG96)
 static void cellular_bg96_ping_line (st_cellular_bg96_ping_t * const p_ping, const char * const p_line);
 static void cellular_qiopen_result (st_cellular_ctrl_t * p_ctrl, st_cellular_receive_t * cellular_receive);
+static void cellular_bg96_malformed_urc (st_cellular_ctrl_t * p_ctrl, st_cellular_receive_t * cellular_receive);
 static bool cellular_bg96_cme_error (st_cellular_ctrl_t * p_ctrl, st_cellular_receive_t * cellular_receive);
 static bool cellular_bg96_qird_status (st_cellular_ctrl_t * p_ctrl,
                                        st_cellular_receive_t * cellular_receive,
@@ -222,6 +224,7 @@ static void    cellular_notify_socket_rx_waiter (st_cellular_ctrl_t * const p_ct
 static void    cellular_cleardata (st_cellular_ctrl_t * p_ctrl, st_cellular_receive_t * cellular_receive);
 static void    cellular_charcheck (st_cellular_ctrl_t * p_ctrl, st_cellular_receive_t * cellular_receive);
 static int32_t binary_conversion (int32_t binary);
+static sci_err_t cellular_sci_receive (st_cellular_ctrl_t * const p_ctrl, uint8_t * const p_dst, const uint16_t length);
 
 static void(* p_cellular_recvtask_api[])(st_cellular_ctrl_t * p_ctrl, st_cellular_receive_t * cellular_receive) =
 {
@@ -302,7 +305,7 @@ void cellular_recv_task(ULONG p_pvParameters)
     /* WAIT_LOOP */
     while (1)
     {
-        sci_ret = R_SCI_Receive(p_ctrl->sci_ctrl.sci_hdl, &cellular_receive.data, 1);
+        sci_ret = cellular_sci_receive(p_ctrl, &cellular_receive.data, 1);
         if (SCI_SUCCESS != sci_ret)
         {
 #if BSP_CFG_RTOS_USED == (1)
@@ -340,6 +343,40 @@ void cellular_recv_task(ULONG p_pvParameters)
 }
 /**********************************************************************************************************************
  * End of function cellular_recv_task
+ *********************************************************************************************************************/
+
+/***********************************************************************************************
+ * Function Name  @fn            cellular_sci_receive
+ * Description    @details       Take received bytes from the SCI queue without a task switch.
+ *                               R_SCI_Receive() disables the receive interrupt (RXI) of the channel while it takes
+ *                               each byte. A task switch in that time leaves RXI disabled until this task runs
+ *                               again, and the characters that arrive meanwhile are lost. The scheduler is
+ *                               suspended, not the interrupts, so that RXI itself is not delayed.
+ * Arguments      @param[in]     p_ctrl -
+ *                                  Pointer to managed structure.
+ *                @param[out]    p_dst -
+ *                                  Pointer to store the bytes.
+ *                @param[in]     length -
+ *                                  Number of bytes to take.
+ * Return Value   @retval        sci_err_t -
+ *                                  Result of R_SCI_Receive().
+ **********************************************************************************************/
+static sci_err_t cellular_sci_receive(st_cellular_ctrl_t * const p_ctrl, uint8_t * const p_dst, const uint16_t length)
+{
+    sci_err_t ret = SCI_SUCCESS;
+
+#if BSP_CFG_RTOS_USED == (1)
+    vTaskSuspendAll();
+#endif
+    ret = R_SCI_Receive(p_ctrl->sci_ctrl.sci_hdl, p_dst, length);
+#if BSP_CFG_RTOS_USED == (1)
+    (void)xTaskResumeAll();
+#endif
+
+    return ret;
+}
+/**********************************************************************************************************************
+ * End of function cellular_sci_receive
  *********************************************************************************************************************/
 
 /***********************************************************************************************
@@ -730,6 +767,8 @@ static void cellular_get_data_reception(st_cellular_ctrl_t * p_ctrl, st_cellular
         const char * slice =
             (const char *)&p_ctrl->sci_ctrl.receive_buff[p_cellular_receive->tmp_recvcnt];
         const char * comma = strchr(slice, ',');
+        bool         notified = false;
+
         if (NULL != comma)
         {
             int32_t socket_no = 0;
@@ -780,8 +819,13 @@ static void cellular_get_data_reception(st_cellular_ctrl_t * p_ctrl, st_cellular
 #endif
                     p_ctrl->p_socket_ctrl[sidx].receive_flg              = CELLULAR_RECEIVE_FLAG_ON;
                     cellular_notify_socket_rx_waiter(p_ctrl, sidx);
+                    notified = true;
                 }
             }
+        }
+        if (false == notified)
+        {
+            cellular_bg96_malformed_urc(p_ctrl, p_cellular_receive);
         }
         cellular_cleardata(p_ctrl, p_cellular_receive);
 #if BSP_CFG_RTOS_USED == (1)
@@ -1172,7 +1216,7 @@ static bool cellular_bg96_read_exact(st_cellular_ctrl_t * p_ctrl, uint8_t * p_ds
             avail = BG96_QIRD_READ_CHUNK_MAX;
         }
 
-        if (SCI_SUCCESS == R_SCI_Receive(p_ctrl->sci_ctrl.sci_hdl, &p_dst[copied], avail))
+        if (SCI_SUCCESS == cellular_sci_receive(p_ctrl, &p_dst[copied], avail))
         {
             copied = (uint16_t)(copied + avail);
         }
@@ -1203,7 +1247,7 @@ static bool cellular_bg96_read_one(st_cellular_ctrl_t * p_ctrl, uint8_t * p_dst)
     bool                       ret     = true;
     e_cellular_timeout_check_t timeout = CELLULAR_NOT_TIMEOUT;
 
-    while (SCI_SUCCESS != R_SCI_Receive(p_ctrl->sci_ctrl.sci_hdl, p_dst, 1U))
+    while (SCI_SUCCESS != cellular_sci_receive(p_ctrl, p_dst, 1U))
     {
         timeout = cellular_check_timeout(&p_ctrl->sci_ctrl.timeout_ctrl);
         if (CELLULAR_TIMEOUT == timeout)
@@ -1539,7 +1583,7 @@ static void cellular_get_ap_connect_config(st_cellular_ctrl_t * p_ctrl, st_cellu
         /* WAIT_LOOP */
         do
         {
-            sci_ret = R_SCI_Receive(p_ctrl->sci_ctrl.sci_hdl, &p_cellular_receive->data, 1);
+            sci_ret = cellular_sci_receive(p_ctrl, &p_cellular_receive->data, 1);
             cellular_delay_task(1);
         } while (SCI_SUCCESS != sci_ret);
 
@@ -2532,7 +2576,7 @@ static void cellular_ping(st_cellular_ctrl_t * p_ctrl, st_cellular_receive_t * c
         /* WAIT_LOOP */
         do
         {
-            sci_ret = R_SCI_Receive(p_ctrl->sci_ctrl.sci_hdl, &p_cellular_receive->data, 1);
+            sci_ret = cellular_sci_receive(p_ctrl, &p_cellular_receive->data, 1);
             cellular_delay_task(1);
         } while (SCI_SUCCESS != sci_ret);
 
@@ -2619,7 +2663,7 @@ static void cellular_get_cellinfo(st_cellular_ctrl_t * p_ctrl, st_cellular_recei
         /* WAIT_LOOP */
         do
         {
-            sci_ret = R_SCI_Receive(p_ctrl->sci_ctrl.sci_hdl, &p_cellular_receive->data, 1);
+            sci_ret = cellular_sci_receive(p_ctrl, &p_cellular_receive->data, 1);
             cellular_delay_task(1);
         } while (SCI_SUCCESS != sci_ret);
 
@@ -2814,7 +2858,7 @@ static void cellular_firmupgrade_info(st_cellular_ctrl_t * p_ctrl, st_cellular_r
             /* WAIT_LOOP */
             do
             {
-                sci_ret = R_SCI_Receive(p_ctrl->sci_ctrl.sci_hdl, &p_cellular_receive->data, 1);
+                sci_ret = cellular_sci_receive(p_ctrl, &p_cellular_receive->data, 1);
                 cellular_delay_task(1);
             } while (SCI_SUCCESS != sci_ret);
 
@@ -2826,7 +2870,7 @@ static void cellular_firmupgrade_info(st_cellular_ctrl_t * p_ctrl, st_cellular_r
                 /* WAIT_LOOP */
                 do
                 {
-                    sci_ret = R_SCI_Receive(p_ctrl->sci_ctrl.sci_hdl, &p_cellular_receive->data, 1);
+                    sci_ret = cellular_sci_receive(p_ctrl, &p_cellular_receive->data, 1);
                     cellular_delay_task(1);
                 } while (SCI_SUCCESS != sci_ret);
 
@@ -2878,7 +2922,7 @@ static void cellular_get_certificate(st_cellular_ctrl_t * p_ctrl, st_cellular_re
             /* WAIT_LOOP */
             do
             {
-                sci_ret = R_SCI_Receive(p_ctrl->sci_ctrl.sci_hdl, &p_cellular_receive->data, 1);
+                sci_ret = cellular_sci_receive(p_ctrl, &p_cellular_receive->data, 1);
                 cellular_delay_task(1);
             } while (SCI_SUCCESS != sci_ret);
 
@@ -2893,7 +2937,7 @@ static void cellular_get_certificate(st_cellular_ctrl_t * p_ctrl, st_cellular_re
                 /* WAIT_LOOP */
                 do
                 {
-                    sci_ret = R_SCI_Receive(p_ctrl->sci_ctrl.sci_hdl, &p_cellular_receive->data, 1);
+                    sci_ret = cellular_sci_receive(p_ctrl, &p_cellular_receive->data, 1);
                     cellular_delay_task(1);
                     if (SCI_SUCCESS == sci_ret)
                     {
@@ -3009,7 +3053,17 @@ static void cellular_response_skip(st_cellular_ctrl_t * p_ctrl, st_cellular_rece
     if (CHAR_CHECK_4 == p_cellular_receive->data)
     {
 #if defined(CELLULAR_TARGET_BG96)
+        const char * slice =
+            (const char *)&p_ctrl->sci_ctrl.receive_buff[p_cellular_receive->tmp_recvcnt];
+
         cellular_qiopen_result(p_ctrl, p_cellular_receive);
+        /* Every URC and response of BG96 has a ':' after its name, and the +QIURC types that this driver causes
+         * are in the response table. A line without the ':' or an unmatched +QIURC / "recv" lost characters. */
+        if ((NULL == strchr(slice, CHAR_CHECK_3)) || (0 == strncmp(slice, "+QIURC", 6)) ||
+            (NULL != strstr(slice, "recv\"")))
+        {
+            cellular_bg96_malformed_urc(p_ctrl, p_cellular_receive);
+        }
 #endif /* CELLULAR_TARGET_BG96 */
         CELLULAR_LOG_DEBUG(("SKIP URC\n"));
         cellular_cleardata(p_ctrl, p_cellular_receive);
@@ -3055,6 +3109,38 @@ static void cellular_qiopen_result(st_cellular_ctrl_t * p_ctrl, st_cellular_rece
 }
 /**********************************************************************************************************************
  * End of function cellular_qiopen_result
+ *********************************************************************************************************************/
+
+/***********************************************************************************************
+ * Function Name  @fn            cellular_bg96_malformed_urc
+ * Description    @details       Log a URC line that lost characters, with the number of SCI receive errors.
+ **********************************************************************************************/
+static void cellular_bg96_malformed_urc(st_cellular_ctrl_t * p_ctrl, st_cellular_receive_t * cellular_receive)
+{
+    char            line[BG96_MALFORMED_URC_LOG_MAX + 1U] = {0};
+    uint32_t        cnt                                   = 0;
+    const uint8_t * p_line = &p_ctrl->sci_ctrl.receive_buff[cellular_receive->tmp_recvcnt];
+
+    /* The position in a reply to a GNSS location request is not logged. */
+    if ((ATC_GNSS_LOCATION != p_ctrl->sci_ctrl.at_command) ||
+        (CELLULAR_ATC_RESPONSE_UNCONFIRMED != p_ctrl->sci_ctrl.atc_flg))
+    {
+        /* WAIT_LOOP */
+        while ((cnt < BG96_MALFORMED_URC_LOG_MAX) && (0x20 <= p_line[cnt]) && (0x7e >= p_line[cnt]))
+        {
+            line[cnt] = (char)p_line[cnt];  //(uint8_t)->(char)
+            cnt++;
+        }
+        CELLULAR_LOG_WARN(("Malformed URC %s, SCI receive errors=%lu, last=%d\n",
+                            line,
+                            (unsigned long)p_ctrl->sci_ctrl.sci_err_count,
+                            (int)p_ctrl->sci_ctrl.sci_err_flg));
+    }
+
+    return;
+}
+/**********************************************************************************************************************
+ * End of function cellular_bg96_malformed_urc
  *********************************************************************************************************************/
 #endif /* CELLULAR_TARGET_BG96 */
 

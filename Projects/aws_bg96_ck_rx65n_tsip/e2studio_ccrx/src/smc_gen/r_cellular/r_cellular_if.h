@@ -529,6 +529,7 @@ typedef struct cellular_sci_ctrl
     uint32_t                         atc_timeout;                                   // AT command response timeout
     volatile e_cellular_tx_end_flg_t tx_end_flg;                                    // Transmission completion flag
     sci_cb_evt_t                     sci_err_flg;                                   // sci error flg
+    volatile uint32_t                sci_err_count;                                 // Number of SCI receive errors
     st_cellular_time_ctrl_t          timeout_ctrl;                                  // Timeout management structure
     e_atc_list_t                     at_command;                                    // Running AT command
     e_cellular_atc_return_t          atc_res;                                       // AT command response

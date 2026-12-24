@@ -231,21 +231,25 @@ static void cellular_uart_callback(void * const p_Args)
         case SCI_EVT_RXBUF_OVFL:
         {
             gp_cellular_ctrl->sci_ctrl.sci_err_flg = SCI_EVT_RXBUF_OVFL;
+            gp_cellular_ctrl->sci_ctrl.sci_err_count++;
             break;
         }
         case SCI_EVT_OVFL_ERR:
         {
             gp_cellular_ctrl->sci_ctrl.sci_err_flg = SCI_EVT_OVFL_ERR;
+            gp_cellular_ctrl->sci_ctrl.sci_err_count++;
             break;
         }
         case SCI_EVT_FRAMING_ERR:
         {
             gp_cellular_ctrl->sci_ctrl.sci_err_flg = SCI_EVT_FRAMING_ERR;
+            gp_cellular_ctrl->sci_ctrl.sci_err_count++;
             break;
         }
         case SCI_EVT_PARITY_ERR:
         {
             gp_cellular_ctrl->sci_ctrl.sci_err_flg = SCI_EVT_PARITY_ERR;
+            gp_cellular_ctrl->sci_ctrl.sci_err_count++;
             break;
         }
         default:
