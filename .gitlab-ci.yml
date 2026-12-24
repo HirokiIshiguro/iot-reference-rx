@@ -78,6 +78,9 @@ variables:
   TEST:
     value: ""
     description: "Only for a selection the lists cannot express: regular expression of test names, for example ^rx72n:(sw|tsip):tls12:ota$. Leave BOARD, BACKEND, TLS and FEATURE at all when you use it."
+  TEST_COMMIT:
+    value: ""
+    description: "Commit (40 digits) that this pipeline has to test. The plan stops when the branch has another commit, for example because somebody else updated full-test. Empty: no check."
 
 workflow:
   rules:
@@ -116,7 +119,7 @@ plan:
     GIT_DEPTH: "1"
     GIT_SUBMODULE_STRATEGY: none
   script:
-    - python3 tools/ci/rxci.py plan --profile "$PROFILE" --board "$BOARD" --backend "$BACKEND" --tls "$TLS" --feature "$FEATURE" --test "$TEST" --repeat "$REPEAT" --keep "${KEEP:-false}" --rebuild "$REBUILD" --benchmark "$BENCHMARK"
+    - python3 tools/ci/rxci.py plan --profile "$PROFILE" --board "$BOARD" --backend "$BACKEND" --tls "$TLS" --feature "$FEATURE" --test "$TEST" --repeat "$REPEAT" --keep "${KEEP:-false}" --rebuild "$REBUILD" --benchmark "$BENCHMARK" --commit "$TEST_COMMIT"
   artifacts:
     paths:
       - child-pipeline.yml

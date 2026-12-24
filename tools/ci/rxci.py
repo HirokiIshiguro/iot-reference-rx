@@ -640,6 +640,10 @@ def command_plan(args: argparse.Namespace) -> int:
         raise SystemExit(f"PROFILE must be one of {', '.join(PROFILES)} (got {args.profile!r})")
     if args.repeat < 1 or args.repeat > 50:
         raise SystemExit("REPEAT must be between 1 and 50")
+    # Several people share the branch full-test: it can move between the push and the start of the pipeline.
+    if args.commit and args.commit != os.environ.get("CI_COMMIT_SHA"):
+        raise SystemExit(f"TEST_COMMIT is {args.commit}, but this pipeline has {os.environ.get('CI_COMMIT_SHA')}. "
+                         f"Push the commit to the branch again and start a new pipeline.")
     registry = load_registry()
     pattern = selection_pattern(registry, args.board, args.backend, args.tls, args.feature, args.test)
     # A pipeline that looks green but ran nothing of what was asked for is worse than one that stops here.
@@ -798,6 +802,8 @@ def main(argv: list[str] | None = None) -> int:
                       help="true: build every firmware again instead of reusing a build with the same inputs")
     plan.add_argument("--benchmark", default="true",
                       help="true: PROFILE=full also starts the benchmark projects of the boards it tests")
+    plan.add_argument("--commit", default="",
+                      help="the commit that has to be tested; the plan stops when CI_COMMIT_SHA is another one")
     plan.add_argument("--output", default="child-pipeline.yml")
     plan.add_argument("--summary", default="plan.json")
     plan.set_defaults(run=command_plan)

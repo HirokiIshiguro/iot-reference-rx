@@ -61,6 +61,7 @@ flowchart LR
 | `REBUILD` | `false` | `false` / `true` | `true`: すべてのファームウェアを作り直す。`false`: 入力が同じ build を再利用する |
 | `BENCHMARK` | `true` | `true` / `false` | `true`: `PROFILE=full` で、選んだ基板の速度のベンチマークも実行する（`BACKEND`・`TLS`・`FEATURE` が `all` で `TEST` が空の時だけ）。`false`: 試験だけ |
 | `TEST` | 空 | 正規表現 | 上の 4 つの選択で書けない選び方のためだけに使う。試験の名前に対する正規表現 |
+| `TEST_COMMIT` | 空 | commit（40 桁） | この pipeline で試験する commit。pipeline の commit と違う時は、`plan` が止まる。`full-test` を使う時に指定する |
 
 `PROFILE` の意味は次のとおりです。
 
@@ -110,6 +111,7 @@ RX72N の TSIP 互換方式（試作）は、4 つの選択を `all` のまま�
 | `REPEAT` が 2 以上で、`PROFILE` が `full` と `smoke` 以外 | `plan` が止まる |
 | `REPEAT` が 1 〜 50 の外 | `plan` が止まる（画面の選択肢は 1・2・3・5・10） |
 | `TEST` に一致する試験が無い | `plan` が止まる |
+| `TEST_COMMIT` が pipeline の commit と違う | `plan` が止まる |
 | 古い CI の実行時の変数（`PIPELINE_PROFILE`、`RX72N_TEST_SCOPE`、`RUN_RX_IDT` など）を指定 | `plan` が止まる（変数の名前を出す） |
 
 ## 起動元ごとの動き
@@ -141,8 +143,7 @@ branch `full-test` は、Developer が push と pipeline の起動をできる�
    git push --force -o ci.skip origin <commit>:refs/heads/full-test
    ```
 
-2. `full-test` を選んで pipeline を起動します。変数は作業用の branch と同じです（例: `PROFILE=full`、`BOARD=rx671`）。
-3. 起動した pipeline の commit が、試験する commit と一致することを確認します。ほかの人が同じ時に `full-test` を更新した場合は、一致しません。
+2. `full-test` を選んで pipeline を起動します。試験を選ぶ変数（例: `PROFILE=full`、`BOARD=rx671`）のほかに、`TEST_COMMIT` に試験する commit（40 桁）を指定します。push の後に別の人が `full-test` を更新していた場合は、`plan` が止まり、試験は始まりません。
 
 起動した後に `full-test` を別の commit に更新しても、実行中の試験は元の commit のまま続きます。`main` の pipeline は、Developer では再実行できません。`main` の commit を試験し直す時も、同じ手順で `full-test` を使います。
 
