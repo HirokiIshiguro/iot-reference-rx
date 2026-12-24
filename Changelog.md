@@ -41,6 +41,9 @@ safftiリリースで利用者から見える変更を、新しい順にまと�
     ARPやSSDPの一斉送信で受信バッファが無くなり、必要なフレームも失うことがある不具合を修正しました。
   - この変更で、RX72Nは、LLMNRとmDNS以外のIPv4マルチキャストを、既定では受信しなくなります。
     受信するアプリケーションでは、`FreeRTOSIPConfig.h`で`ipconfigRX_ETHER_RECEIVE_IPv4_MULTICAST`を`ipconfigENABLE`にしてください。
+- RX72Nで、シリアル端末から続けて送った文字を取りこぼし、コマンドが実行されないことがある不具合を修正しました
+  （[#294](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/294)）。
+  液晶の表示を更新する間も、ほかの割り込みを受け付けます。
 
 ### 今後の課題
 
