@@ -347,10 +347,10 @@ build job の artifact は `out/<build の名前>/` で、`e2studio_build.log`�
 
 ### RX671 TSIP のベンチマークの対向ログ
 
-`rx671:tsip:tls12:lanbench-tls12` と `rx671:tsip:tls13:lanbench-tls13` の UART 観測中に、RPi #2 の `eth0` で lanbenchd（192.168.10.212）の通信を採取する。TLS（TCP 5443）は全パケットのヘッダー、平文の TCP（5001）は接続の開始だけを残す。基板の IP アドレスは DHCP で変わるため、相手の IP アドレスでは絞らない。RPi #1 の Runner から接続し、配線・ネットワーク設定・lanbenchd は操作しない。観測終了で SSH の標準入力を閉じると採取が止まる。対向側にも 360 秒と 16 MiB の上限がある。
+`rx671:tsip:tls12:lanbench-tls12` と `rx671:tsip:tls13:lanbench-tls13` の UART 観測中に、RPi #2 の `eth0` で lanbenchd（192.168.10.212）の通信を採取する。TLS（TCP 5443）は全パケットのヘッダー、平文の TCP（5001）は接続の開始と終了だけを残す。基板の IP アドレスは DHCP で変わるため、相手の IP アドレスでは絞らない。RPi #1 の Runner から接続し、配線・ネットワーク設定・lanbenchd は操作しない。観測終了で SSH の標準入力を閉じると採取が止まる。対向側にも 360 秒と 16 MiB の上限がある。
 
-`measurement/diagnostics/peer-tcp.tsv` には時刻、送受信元、TCP の seq・ACK・窓などのヘッダー項目を残す。一時 pcap は成果物に含めない。対向に接続できない時、パケットを 1 つも採取できない時、`tshark` での抽出が失敗した時は、理由が `peer-capture.log` に残り、ジョブのログに `WARNING: no usable TCP capture from the lanbenchd peer` と出る。採取中に 2 台以上の機器の通信を記録した時は、`WARNING: several clients used the lanbenchd peer during the capture` と IP アドレスを出す。どちらの警告も測定の合否を変えない。
+`measurement/diagnostics/peer-tcp.tsv` には時刻、送受信元、TCP の seq・ACK・窓などのヘッダー項目を残す。一時 pcap は成果物に含めない。対向に接続できない時、パケットを 1 つも採取できない時、`tshark` での抽出が失敗した時は、理由が `peer-capture.log` に残り、ジョブのログに `WARNING: no usable TCP capture from the lanbenchd peer` と出る。2 台以上の機器が同時に接続していた時は、`WARNING: several clients were connected to the lanbenchd peer at the same time` に続けて、同時に接続していた秒数と IP アドレスを出す。どちらの警告も測定の合否を変えない。
 
-2 台以上の機器を知らせる警告は、IP アドレスの数だけで判定する。通信の時間が重複していない場合にも出るため、速度の低下の原因と判断する前に、`peer-tcp.tsv` の時刻で重複を確かめる。採取を始める前から続く平文の TCP の通信は、接続の開始が記録に無いため検出できない。警告が無くても、lanbenchd を 1 台だけで使っていたとは限らない。
+同時の接続の警告は、測定のどこかで重なったことを示す。どの条件の速度に影響したかは、`peer-tcp.tsv` の時刻を測定の時刻と比べて判断する。開始か終了の片方だけが記録にある接続は、採取の最初か最後まで続いたとみなす。平文の TCP の接続が採取の前に始まり、採取の後まで続いた時は検出できない。lanbenchd を使わない Wi-Fi の通信も、この記録には出ない。
 
 RPi #2 の `/usr/local/libexec/rxci-capture-rx671-peer` は [採取スクリプト](../../tools/ci/capture_rx671_peer.sh) を使う。RPi #1 の GitLab Runner 用 SSH 鍵に送信元の制限を付け、RPi #2 ではこのスクリプトだけを実行できるようにする。接続先のアカウント名は指定せず、Runner を動かしているアカウントと同じ名前で接続する。採取を外す時は、対向の専用公開鍵の行とスクリプト、RPi #1 の専用鍵・ホスト鍵ファイルを戻す。

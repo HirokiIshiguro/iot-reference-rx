@@ -1,4 +1,5 @@
 """Collect header metadata from the lanbenchd peer during RX671 TLS SOURCE."""
+from collections import Counter
 from contextlib import contextmanager
 import csv
 from pathlib import Path
@@ -22,17 +23,42 @@ CAPTURE_COMMAND = (
     "-i", str(SSH / "rxci-lanbench-capture"), "192.168.10.103", "capture-rx671-source",
 )
 NO_CAPTURE = "WARNING: no usable TCP capture from the lanbenchd peer; see peer-capture.log"
-# Addresses alone do not prove overlapping transfers, and a plain TCP connection
-# opened before the capture leaves no SYN to find.
-SHARED = ("WARNING: several clients used the lanbenchd peer during the capture "
-          "(their transfers may not overlap; check the times in peer-tcp.tsv)")
+SHARED = "WARNING: several clients were connected to the lanbenchd peer at the same time"
+FIN, SYN, RST = 0x01, 0x02, 0x04
 
 
-def peer_clients(table):
-    """List the addresses that talked to the peer. The board should be the only one."""
+def peer_use(table):
+    """Return the clients of the peer and the seconds when two or more were connected.
+
+    A connection whose opening or closing is missing counts from the first or up to
+    the last packet of the capture. One that shows neither cannot be seen at all.
+    """
+    packets = []
     with table.open(encoding="utf-8", newline="") as rows:
-        pairs = [(row["ip.src"], row["ip.dst"]) for row in csv.DictReader(rows, delimiter="\t")]
-    return sorted({address for pair in pairs for address in pair if address} - {PEER})
+        for row in csv.DictReader(rows, delimiter="\t"):
+            side = "src" if row["ip.dst"] == PEER else "dst"
+            connection = row[f"ip.{side}"], row[f"tcp.{side}port"]
+            packets.append((float(row["frame.time_epoch"]), int(row["tcp.flags"], 16), connection))
+    if not packets:
+        return [], 0.0
+    opened, closed = {}, {}
+    for moment, flags, connection in sorted(packets):
+        if flags & SYN:
+            opened.setdefault(connection, moment)
+        if flags & (FIN | RST):
+            closed[connection] = moment
+    first, last = min(packets)[0], max(packets)[0]
+    changes = []
+    for connection in {packet[2] for packet in packets}:
+        changes.append((opened.get(connection, first), 1, connection[0]))
+        changes.append((closed.get(connection, last), -1, connection[0]))
+    active, shared, previous = Counter(), 0.0, first
+    for moment, change, client in sorted(changes):
+        if sum(count > 0 for count in active.values()) > 1:
+            shared += moment - previous
+        active[client] += change
+        previous = moment
+    return sorted(active), shared
 
 
 def stop_capture(process):
@@ -44,8 +70,8 @@ def stop_capture(process):
         process.wait()
 
 
-def extract_clients(pcap, table, log):
-    """Write the header fields to table and return its clients, or none if that failed."""
+def extract_use(pcap, table, log):
+    """Write the header fields to table and return peer_use(), or no clients if that failed."""
     arguments = ["tshark", "-n", "-r", str(pcap), "-T", "fields", "-E", "header=y"]
     for field in FIELDS:
         arguments.extend(("-e", field))
@@ -54,14 +80,18 @@ def extract_clients(pcap, table, log):
             result = subprocess.run(arguments, cwd=pcap.parent, stdout=output, stderr=log, timeout=25)
     except (OSError, subprocess.TimeoutExpired) as error:
         print(f"Peer TCP header extraction failed: {error}", file=log)
-        return []
+        return [], 0.0
     if result.returncode:
         print(f"Peer TCP header extraction exited with {result.returncode}", file=log)
-        return []
-    clients = peer_clients(table)
+        return [], 0.0
+    try:
+        clients, shared = peer_use(table)
+    except (KeyError, TypeError, ValueError) as error:
+        print(f"Peer TCP headers are not readable: {error!r}", file=log)
+        return [], 0.0
     if not clients:
         print("Peer capture holds no lanbenchd packets", file=log)
-    return clients
+    return clients, shared
 
 
 @contextmanager
@@ -86,10 +116,10 @@ def capture_peer(repo):
                 yield
             finally:
                 stop_capture(process)
-                clients = []
+                clients, shared = [], 0.0
                 if pcap.stat().st_size >= 24:
-                    clients = extract_clients(pcap, repo / "peer-tcp.tsv", log)
+                    clients, shared = extract_use(pcap, repo / "peer-tcp.tsv", log)
                 if not clients:
                     print(NO_CAPTURE, flush=True)
-                elif len(clients) > 1:
-                    print(f"{SHARED}: {', '.join(clients)}", flush=True)
+                elif shared:
+                    print(f"{SHARED} for {shared:.1f} s: {', '.join(clients)}", flush=True)
