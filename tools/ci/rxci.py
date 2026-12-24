@@ -108,7 +108,7 @@ def aws_session():
     if not token:
         raise SystemExit("AWS access needs GITLAB_OIDC_TOKEN (id_tokens of the job).")
     if not role:
-        raise SystemExit("AWS_ROLE_ARN is not set. It is a protected variable: run on main or a protected branch.")
+        raise SystemExit("AWS_ROLE_ARN is not set. It is a protected variable: run on main or full-test (docs/details/ci-pipeline.md).")
     import boto3
     from botocore import UNSIGNED
     from botocore.config import Config

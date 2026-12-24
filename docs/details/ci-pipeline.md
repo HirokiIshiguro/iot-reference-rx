@@ -129,7 +129,22 @@ RX72N の TSIP 互換方式（試作）は、4 つの選択を `all` のまま�
 - tag の行は、`workflow` の rules から読み取った結果です。tag の pipeline では `CI_COMMIT_BRANCH` が空なので、どの rule にも一致せず、最後の「どれにも当たらない場合」の rule（`when: always`）で `variables` の既定（`PROFILE=check`）になります。tag を実際に push して確かめてはいません。
 - この project には保護された tag が無いので、tag の pipeline には保護された変数 `AWS_ROLE_ARN` が渡りません。tag の pipeline で基板の試験は動かせません。リリースの時は、`main` で `PROFILE=full` を実行して試験に合格した commit に tag を付けます。
 - 「取り消さない」は、`workflow` の `auto_cancel: on_new_commit: none` です。人や schedule が起動した実機の試験を、次の push が止めないためです。この時、子 pipeline にも同じ指定（内部の変数 `KEEP=true`）が渡ります。それ以外の pipeline では、新しい commit が追加されると、古い pipeline の単体試験と build が取り消されます。基板を使用中の試験 job は、取り消しの対象になりません。
-- AWS を使う試験は、保護された変数 `AWS_ROLE_ARN` を使います。保護されていない branch の pipeline では、この変数が渡らず、AWS を使う job は理由を出して止まります（`rxci.py` のエラー文による）。
+- AWS を使う試験は、保護された変数 `AWS_ROLE_ARN` を使います。保護されていない branch の pipeline では、この変数が渡らず、AWS を使う job は理由を出して止まります（`rxci.py` のエラー文による）。作業用の branch の commit は、次の節の `full-test` で試験します。
+
+### Developer の権限で、マージの前に全試験を実行する
+
+branch `full-test` は、Developer が push と pipeline の起動をできる、保護された branch です。AWS を使う試験を、作業用の branch を保護せずに実行できます。
+
+1. 試験する commit を `full-test` に push します。`full-test` の前の内容は残しません。
+
+   ```sh
+   git push --force -o ci.skip origin <commit>:refs/heads/full-test
+   ```
+
+2. `full-test` を選んで pipeline を起動します。変数は作業用の branch と同じです（例: `PROFILE=full`、`BOARD=rx671`）。
+3. 起動した pipeline の commit が、試験する commit と一致することを確認します。ほかの人が同じ時に `full-test` を更新した場合は、一致しません。
+
+起動した後に `full-test` を別の commit に更新しても、実行中の試験は元の commit のまま続きます。`main` の pipeline は、Developer では再実行できません。`main` の commit を試験し直す時も、同じ手順で `full-test` を使います。
 
 以降は基本的にAI向けの網羅的資料です。人間が読む必要はありません。
 内容を確認したい場合は、最初にAIへ要約を依頼してください。
