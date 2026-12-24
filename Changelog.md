@@ -31,6 +31,16 @@ safftiリリースで利用者から見える変更を、新しい順にまと�
   （[#292](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/292)）。
   - 受信中にタスクが切り替わると文字が欠け、通信が途中で止まることがある不具合を修正しました。
   - BG96の送信バッファが満杯の時、再送を20回で打ち切らず、`timeout_ms`の期限まで続けます。
+- FreeRTOS+TCPを`release-v4.4.1.saffti-custom.2`から`release-v4.4.1.saffti-custom.4`へ更新しました。
+  - 連続した受信に対するACKを、RX72Nでは2セグメントごと、RX671では4セグメントごとに返します
+    （[#274](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/274)）。
+    これまでは、受信が続く間、ACKを最大20 ms遅らせていました。
+    間隔は、`FreeRTOSIPConfig.h`の`ipconfigTCP_ACK_SEGMENTS`で変更できます。
+  - RX72NのEthernetで、使わないフレームを、受信バッファを確保する前に捨てます
+    （[#278](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/278)）。
+    ARPやSSDPの一斉送信で受信バッファが無くなり、必要なフレームも失うことがある不具合を修正しました。
+  - この変更で、RX72Nは、LLMNRとmDNS以外のIPv4マルチキャストを、既定では受信しなくなります。
+    受信するアプリケーションでは、`FreeRTOSIPConfig.h`で`ipconfigRX_ETHER_RECEIVE_IPv4_MULTICAST`を`ipconfigENABLE`にしてください。
 
 ### 今後の課題
 
