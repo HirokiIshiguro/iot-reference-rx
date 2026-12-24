@@ -23,7 +23,7 @@
 Configuration Options
 ***********************************************************************************************************************/
 /* The interrupt priority level to be used for CMT interrupts. */
-#define CMT_RX_CFG_IPR         (4)
+#define CMT_RX_CFG_IPR         (1)
 
 /* SPECIFY WHETHER TO INCLUDE CODE FOR NESTED INTERRUPT CMT CHANNEL 0 */
 /* 1=included, 0=not */
@@ -31,7 +31,7 @@ Configuration Options
 
 /* SPECIFY WHETHER TO INCLUDE CODE FOR NESTED INTERRUPT CMT CHANNEL 1 */
 /* 1=included, 0=not */
-#define CMT_CFG_CH1_EN_NESTED_INT    (0)
+#define CMT_CFG_CH1_EN_NESTED_INT    (1)
 
 /* SPECIFY WHETHER TO INCLUDE CODE FOR NESTED INTERRUPT CMT CHANNEL 2 */
 /* 1=included, 0=not */

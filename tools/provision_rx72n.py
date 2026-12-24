@@ -92,6 +92,16 @@ def wait_for_command_result(ser, timeout, success_tokens, error_tokens=("Error",
     return collected, time.monotonic() - start
 
 
+def report_after_another_line_end(ser):
+    """Show what the board does with one more line end after a command without an answer.
+
+    A board that missed the line end runs the command only now. A board that stopped shows nothing.
+    """
+    ser.write(b"\r\n")
+    text, _ = wait_for_command_result(ser, DEFAULT_PROMPT_TIMEOUT, (">",), error_tokens=())
+    print(f"  After another line end: {mask_sensitive_output(text.strip()) or 'nothing received'}")
+
+
 def send_command(ser, command, char_delay, line_delay, expect_ok=True, required_tokens=None,
                  response_timeout=DEFAULT_RESPONSE_TIMEOUT):
     ser.reset_input_buffer()
@@ -111,6 +121,7 @@ def send_command(ser, command, char_delay, line_delay, expect_ok=True, required_
     if required_tokens and not any(token in response for token in required_tokens):
         print(f"  ERROR: expected one of {required_tokens} within {waited:.1f}s, "
               f"got: {mask_sensitive_output(response.strip()) or 'No response'}")
+        report_after_another_line_end(ser)
         return None
 
     return response
@@ -664,12 +675,15 @@ def _provision(args, state):
         send_chars(ser, "conf commit", args.char_delay)
         ser.write(b"\r\n")
         time.sleep(args.line_delay)
+        started = time.monotonic()
         resp = wait_for_response_tokens(
             ser,
             args.commit_timeout,
             success_tokens=("Configuration save", "\r\n>", "\n>"),
         )
         if resp is None:
+            if time.monotonic() - started >= args.commit_timeout:  # None at once: the board answered with an error.
+                report_after_another_line_end(ser)
             return 1
         print(f"  {mask_sensitive_output(resp.strip()) if resp else 'No response'}")
 

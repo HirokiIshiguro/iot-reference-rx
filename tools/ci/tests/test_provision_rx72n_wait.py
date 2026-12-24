@@ -101,6 +101,46 @@ class ProvisionWaitTests(unittest.TestCase):
         self.assertIn("OK", resp)
 
 
+class LostLineEndSerial(FakeSerial):
+    """A board that missed the first line end, so the next one runs the command; or one that stopped."""
+
+    def __init__(self, stopped=False):
+        super().__init__(reply_delay=None)
+        self.stopped = stopped
+
+    def write(self, data):
+        if data == b"\r\n":
+            if self.sent_at is not None and not self.stopped:
+                self.pending = b"\r\nOK.\r\n>"
+            self.sent_at = subject.time.monotonic()
+        return len(data)
+
+    @property
+    def in_waiting(self):
+        return len(self.pending)
+
+
+class NoAnswerTests(unittest.TestCase):
+    """A command without an answer fails, and the log tells a missed line end from a stopped board (Issue 294)."""
+
+    def send(self, ser):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), patch.object(subject, "DEFAULT_PROMPT_TIMEOUT", 0.1):
+            answer = subject.send_command(ser, "conf set endpoint x", 0, 0, required_tokens=("OK",),
+                                          response_timeout=0.1)
+        return answer, out.getvalue()
+
+    def test_missed_line_end(self):
+        answer, text = self.send(LostLineEndSerial())
+        self.assertIsNone(answer)
+        self.assertIn("After another line end: OK.", text)
+
+    def test_stopped_board(self):
+        answer, text = self.send(LostLineEndSerial(stopped=True))
+        self.assertIsNone(answer)
+        self.assertIn("After another line end: nothing received", text)
+
+
 class RetryAfterFormatTests(unittest.TestCase):
     def _args(self, attempts):
         return types.SimpleNamespace(attempts=attempts)
