@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from rxci_peer_capture import CAPTURE_COMMAND, NO_CAPTURE, capture_peer, peer_clients, stop_capture
+from rxci_peer_capture import CAPTURE_COMMAND, NO_CAPTURE, SHARED, capture_peer, peer_clients, stop_capture
 
 
 class PeerCaptureTests(unittest.TestCase):
@@ -59,7 +59,40 @@ class PeerCaptureTests(unittest.TestCase):
             self.assertFalse(list(repo.rglob("*.pcap")))
         process.stdin.close.assert_called_once()
         process.wait.assert_called_once_with(timeout=8)
-        self.assertIn("shared during the measurement: 192.168.10.58, 192.168.10.64", console.getvalue())
+        self.assertEqual(f"{SHARED}: 192.168.10.58, 192.168.10.64\n", console.getvalue())
+
+    def test_unusable_extraction_is_reported_without_changing_the_verdict(self):
+        header = "ip.src\tip.dst\n"
+        row = "192.168.10.58\t192.168.10.212\n"
+        cases = {
+            "no packets": (header, 0, "holds no lanbenchd packets"),
+            "no output": ("", 0, "holds no lanbenchd packets"),
+            "tshark error": (header + row, 1, "exited with 1"),
+            "timeout": (header + row, subprocess.TimeoutExpired("tshark", 25), "extraction failed"),
+            "tshark missing": ("", OSError("fixture"), "extraction failed"),
+        }
+
+        def launch(_command, *, stdout, **_options):
+            stdout.write(b"\0" * 24)
+            stdout.flush()
+            return Mock()
+
+        for name, (rendered, outcome, reason) in cases.items():
+            def decode(argv, *, stdout, **_options):
+                stdout.write(rendered)
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return subprocess.CompletedProcess(argv, outcome)
+
+            console = io.StringIO()
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                repo = Path(directory)
+                with (patch("rxci_peer_capture.subprocess.Popen", side_effect=launch),
+                      patch("rxci_peer_capture.subprocess.run", side_effect=decode),
+                      contextlib.redirect_stdout(console), capture_peer(repo)):
+                    pass
+                self.assertEqual(f"{NO_CAPTURE}\n", console.getvalue())
+                self.assertIn(reason, (repo / "peer-capture.log").read_text())
 
     def test_board_alone_is_not_reported_as_sharing(self):
         with tempfile.TemporaryDirectory() as directory:

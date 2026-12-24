@@ -21,7 +21,11 @@ CAPTURE_COMMAND = (
     "-o", f"UserKnownHostsFile={SSH / 'rxci-lanbench-peer.known_hosts'}",
     "-i", str(SSH / "rxci-lanbench-capture"), "192.168.10.103", "capture-rx671-source",
 )
-NO_CAPTURE = "WARNING: no TCP capture from the lanbenchd peer; see peer-capture.log"
+NO_CAPTURE = "WARNING: no usable TCP capture from the lanbenchd peer; see peer-capture.log"
+# Addresses alone do not prove overlapping transfers, and a plain TCP connection
+# opened before the capture leaves no SYN to find.
+SHARED = ("WARNING: several clients used the lanbenchd peer during the capture "
+          "(their transfers may not overlap; check the times in peer-tcp.tsv)")
 
 
 def peer_clients(table):
@@ -38,6 +42,26 @@ def stop_capture(process):
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait()
+
+
+def extract_clients(pcap, table, log):
+    """Write the header fields to table and return its clients, or none if that failed."""
+    arguments = ["tshark", "-n", "-r", str(pcap), "-T", "fields", "-E", "header=y"]
+    for field in FIELDS:
+        arguments.extend(("-e", field))
+    try:
+        with table.open("w", encoding="utf-8") as output:
+            result = subprocess.run(arguments, cwd=pcap.parent, stdout=output, stderr=log, timeout=25)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"Peer TCP header extraction failed: {error}", file=log)
+        return []
+    if result.returncode:
+        print(f"Peer TCP header extraction exited with {result.returncode}", file=log)
+        return []
+    clients = peer_clients(table)
+    if not clients:
+        print("Peer capture holds no lanbenchd packets", file=log)
+    return clients
 
 
 @contextmanager
@@ -59,21 +83,13 @@ def capture_peer(repo):
                     time.sleep(0.05)
                 if pcap.stat().st_size < 24:
                     print("Peer capture did not open eth0 before observation", file=log, flush=True)
-                    print(NO_CAPTURE, flush=True)
                 yield
             finally:
                 stop_capture(process)
+                clients = []
                 if pcap.stat().st_size >= 24:
-                    arguments = ["tshark", "-n", "-r", str(pcap), "-T", "fields", "-E", "header=y"]
-                    for field in FIELDS:
-                        arguments.extend(("-e", field))
-                    try:
-                        with (repo / "peer-tcp.tsv").open("w", encoding="utf-8") as output:
-                            result = subprocess.run(arguments, cwd=directory, stdout=output, stderr=log, timeout=25)
-                        if result.returncode:
-                            print(f"Peer TCP header extraction exited with {result.returncode}", file=log)
-                        elif len(clients := peer_clients(repo / "peer-tcp.tsv")) > 1:
-                            print(f"WARNING: the lanbenchd peer was shared during the measurement: {', '.join(clients)}",
-                                  flush=True)
-                    except (OSError, subprocess.TimeoutExpired) as error:
-                        print(f"Peer TCP header extraction failed: {error}", file=log)
+                    clients = extract_clients(pcap, repo / "peer-tcp.tsv", log)
+                if not clients:
+                    print(NO_CAPTURE, flush=True)
+                elif len(clients) > 1:
+                    print(f"{SHARED}: {', '.join(clients)}", flush=True)
