@@ -29,6 +29,8 @@
 #define RX671_TCP_WIN_SEG_COUNT                   128
 #endif
 #define ipconfigTCP_WIN_SEG_COUNT                 RX671_TCP_WIN_SEG_COUNT
+/* An ACK for every second segment (the default) slowed down receiving over Wi-Fi on the LAN (#274). */
+#define ipconfigTCP_ACK_SEGMENTS                  4
 #define ipconfigUSE_DNS                           1
 #define ipconfigUSE_DNS_CACHE                     1
 #define ipconfigUSE_LLMNR                         0
