@@ -715,6 +715,16 @@ class RunVariableTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "REPEAT repeats tests"):
             self.plan("--profile", "build", "--repeat", "3")
 
+    def test_another_commit_than_the_requested_one_stops(self):
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"CI_COMMIT_SHA": "a" * 40}):
+            with self.assertRaisesRegex(SystemExit, "TEST_COMMIT is b{40}, but this pipeline has a{40}"):
+                self.plan("--profile", "check", "--commit", "b" * 40)
+            self.plan("--profile", "check", "--commit", "a" * 40)
+            self.plan("--profile", "check", "--commit", "")
+
     def test_the_form_offers_exactly_the_values_the_tool_accepts(self):
         text = (Path(__file__).resolve().parents[2] / ".gitlab-ci.yml").read_text(encoding="utf-8")
         registry = rxci.load_registry()
