@@ -32,10 +32,8 @@
  * Macro definitions
  *********************************************************************************************************************/
 #if defined(CELLULAR_TARGET_BG96)
-/* Resend of a chunk that BG96 answered with "SEND FAIL" (send buffer full). The values are not tuned
- * against the Quectel manual; they bound the extra time per chunk to about
- * BG96_SEND_FAIL_RETRY_MAX x (BG96_SEND_FAIL_RETRY_WAIT_MS + one AT+QISEND round trip). */
-#define BG96_SEND_FAIL_RETRY_MAX        (20U)       /* Resends of one chunk after "SEND FAIL" */
+/* Resend of a chunk that BG96 answered with "SEND FAIL" (send buffer full), until the timeout_ms deadline.
+ * The values are not tuned against the Quectel manual. */
 #define BG96_SEND_FAIL_RETRY_WAIT_MS    (100U)      /* Wait without the AT semaphore before a resend (ms) */
 #define BG96_SEND_FAIL_POLL_MS          (10U)       /* Step of that wait and of taking the semaphore back:
                                                      * the timeout_ms deadline is checked between the steps */
@@ -61,7 +59,7 @@ static e_cellular_timeout_check_t cellular_atc_response_check (st_cellular_ctrl_
                                                                     const uint8_t socket_no);
 #if defined(CELLULAR_TARGET_BG96)
 static bool cellular_send_fail_resend (st_cellular_ctrl_t * const p_ctrl, const uint8_t socket_no,
-                                        uint8_t * const p_retry_count, e_cellular_err_t * const p_ret);
+                                        uint32_t * const p_retry_count, e_cellular_err_t * const p_ret);
 static void cellular_send_flag_set (volatile uint8_t * const p_flags, const uint8_t socket_no, const bool on);
 static bool cellular_send_flag_get (const volatile uint8_t * const p_flags, const uint8_t socket_no);
 
@@ -221,7 +219,7 @@ static int32_t cellular_send_data(st_cellular_ctrl_t * const p_ctrl, const uint8
     e_cellular_timeout_check_t timeout         = CELLULAR_NOT_TIMEOUT;
     e_cellular_err_semaphore_t semaphore_ret   = CELLULAR_SEMAPHORE_ERR_TAKE;
 #if defined(CELLULAR_TARGET_BG96)
-    uint8_t                    send_fail_count = 0;
+    uint32_t                   send_fail_count = 0;
 #endif
 
     st_cellular_time_ctrl_t * const p_cellular_timeout_ctrl =
@@ -628,14 +626,14 @@ static e_cellular_timeout_check_t cellular_atc_response_check(st_cellular_ctrl_t
  * Return Value   @retval        true -
  *                                  Resend the chunk. The AT semaphore is held again.
  *                @retval        false -
- *                                  Stop sending: the resend limit or the timeout_ms deadline was reached
+ *                                  Stop sending: the timeout_ms deadline was reached
  *                                  (also when the AT semaphore was taken back past the deadline; it is
  *                                  then held), or the AT semaphore could not be taken back (see p_ret).
  *                                  When the semaphore was released and is not held again, s_send_released
  *                                  is set for the socket.
  ************************************************************************************************/
 static bool cellular_send_fail_resend(st_cellular_ctrl_t * const p_ctrl, const uint8_t socket_no,
-                                        uint8_t * const p_retry_count, e_cellular_err_t * const p_ret)
+                                        uint32_t * const p_retry_count, e_cellular_err_t * const p_ret)
 {
     bool     resend    = false;
     uint32_t waited_ms = 0;
@@ -643,11 +641,10 @@ static bool cellular_send_fail_resend(st_cellular_ctrl_t * const p_ctrl, const u
     st_cellular_time_ctrl_t * const p_cellular_timeout_ctrl =
             &p_ctrl->p_socket_ctrl[socket_no - CELLULAR_START_SOCKET_NUMBER].cellular_tx_timeout_ctrl;
 
-    if ((BG96_SEND_FAIL_RETRY_MAX > (*p_retry_count)) &&
-        (CELLULAR_NOT_TIMEOUT == cellular_check_timeout(p_cellular_timeout_ctrl)))
+    if (CELLULAR_NOT_TIMEOUT == cellular_check_timeout(p_cellular_timeout_ctrl))
     {
         (*p_retry_count)++;
-        CELLULAR_LOG_DEBUG(("SEND FAIL: resend %d of %d\n", (int)(*p_retry_count), (int)BG96_SEND_FAIL_RETRY_MAX));
+        CELLULAR_LOG_DEBUG(("SEND FAIL: resend %lu\n", (unsigned long)(*p_retry_count)));
 
         cellular_send_flag_set(&s_send_released, socket_no, true);
         cellular_give_semaphore(p_ctrl->at_semaphore);
