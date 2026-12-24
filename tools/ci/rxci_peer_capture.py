@@ -32,25 +32,28 @@ def peer_use(table):
 
     A connection whose opening or closing is missing counts from the first or up to
     the last packet of the capture. One that shows neither cannot be seen at all.
+    An opening after a closing starts another connection, even from the same port.
     """
     packets = []
     with table.open(encoding="utf-8", newline="") as rows:
         for row in csv.DictReader(rows, delimiter="\t"):
-            side = "src" if row["ip.dst"] == PEER else "dst"
-            connection = row[f"ip.{side}"], row[f"tcp.{side}port"]
+            side, other = ("src", "dst") if row["ip.dst"] == PEER else ("dst", "src")
+            connection = row[f"ip.{side}"], row[f"tcp.{side}port"], row[f"tcp.{other}port"]
             packets.append((float(row["frame.time_epoch"]), int(row["tcp.flags"], 16), connection))
     if not packets:
         return [], 0.0
-    opened, closed = {}, {}
-    for moment, flags, connection in sorted(packets):
-        if flags & SYN:
-            opened.setdefault(connection, moment)
+    packets.sort(key=lambda packet: packet[0])
+    first, last = packets[0][0], packets[-1][0]
+    opened, closed, changes = {}, {}, []
+    for moment, flags, connection in packets:
+        if flags & SYN and connection in closed:
+            changes.append((opened.pop(connection), 1, connection[0]))
+            changes.append((closed.pop(connection), -1, connection[0]))
+        opened.setdefault(connection, moment if flags & SYN else first)
         if flags & (FIN | RST):
             closed[connection] = moment
-    first, last = min(packets)[0], max(packets)[0]
-    changes = []
-    for connection in {packet[2] for packet in packets}:
-        changes.append((opened.get(connection, first), 1, connection[0]))
+    for connection, start in opened.items():
+        changes.append((start, 1, connection[0]))
         changes.append((closed.get(connection, last), -1, connection[0]))
     active, shared, previous = Counter(), 0.0, first
     for moment, change, client in sorted(changes):

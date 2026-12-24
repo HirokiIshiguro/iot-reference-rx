@@ -13,9 +13,9 @@ HEADER = "frame.time_epoch\tip.src\tip.dst\ttcp.srcport\ttcp.dstport\ttcp.flags\
 SYN, SYN_ACK, ACK, FIN, RST = "0x0002", "0x0012", "0x0010", "0x0011", "0x0004"
 
 
-def packet(moment, client, port, flags, reply=False):
+def packet(moment, client, port, flags, reply=False, peer_port=5001):
     """Render one tshark row for a packet to the peer, or from it."""
-    ends = [(client, port), (PEER, 5001)]
+    ends = [(client, port), (PEER, peer_port)]
     (source, source_port), (target, target_port) = reversed(ends) if reply else ends
     return f"{moment:.6f}\t{source}\t{target}\t{source_port}\t{target_port}\t{flags}\n"
 
@@ -148,6 +148,18 @@ class PeerCaptureTests(unittest.TestCase):
                                           packet(106, OTHER, 3, FIN), packet(107, OTHER, 4, FIN)], 3),
             "opened before the capture": ([packet(103, OTHER, 3, FIN)], 3),
             "never closed": ([packet(108, OTHER, 3, SYN)], 2),
+            "between two connections from one port": (
+                [packet(112, OTHER, 1, SYN), packet(115, OTHER, 1, RST),
+                 packet(180, BOARD, 1, SYN), packet(180.1, BOARD, 1, SYN_ACK, reply=True),
+                 packet(185, BOARD, 1, RST)], 0),
+            "between connections from one port to two peer ports": (
+                [packet(112, OTHER, 1, SYN), packet(115, OTHER, 1, RST),
+                 packet(180, BOARD, 1, SYN, peer_port=5443), packet(185, BOARD, 1, RST, peer_port=5443)], 0),
+            "during the second connection from one port": (
+                [packet(180, BOARD, 1, SYN), packet(181, OTHER, 1, SYN),
+                 packet(183, OTHER, 1, FIN), packet(185, BOARD, 1, FIN)], 2),
+            "opened before the capture and again from the same port": (
+                [packet(102, OTHER, 3, FIN), packet(107, OTHER, 3, SYN), packet(108, OTHER, 3, FIN)], 3),
         }
         for name, (rows, seconds) in cases.items():
             with self.subTest(name), tempfile.TemporaryDirectory() as directory:
