@@ -298,7 +298,7 @@
       "variant": "software-all",
       "project_id": 212,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/mbedtls",
-      "commit": "69be631758613e9cb7be638d2a21e20ed447238c",
+      "commit": "d0b89d8bd21d122768840f314d0bbff849a6d008",
       "conditions": [
         "BENCH-25",
         "BENCH-26",
@@ -318,7 +318,7 @@
       "variant": "software-tls13",
       "project_id": 212,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/mbedtls",
-      "commit": "69be631758613e9cb7be638d2a21e20ed447238c",
+      "commit": "d0b89d8bd21d122768840f314d0bbff849a6d008",
       "conditions": [
         "BENCH-33",
         "BENCH-34",
@@ -334,7 +334,7 @@
       "variant": "lanbench-tls12",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "7965689910553957ef2b3afb983821b7f452031b",
+      "commit": "02d13dee1be31c76574928e0a35f1dfe71d6a1e2",
       "conditions": [
         "BENCH-25",
         "BENCH-26",
@@ -354,7 +354,7 @@
       "variant": "lanbench-tls13",
       "project_id": 221,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/tsip_mbedtls",
-      "commit": "7965689910553957ef2b3afb983821b7f452031b",
+      "commit": "02d13dee1be31c76574928e0a35f1dfe71d6a1e2",
       "conditions": [
         "BENCH-33",
         "BENCH-34",
