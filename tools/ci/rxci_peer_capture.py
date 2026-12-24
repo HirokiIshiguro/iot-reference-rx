@@ -86,7 +86,7 @@ def extract_use(pcap, table, log):
         return [], 0.0
     try:
         clients, shared = peer_use(table)
-    except (KeyError, TypeError, ValueError) as error:
+    except Exception as error:  # A diagnostic failure must never replace the measurement result.
         print(f"Peer TCP headers are not readable: {error!r}", file=log)
         return [], 0.0
     if not clients:

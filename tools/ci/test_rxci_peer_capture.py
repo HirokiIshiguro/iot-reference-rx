@@ -105,6 +105,35 @@ class PeerCaptureTests(unittest.TestCase):
                 self.assertEqual(f"{NO_CAPTURE}\n", console.getvalue())
                 self.assertIn(reason, (repo / "peer-capture.log").read_text())
 
+    def test_unreadable_table_keeps_the_measurement_result(self):
+        def launch(_command, *, stdout, **_options):
+            stdout.write(b"\0" * 24)
+            stdout.flush()
+            return Mock()
+
+        def measure(repo, failure):
+            with capture_peer(repo):
+                if failure:
+                    raise failure
+
+        errors = (OSError("fixture"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "fixture"), KeyError("ip.src"))
+        for error in errors:
+            for failure in (None, RuntimeError("observer failed")):
+                console = io.StringIO()
+                with self.subTest(error=error, failure=failure), tempfile.TemporaryDirectory() as directory:
+                    repo = Path(directory)
+                    with (patch("rxci_peer_capture.subprocess.Popen", side_effect=launch),
+                          patch("rxci_peer_capture.subprocess.run", return_value=Mock(returncode=0)),
+                          patch("rxci_peer_capture.peer_use", side_effect=error),
+                          contextlib.redirect_stdout(console)):
+                        if failure:
+                            with self.assertRaisesRegex(RuntimeError, "observer failed"):
+                                measure(repo, failure)
+                        else:
+                            measure(repo, failure)
+                    self.assertEqual(f"{NO_CAPTURE}\n", console.getvalue())
+                    self.assertIn("not readable", (repo / "peer-capture.log").read_text())
+
     def test_only_the_time_with_two_connected_clients_counts_as_shared(self):
         board = [packet(100, BOARD, 1, SYN), packet(100.1, BOARD, 1, SYN_ACK, reply=True),
                  packet(105, BOARD, 1, ACK), packet(110, BOARD, 1, FIN)]
