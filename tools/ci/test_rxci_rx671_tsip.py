@@ -1,3 +1,4 @@
+import contextlib
 import io
 import os
 import subprocess
@@ -65,6 +66,35 @@ class Rx671TsipFleetTests(unittest.TestCase):
             self.assertEqual(lines, ["E0562320:Section address overflowed out of range : \"R\"",
                                      "F0563100:Illegal option", "Renesas Optimizing Linker Abort"])
             self.assertEqual(rxci_build.linker_error_lines(Path(folder) / "missing.log"), [])
+
+    def test_failure_without_a_diagnostic_names_the_file_from_make(self):
+        command = "ccrx -define=SECRET=dummy ../src/foo.c"
+        good = ["make: *** No rule to make target 'clean'.  Stop.", command, "make: src/good.obj recipe exited 0",
+                "make: *** Waiting for unfinished jobs....", "make: *** [src/skipped.obj] Error 12 (ignored)"]
+        nothing = ["make named no failed file either"]
+        cases = {
+            "recipe": ([*good, "make: error.obj recipe exited 1"], ["error.obj: exit code 1"]),
+            "makefile line": (["make[1]: *** [src/subdir.mk:17: src/error.obj] Error 1",
+                               "make: *** [makefile:205: app.abs] Error -1073741819"],
+                              ["src/error.obj: exit code 1", "app.abs: exit code -1073741819"]),
+            "missing source": (["make: *** No rule to make target '../src/a.c', needed by 'src/a.obj'.  Stop."],
+                               ["../src/a.c: no rule to make this file"]),
+            "command after": ([f"make: *** [src/error.obj] Error 1{command}", f"make: b.obj recipe exited 2{command}"],
+                              ["src/error.obj: exit code 1", "b.obj: exit code 2"]),
+            "command before": ([f"{command}make: *** [src/error.obj] Error 1"], ["src/error.obj: exit code 1"]),
+            "command inside": ([f"make: *** [src/{command}error.obj] Error 1", f"make: {command} recipe exited 1"], nothing),
+            "diagnostic": (["make: error.obj recipe exited 1", "E0562320:Section address overflowed"],
+                           ["E0562320:Section address overflowed"]),
+            "nothing": (good, nothing),
+        }
+        for name, (text, expected) in cases.items():
+            console = io.StringIO()
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                log = Path(folder) / "build.log"
+                log.write_text("\n".join(text), encoding="utf-8")
+                with contextlib.redirect_stdout(console):
+                    rxci_build.report_build_failure(log)
+                self.assertEqual(expected, console.getvalue().splitlines()[1:])
 
     def test_fleet_pair_is_ready_and_selectable(self):
         registry = rxci.load_registry()
