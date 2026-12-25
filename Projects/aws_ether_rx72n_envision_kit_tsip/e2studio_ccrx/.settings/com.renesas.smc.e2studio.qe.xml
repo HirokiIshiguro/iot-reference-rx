@@ -692,10 +692,10 @@
         </Segment>
         <Segment component="r_cmt_rx5.81" id="r_cmt_rx" source="com.renesas.smc.tools.swcomponent.fit.source">
             <Setting id="CMT_CFG_CH2_EN_NESTED_INT" value="0"/>
-            <Setting id="CMT_CFG_CH1_EN_NESTED_INT" value="0"/>
+            <Setting id="CMT_CFG_CH1_EN_NESTED_INT" value="1"/>
             <Setting id="CMT_CFG_CH3_EN_NESTED_INT" value="0"/>
             <Setting id="CMT_CFG_CH0_EN_NESTED_INT" value="0"/>
-            <Setting id="CMT_RX_CFG_IPR" value="4"/>
+            <Setting id="CMT_RX_CFG_IPR" value="1"/>
         </Segment>
         <Segment component="r_irq_rx4.91" id="r_irq_rx" source="com.renesas.smc.tools.swcomponent.fit.source">
             <Setting id="IRQ_CFG_FILT_PLCK_IRQ1" value="IRQ_CFG_PCLK_DIV64"/>

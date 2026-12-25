@@ -2,7 +2,7 @@
 
 iot-reference-rx の現行構成を記録する。FreeRTOS の ceiling は 4。UART CLI は SCI の受信コールバックから FreeRTOS のキューへ文字を渡す。現行の優先度、処理経路、適用条件を以下の基準と個別表に記載する。
 
-RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART 受信が重なると受信が遅れる可能性がある。評価は「RX72N の画面描画と連続受信」に示す。
+RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT が UART の受信を待たせ、文字を取りこぼすことがあった。描画 CMT を IPL 1 にし、多重割り込みを再許可して修正した（[#294](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/294)）。測定結果は「RX72N の画面描画と連続受信」に示す。
 
 ## 対象と判定
 
@@ -20,7 +20,7 @@ RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART
 | FreeRTOS アプリ | CMT0 tick／カーネルの SWINT | 1／1 | K |
 | FreeRTOS の共通 UART CLI | SCI RXI／TXI | Open 時は 1／1。CLI のキュー初期化後は Control が成功すれば 3／3。RXI は `xQueueSendFromISR` と `portYIELD_FROM_ISR` を使用 | S、個別表 |
 | FreeRTOS の共通 UART CLI | SCI の TEI／ERI グループ | RX65N SCI0／RX671 SCI6 の GROUPBL0 は 3。RX72N SCI7 の GROUPAL0 は 15。TEI の有無は構成による | S |
-| RX72N 通信アプリ | Ether／GLCDC の GROUPAL1、PHY 管理、描画 CMT | 4、PMGI0 は 2、描画 CMT は 4。画面表示を初期化する構成で VPOS と描画 CMT を使用 | E、L、C |
+| RX72N 通信アプリ | Ether／GLCDC の GROUPAL1、PHY 管理、描画 CMT | 4、PMGI0 は 2、描画 CMT は 1（多重割り込みを再許可）。画面表示を初期化する構成で VPOS と描画 CMT を使用 | E、L、C |
 | FreeRTOS アプリ | Flash BGO | 3。コールバック登録後。アプリでは FCU ISR の多重割り込みを再許可しない | F |
 | RX65N BG96 | SCI6、IRQ4 | RXI 4、TXI はフロー制御時 3、GROUPBL0 3、RI 用 IRQ4 1。SCI6 は再許可する。専用プローブは RXI/TXI 3 | R、個別表 |
 | RX671 Wi-Fi | SCI6 デバッグ UART、SDHI GROUPBL1／SBFAI | SCI FIT によるデバッグ UART は 3、SDHI は 4／4。ACEND と SDACI の通知方式は構成差を参照 | S、D |
@@ -33,7 +33,7 @@ RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART
 |---|---|---|
 | iot-reference-rx `aws_bg96_ck_rx65n` | 合う | 共通 CLI は SCI0。SCI6 と IRQ4 は BG96 の値 |
 | iot-reference-rx `aws_bg96_ck_rx65n_tsip` | 合う | SCI0、SCI6、IRQ4 の構成は software 版と同じ |
-| iot-reference-rx `aws_ether_rx72n_envision_kit` | 合う | SCI7 共通 CLI、GROUPAL1 4、描画 CMT 4 |
+| iot-reference-rx `aws_ether_rx72n_envision_kit` | 合う | SCI7 共通 CLI、GROUPAL1 4、描画 CMT 1 |
 | iot-reference-rx `aws_ether_rx72n_envision_kit_tsip` | 合う。構成差あり | SCI7 と描画は同じ。任意の SCI2 Trace は RXI/TXI 4、計測プローブは 5、GROUPBL0 15 |
 | iot-reference-rx `aws_wifi_rx671_ek` | 合う | SCI6 のデバッグ UART は 3。SDHI は 4。親の WHD はポーリング既定 |
 | iot-reference-rx `aws_wifi_rx671_ek_tsip` | 合う | SCI6 と SDHI の値は software 版と同じ |
@@ -44,11 +44,11 @@ RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART
 | EK-RX671 `mbedtls` | 一部合わない | SDHI の数値は一致。親の WHD ポーリング既定に対し、ベンチは SDACI 通知が既定で有効。ACEND の通知経路と任意の PC 計測 CMT がある |
 | EK-RX671 `tsip_mbedtls` | 一部合わない | SDHI の数値は一致。SDACI 通知、ACEND の構成別通知、計測 CMT と、ポーリング出力／SCI6 CLI の経路差がある |
 | EK-RX671 `readme` | 対象外 | 集約資料 |
-| RX72N `mbedtls` | 合う | 親の共通 CLI と LCD 描画の基準 |
+| RX72N `mbedtls` | 一部合わない | 親の共通 CLI の基準。描画 CMT は 4 で、再許可しない |
 | RX72N `mbedtls-primitive` | 合う | OS レス単体ベンチの基準 |
 | RX72N `tsip` | 合う | OS レス単体ベンチの基準。PROC_BUSY 15 を使用 |
-| RX72N `tsip_mbedtls` | 合う。構成差あり | SCI7 は共通 CLI。任意の SCI2 Trace／計測プローブあり |
-| RX72N `tsip_mbedtls13` | 合う | SCI7 と描画は RX72N 通信アプリの基準 |
+| RX72N `tsip_mbedtls` | 一部合わない | SCI7 は共通 CLI。描画 CMT は 4 で、再許可しない。任意の SCI2 Trace／計測プローブあり |
+| RX72N `tsip_mbedtls13` | 一部合わない | SCI7 は RX72N 通信アプリの基準。描画 CMT は 4 で、再許可しない |
 | RX72N `tsip_tls` | 合う | OS レス単体ベンチの基準 |
 | RX72N `tsip_tls13` | 合う | OS レス単体ベンチの基準 |
 | RX72N `readme` | 対象外 | 集約資料 |
@@ -62,13 +62,23 @@ RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART
 
 共有された IER・IPR の読み出しは、`SWINT2`（26）1、`SWINT`（27）1、`CMT0`（28）1、`CMT1`（29）4、SCI7 RXI（98）15、TXI（99）1、GROUPBL0（110）15 で有効な要因なし、GROUPAL0（112）15 で SCI7 ERI、GROUPAL1（113）4 で Ether EINT と GLCDC VPOS。SCI7 RXI 15 は openai-live の試験設定である。［根拠］依頼時に共有された観測記録。CMT の呼び出し、コールバック、ベクタは L・C・V。
 
+### iot-reference-rx の測定
+
+CLI の行末の `\r\n` を続けて送り、応答が無い割合を数えた（RX72N の software 版、921600 bps、2026-12-25）。`\r` の受信割り込みが描画 ISR を待つ間に `\n` が届くと、`\n` を失い、コマンドは実行されない。
+
+| 描画 CMT | 送り方 | 試行 | `\n` の取りこぼし |
+|---|---|---|---|
+| IPL 4、再許可なし（修正前） | `\r\n` を続けて送る | 1,090 | 8（0.73 %） |
+| IPL 4、再許可なし（修正前） | `\r` と `\n` の間を 2 ms 空ける | 665 | 0 |
+| IPL 1、再許可あり（修正後） | `\r\n` を続けて送る | 4,234 | 0 |
+
 ### プロジェクトごとの遅延許容
 
 921600 bps・8N1 で約10.85 µs/文字。ハードウェアの保持容量を超える前に RXI が受信レジスタを読み出す必要がある。表示は通常、次周期への遅延を許容できる。UART は長文の連続受信時には遅延を許容しにくい。FreeRTOS アプリでは IPL 1 と 3 のどちらの受信経路も ceiling 4 のクリティカルセクションでマスクされる。ソースでは、iot-reference-rx の SCI7 を IPL 1 で開いた後、CLI の受信キュー初期化で IPL 3 を書く。実機でどちらになっているかは対象版の IPR を読む必要がある。[SCI7 Open](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L146)・[CLI の Control](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L270)
 
 | RX72N の構成 | r_simple_graphic と SCI RXI | 遅延を許容するか・評価 |
 |---|---|---|
-| 親 `aws_ether_rx72n_envision_kit`、`aws_ether_rx72n_envision_kit_tsip`、!286 互換構成 | LCD 有効時に描画 CMT 4。CMT0 が tick なので描画は CMT1 と見込む。SCI7 は Open 1、CLI 初期化後 3 | 描画側は許容。SCI は連続貼り付けで許容しにくい。同種の描画との競合とクリティカルセクションによる遅延があり得る。取りこぼしと時間は未測定 |
+| 親 `aws_ether_rx72n_envision_kit`、`aws_ether_rx72n_envision_kit_tsip`、!286 互換構成 | LCD 有効時に描画 CMT 1、再許可あり。CMT0 が tick なので描画は CMT1。SCI7 は Open 1、CLI 初期化後 3 | 描画側は許容。SCI は連続貼り付けで許容しにくい。描画 ISR の実行中も SCI を受け付ける。クリティカルセクションによる遅延は残る |
 | `mbedtls`、`tsip_mbedtls`、`tsip_mbedtls13` | LCD 有効時の描画 CMT は 4。SCI7 は共通 CLI。描画チャネルは空き順から CMT1 と見込む | 親と同じ条件で競合があり得る。欠落の発生と上限は未測定 |
 | `mbedtls-primitive`、`tsip`、`tsip_tls`、`tsip_tls13` | 先行2チャネルを LED と計測が使用した場合、描画は CMT2、IPL 5。SCI7 RXI は 15 | 連続受信では実行中の描画 ISR の終了待ちがあり得る。FreeRTOS のマスクは適用されない。欠落は未測定 |
 | 親 `boot_loader_rx72n_envision_kit` | GLCDC VPOS は 5。起動経路に r_simple_graphic の周期起動は見当たらず、計測 CMT も無効。SCI7 RXI は 15 | 描画 CMT との組み合わせは該当なし。Flash などとの連続受信条件は個別表を参照 |
@@ -79,7 +89,7 @@ RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART
 | 選択肢 | 確認する点 |
 |---|---|
 | 描画を止める、または連続入力中だけ保留する | 画面表示の用途と更新停止時間。openai-live には CMT 停止時の比較結果がある |
-| 描画 CMT の優先度を変える | 同時に保留中の割り込みの順序が変わる。先に実行を開始した描画 ISR による RXI の待ち時間は残る |
+| 描画 CMT の優先度を下げ、多重割り込みを再許可する | iot-reference-rx の 3 構成で採用（[#294](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/294)）。優先度だけを下げても、先に実行を開始した描画 ISR による RXI の待ち時間は残る |
 | 描画 ISR の処理を短くする | 差分比較と描き直しをタスクへ移す、または1回の描画量を制限する案。通常・最大差分時の ISR 時間、表示の追従、連続受信時の ORER を比較する |
 | 連続入力を分割する | 送信側が制御できる用途で、文字間隔やブロック間の同期が表示と受信を両立できるか確認する |
 
@@ -131,13 +141,13 @@ RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART
 |---|---|---|---|---|---|---|
 | CMT0.CMI0（28）・tick | 1（下） | あり | `xTaskIncrementTick`、条件付き `taskYIELD` | 未測定 · tick 更新。待機タスク数で変動 | 可（短時間。tick の合流に注意） | [freertos_start.c:126](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src/frtos_startup/freertos_start.c#L126)・[FreeRTOSConfig.h:111](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src/frtos_config/FreeRTOSConfig.h#L111)・K |
 | ICU.SWINT（27）・コンテキスト切り替え | 1（下） | あり | `vTaskSwitchContext` | 未測定 · レジスタ退避・復帰とスケジューラ処理 | 可（短時間） | K |
-| SCI7.RXI7（98） | 1 → 3（いずれも下） | なし | `xQueueSendFromISR`、`portYIELD_FROM_ISR` | 未測定 · 1文字の読み取りと格納／コールバック | 連続受信では遅延を許容しにくい。描画 CMT とクリティカルセクションの影響は未測定 | [serial.c:146](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L146)・[serial.c:270](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L270)・S |
+| SCI7.RXI7（98） | 1 → 3（いずれも下） | なし | `xQueueSendFromISR`、`portYIELD_FROM_ISR` | 未測定 · 1文字の読み取りと格納／コールバック | 連続受信では遅延を許容しにくい。クリティカルセクションの影響は未測定 | [serial.c:146](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L146)・[serial.c:270](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L270)・S |
 | SCI7.TXI7（99） | 1 → 3（いずれも下） | なし | なし | 未測定 · キューから送信。FIFO 構成では空きに応じて送信 | 可（短時間） | [serial.c:146](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L146)・[serial.c:270](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L270)・S |
 | GROUPAL0（112）・TEI7／ERI7 | 15（上） | なし | なし | 未測定 · 転送完了／受信エラー処理とコールバック | 可（短時間。ORER は即時に計数） | [r_smc_interrupt.c:58](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src/smc_gen/general/r_smc_interrupt.c#L58)・[r_sci_rx_config.h:244](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src/smc_gen/r_config/r_sci_rx_config.h#L244)・S |
 | GROUPAL1（113）・EDMAC0.EINT0（Ether CH0） | 4（同） | なし | `vTaskNotifyGiveFromISR`、`portYIELD_FROM_ISR` | 未測定 · 状態確認・クリアと通知。複数要因で変動 | 可（受信ディスクリプタの余裕内） | [r_ether_rx_config.h:81](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src/smc_gen/r_config/r_ether_rx_config.h#L81)・[NetworkInterface.c:600](https://gitlab.saffti.jp/oss/import/github/freertos/FreeRTOS-Plus-TCP/-/blob/2fe4ab4add4ad39c16575716feb011400f54b044/source/portable/NetworkInterface/RX/NetworkInterface.c#L600)・E |
 | PMGI0.PMGI0I（252）・PHY 管理 | 2（下） | なし | なし | 未測定 · MDIO アクセス完了処理 | 可（管理アクセス待ちの範囲） | [r_bsp_interrupt_config.h:202](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src/smc_gen/r_config/r_bsp_interrupt_config.h#L202)・E |
 | GROUPAL1（113）・GLCDC.VPOS（LCD 初期化時） | 4（同） | なし | なし | 未測定 · 表示位置イベントと垂直同期コールバック | 可（短時間） | [main.c:442](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src/application_code/main.c#L442)・L |
-| CMT の描画周期割り込み（LCD 初期化時。通常 CMT1/29 の見込み） | 4（同） | なし | なし | 未測定 · 文字セル比較・差分描画。画面更新量で変動 | 描画は可。実行中は SCI7 RXI が待つため、長文の連続受信への影響は未測定 | [r_cmt_rx_config.h:26](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src/smc_gen/r_config/r_cmt_rx_config.h#L26)・L |
+| CMT の描画周期割り込み（LCD 初期化時。通常 CMT1/29 の見込み） | 1（下） | あり | なし | 未測定 · 文字セル比較・差分描画。画面更新量で変動 | 可。実行中も SCI7 RXI と Ether を受け付ける | [r_cmt_rx_config.h](../Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src/smc_gen/r_config/r_cmt_rx_config.h)・L |
 | FCU FRDYI（23）／FIFERR（21）・Flash BGO | 3（下） | なし | `xSemaphoreGiveFromISR`、一部で `portYIELD_FROM_ISR` | 未測定 · 処理状態・次コマンド／完了通知で変動 | 可（Flash 待機時間内） | [r_common_api_flash.c:63](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Common/common_api/r_common_api_flash.c#L63)・[r_common_api_flash.c:329](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Common/common_api/r_common_api_flash.c#L329)・[r_flash_rx_config.h:99](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit/e2studio_ccrx/src/smc_gen/r_config/r_flash_rx_config.h#L99)・F |
 
 ### aws_ether_rx72n_envision_kit_tsip
@@ -146,13 +156,13 @@ RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART
 |---|---|---|---|---|---|---|
 | CMT0.CMI0（28）・tick | 1（下） | あり | `xTaskIncrementTick`、条件付き `taskYIELD` | 未測定 · tick 更新。待機タスク数で変動 | 可（短時間。tick の合流に注意） | [freertos_start.c:126](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/frtos_startup/freertos_start.c#L126)・[FreeRTOSConfig.h:111](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/frtos_config/FreeRTOSConfig.h#L111)・K |
 | ICU.SWINT（27）・コンテキスト切り替え | 1（下） | あり | `vTaskSwitchContext` | 未測定 · レジスタ退避・復帰とスケジューラ処理 | 可（短時間） | K |
-| SCI7.RXI7（98） | 1 → 3（いずれも下） | なし | `xQueueSendFromISR`、`portYIELD_FROM_ISR` | 未測定 · 1文字の読み取りと格納／コールバック | 連続受信では遅延を許容しにくい。描画 CMT とクリティカルセクションの影響は未測定 | [serial.c:146](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L146)・[serial.c:270](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L270)・S |
+| SCI7.RXI7（98） | 1 → 3（いずれも下） | なし | `xQueueSendFromISR`、`portYIELD_FROM_ISR` | 未測定 · 1文字の読み取りと格納／コールバック | 連続受信では遅延を許容しにくい。クリティカルセクションの影響は未測定 | [serial.c:146](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L146)・[serial.c:270](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L270)・S |
 | SCI7.TXI7（99） | 1 → 3（いずれも下） | なし | なし | 未測定 · キューから送信。FIFO 構成では空きに応じて送信 | 可（短時間） | [serial.c:146](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L146)・[serial.c:270](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Demos/cli/serial.c#L270)・S |
 | GROUPAL0（112）・TEI7／ERI7 | 15（上） | なし | なし | 未測定 · 転送完了／受信エラー処理とコールバック | 可（短時間。ORER は即時に計数） | [r_smc_interrupt.c:58](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/smc_gen/general/r_smc_interrupt.c#L58)・[r_sci_rx_config.h:233](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/smc_gen/r_config/r_sci_rx_config.h#L233)・S |
 | GROUPAL1（113）・EDMAC0.EINT0（Ether CH0） | 4（同） | なし | `vTaskNotifyGiveFromISR`、`portYIELD_FROM_ISR` | 未測定 · 状態確認・クリアと通知。複数要因で変動 | 可（受信ディスクリプタの余裕内） | [r_ether_rx_config.h:81](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/smc_gen/r_config/r_ether_rx_config.h#L81)・[NetworkInterface.c:600](https://gitlab.saffti.jp/oss/import/github/freertos/FreeRTOS-Plus-TCP/-/blob/2fe4ab4add4ad39c16575716feb011400f54b044/source/portable/NetworkInterface/RX/NetworkInterface.c#L600)・E |
 | PMGI0.PMGI0I（252）・PHY 管理 | 2（下） | なし | なし | 未測定 · MDIO アクセス完了処理 | 可（管理アクセス待ちの範囲） | [r_bsp_interrupt_config.h:202](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/smc_gen/r_config/r_bsp_interrupt_config.h#L202)・E |
 | GROUPAL1（113）・GLCDC.VPOS（LCD 初期化時） | 4（同） | なし | なし | 未測定 · 表示位置イベントと垂直同期コールバック | 可（短時間） | [main.c:384](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/application_code/main.c#L384)・L |
-| CMT の描画周期割り込み（LCD 初期化時。通常 CMT1/29 の見込み） | 4（同） | なし | なし | 未測定 · 文字セル比較・差分描画。画面更新量で変動 | 描画は可。実行中は SCI7 RXI が待つため、長文の連続受信への影響は未測定 | [r_cmt_rx_config.h:26](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/smc_gen/r_config/r_cmt_rx_config.h#L26)・L |
+| CMT の描画周期割り込み（LCD 初期化時。通常 CMT1/29 の見込み） | 1（下） | あり | なし | 未測定 · 文字セル比較・差分描画。画面更新量で変動 | 可。実行中も SCI7 RXI と Ether を受け付ける | [r_cmt_rx_config.h](../Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/smc_gen/r_config/r_cmt_rx_config.h)・L |
 | FCU FRDYI（23）／FIFERR（21）・Flash BGO | 3（下） | なし | `xSemaphoreGiveFromISR`、一部で `portYIELD_FROM_ISR` | 未測定 · 処理状態・次コマンド／完了通知で変動 | 可（Flash 待機時間内） | [r_common_api_flash.c:63](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Common/common_api/r_common_api_flash.c#L63)・[r_common_api_flash.c:329](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Common/common_api/r_common_api_flash.c#L329)・[r_flash_rx_config.h:99](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/smc_gen/r_config/r_flash_rx_config.h#L99)・F |
 | SCI2.RXI2（62）・Trace SPI／ロジックプローブ | 4（同）／5（上）（プローブ時） | なし | Trace の `SCI_EVT_XFER_DONE` で `vTaskNotifyGiveIndexedFromISR`、`portYIELD_FROM_ISR`。プローブはなし | 未測定 · データ転送と転送完了通知 | 条件付き | [trace_spi_transport.c:237](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/application_code/trace_spi_transport.c#L237)・[spi_logic_probe.c:38](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/application_code/spi_logic_probe.c#L38)・S |
 | SCI2.TXI2（63）・同上 | 4（同）／5（上）（プローブ時） | なし | なし | 未測定 · 送信データ転送 | 条件付き | [trace_spi_transport.c:95](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/14c7a9c6f9d544c387fafafe1da7806d44720abc/Projects/aws_ether_rx72n_envision_kit_tsip/e2studio_ccrx/src/application_code/trace_spi_transport.c#L95)・S |
@@ -228,13 +238,13 @@ RX72N の LCD 有効構成では、r_simple_graphic の描画 CMT と連続 UART
 |---|---|---|---|---|---|---|
 | CMT0.CMI0（28）・tick | 1（下） | あり | `xTaskIncrementTick`、条件付き `taskYIELD` | 未測定 · tick 更新。待機タスク数で変動 | 可（短時間。tick の合流に注意） | [freertos_start.c:126](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Projects/aws_ether_rx72n_envision_kit_tsip_compat/e2studio_ccrx/src/frtos_startup/freertos_start.c#L126)・[FreeRTOSConfig.h:111](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Projects/aws_ether_rx72n_envision_kit_tsip_compat/e2studio_ccrx/src/frtos_config/FreeRTOSConfig.h#L111)・K |
 | ICU.SWINT（27）・コンテキスト切り替え | 1（下） | あり | `vTaskSwitchContext` | 未測定 · レジスタ退避・復帰とスケジューラ処理 | 可（短時間） | K |
-| SCI7.RXI7（98） | 1 → 3（いずれも下） | なし | `xQueueSendFromISR`、`portYIELD_FROM_ISR` | 未測定 · 1文字の読み取りと格納／コールバック | 連続受信では遅延を許容しにくい。描画 CMT とクリティカルセクションの影響は未測定 | [serial.c:146](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Demos/cli/serial.c#L146)・[serial.c:270](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Demos/cli/serial.c#L270)・S |
+| SCI7.RXI7（98） | 1 → 3（いずれも下） | なし | `xQueueSendFromISR`、`portYIELD_FROM_ISR` | 未測定 · 1文字の読み取りと格納／コールバック | 連続受信では遅延を許容しにくい。クリティカルセクションの影響は未測定 | [serial.c:146](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Demos/cli/serial.c#L146)・[serial.c:270](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Demos/cli/serial.c#L270)・S |
 | SCI7.TXI7（99） | 1 → 3（いずれも下） | なし | なし | 未測定 · キューから送信。FIFO 構成では空きに応じて送信 | 可（短時間） | [serial.c:146](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Demos/cli/serial.c#L146)・[serial.c:270](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Demos/cli/serial.c#L270)・S |
 | GROUPAL0（112）・TEI7／ERI7 | 15（上） | なし | なし | 未測定 · 転送完了／受信エラー処理とコールバック | 可（短時間。ORER は即時に計数） | [r_smc_interrupt.c:58](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Projects/aws_ether_rx72n_envision_kit_tsip_compat/e2studio_ccrx/src/smc_gen/general/r_smc_interrupt.c#L58)・[r_sci_rx_config.h:233](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Projects/aws_ether_rx72n_envision_kit_tsip_compat/e2studio_ccrx/src/smc_gen/r_config/r_sci_rx_config.h#L233)・S |
 | GROUPAL1（113）・EDMAC0.EINT0（Ether CH0） | 4（同） | なし | `vTaskNotifyGiveFromISR`、`portYIELD_FROM_ISR` | 未測定 · 状態確認・クリアと通知。複数要因で変動 | 可（受信ディスクリプタの余裕内） | [r_ether_rx_config.h:81](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Projects/aws_ether_rx72n_envision_kit_tsip_compat/e2studio_ccrx/src/smc_gen/r_config/r_ether_rx_config.h#L81)・[NetworkInterface.c:600](https://gitlab.saffti.jp/oss/import/github/freertos/FreeRTOS-Plus-TCP/-/blob/2fe4ab4add4ad39c16575716feb011400f54b044/source/portable/NetworkInterface/RX/NetworkInterface.c#L600)・E |
 | PMGI0.PMGI0I（252）・PHY 管理 | 2（下） | なし | なし | 未測定 · MDIO アクセス完了処理 | 可（管理アクセス待ちの範囲） | [r_bsp_interrupt_config.h:202](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Projects/aws_ether_rx72n_envision_kit_tsip_compat/e2studio_ccrx/src/smc_gen/r_config/r_bsp_interrupt_config.h#L202)・E |
 | GROUPAL1（113）・GLCDC.VPOS（LCD 初期化時） | 4（同） | なし | なし | 未測定 · 表示位置イベントと垂直同期コールバック | 可（短時間） | [main.c:454](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Projects/aws_ether_rx72n_envision_kit_tsip_compat/e2studio_ccrx/src/application_code/main.c#L454)・L |
-| CMT の描画周期割り込み（LCD 初期化時。通常 CMT1/29 の見込み） | 4（同） | なし | なし | 未測定 · 文字セル比較・差分描画。画面更新量で変動 | 描画は可。実行中は SCI7 RXI が待つため、長文の連続受信への影響は未測定 | [r_cmt_rx_config.h:26](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Projects/aws_ether_rx72n_envision_kit_tsip_compat/e2studio_ccrx/src/smc_gen/r_config/r_cmt_rx_config.h#L26)・L |
+| CMT の描画周期割り込み（LCD 初期化時。通常 CMT1/29 の見込み） | 1（下） | あり | なし | 未測定 · 文字セル比較・差分描画。画面更新量で変動 | 可。実行中も SCI7 RXI と Ether を受け付ける | [r_cmt_rx_config.h](../Projects/aws_ether_rx72n_envision_kit_tsip_compat/e2studio_ccrx/src/smc_gen/r_config/r_cmt_rx_config.h)・L |
 | FCU FRDYI（23）／FIFERR（21）・Flash BGO | 3（下） | なし | `xSemaphoreGiveFromISR`、一部で `portYIELD_FROM_ISR` | 未測定 · 処理状態・次コマンド／完了通知で変動 | 可（Flash 待機時間内） | [r_common_api_flash.c:63](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Common/common_api/r_common_api_flash.c#L63)・[r_common_api_flash.c:329](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Common/common_api/r_common_api_flash.c#L329)・[r_flash_rx_config.h:99](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/342dda411ad724917e76c726eea2aff7996eb47b/Projects/aws_ether_rx72n_envision_kit_tsip_compat/e2studio_ccrx/src/smc_gen/r_config/r_flash_rx_config.h#L99)・F |
 
 ## ベンチマークの各リポジトリ

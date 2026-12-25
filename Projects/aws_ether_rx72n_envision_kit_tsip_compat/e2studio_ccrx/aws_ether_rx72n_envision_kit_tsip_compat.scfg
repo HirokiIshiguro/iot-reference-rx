@@ -1669,9 +1669,9 @@
         </configuration>
         <configuration inuse="true" name="r_cmt_rx">
             <component description="依存モジュール: r_bsp バージョン 7.70&#10;This module creates a timer tick using a CMT channel based on a frequency input by the user." detailDescription="CMT driver" display="r_cmt_rx" id="r_cmt_rx5.81" version="5.81">
-                <gridItem id="CMT_RX_CFG_IPR" selectedIndex="4"/>
+                <gridItem id="CMT_RX_CFG_IPR" selectedIndex="1"/>
                 <gridItem id="CMT_CFG_CH0_EN_NESTED_INT" selectedIndex="0"/>
-                <gridItem id="CMT_CFG_CH1_EN_NESTED_INT" selectedIndex="0"/>
+                <gridItem id="CMT_CFG_CH1_EN_NESTED_INT" selectedIndex="1"/>
                 <gridItem id="CMT_CFG_CH2_EN_NESTED_INT" selectedIndex="0"/>
                 <gridItem id="CMT_CFG_CH3_EN_NESTED_INT" selectedIndex="0"/>
             </component>
