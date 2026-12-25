@@ -398,7 +398,9 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
             "needs": dependencies,
             "script": [*RUNNER_PREPARE, f"python {BENCHMARK_TOOL} build {name}"],
             "after_script": RUNNER_CLEANUP,
-            "artifacts": {"paths": build_outputs, "expire_in": "4 hours" if cellular and not cellular_tsip else "3 days"},
+            "artifacts": {"paths": build_outputs,
+                          # Includes credentials of the temporary peer, so keep it only as long as peer.json.
+                          "expire_in": "6 hours" if cellular and not cellular_tsip else "3 days"},
         }
         jobs[measure] = {
             "stage": "test", "tags": registry["boards"][board]["runner_tags"],
@@ -554,6 +556,8 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             "stage": "cleanup",
             "tags": registry["runners"]["check"],
             "when": "always",
+            # It uses no artifact. Without this, one expired artifact of any earlier job stops the cleanup.
+            "dependencies": [],
             "id_tokens": OIDC,
             "variables": {"GIT_STRATEGY": "fetch", "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"},
             "script": [f"python3 {TOOL} sweep --pipeline $CI_PIPELINE_ID --stale-hours 6"],

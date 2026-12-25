@@ -145,6 +145,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(jobs["sweep"]["stage"], jobs["stages"][-1])
         self.assertIn("GITLAB_OIDC_TOKEN", jobs["sweep"]["id_tokens"])
         self.assertFalse(jobs["sweep"]["interruptible"])
+        self.assertEqual([], jobs["sweep"]["dependencies"])
         without_tests, _ = rxci.child_pipeline(registry(), "check", "", 1)
         self.assertNotIn("sweep", without_tests)
 
@@ -1208,6 +1209,12 @@ class BenchmarkTests(unittest.TestCase):
             self.assertLessEqual(same_lane, {need["job"] for need in job["needs"]})
         for name in ("start benchmark peer", "stop benchmark peer"):
             self.assertEqual(rxci.OIDC, jobs[name]["id_tokens"])
+        # A job without needs downloads the artifacts of every earlier stage, and fails when one has expired.
+        without_needs = {name for name, job in jobs.items()
+                         if isinstance(job, dict) and "script" in job and "needs" not in job and job["stage"] == "cleanup"}
+        self.assertIn("sweep", without_needs)
+        for name in without_needs:
+            self.assertEqual([], jobs[name]["dependencies"], name)
         self.assertNotIn("access", jobs["start benchmark peer"]["artifacts"])
 
     def test_cellular_software_registers_all_conditions_and_passes_the_build_credentials(self):
@@ -1220,7 +1227,8 @@ class BenchmarkTests(unittest.TestCase):
         measure = f"measure benchmark {entry['name']}"
         self.assertEqual([{"job": build, "artifacts": True}], jobs["start benchmark peer"]["needs"])
         self.assertNotIn("start benchmark peer", {need["job"] for need in jobs[build]["needs"]})
-        self.assertEqual("4 hours", jobs[build]["artifacts"]["expire_in"])
+        self.assertEqual("6 hours", jobs[build]["artifacts"]["expire_in"])
+        self.assertEqual(jobs["start benchmark peer"]["artifacts"]["expire_in"], jobs[build]["artifacts"]["expire_in"])
         self.assertTrue(any(path.endswith("/tls/") for path in jobs[build]["artifacts"]["paths"]))
         self.assertIn({"job": "start benchmark peer", "artifacts": True}, jobs[measure]["needs"])
         self.assertEqual("210 minutes", jobs[measure]["timeout"])
