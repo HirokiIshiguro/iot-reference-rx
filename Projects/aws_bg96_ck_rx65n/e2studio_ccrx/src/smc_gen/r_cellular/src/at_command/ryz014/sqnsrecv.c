@@ -68,6 +68,8 @@ e_cellular_err_t atc_sqnsrecv(st_cellular_ctrl_t * const p_ctrl, const uint8_t s
     p_ctrl->sci_ctrl.active_recv_socket =
         (uint8_t)(socket_no - CELLULAR_START_SOCKET_NUMBER);
     p_ctrl->sci_ctrl.active_recv_request_size = (uint16_t)length;
+    p_ctrl->sci_ctrl.active_recv_state        = CELLULAR_QIRD_NO_DATA;
+    p_ctrl->sci_ctrl.active_recv_err_count    = p_ctrl->sci_ctrl.sci_err_count;
 
     ret = cellular_execute_at_command(p_ctrl, p_ctrl->sci_ctrl.atc_timeout, ATC_RETURN_OK, ATC_RECV_SOCKET);
 

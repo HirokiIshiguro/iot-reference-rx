@@ -904,6 +904,9 @@ static void cellular_request_data(st_cellular_ctrl_t * p_ctrl, st_cellular_recei
         }
         else
         {
+            /* BG96 has taken the data out of its buffer: it does not return it again. */
+            p_ctrl->sci_ctrl.active_recv_state = CELLULAR_QIRD_READING;
+
             /* Use strtol on the post-":" slice for robust parsing of
              * "+QIRD: <length>" regardless of sscanf("%ld") portability
              * quirks. Skip until the first digit and convert. */
@@ -1126,9 +1129,22 @@ static bool cellular_bg96_qird_fast_drain(st_cellular_ctrl_t * p_ctrl,
         }
     }
 
+    if ((true == ret) && (p_ctrl->sci_ctrl.active_recv_err_count != p_ctrl->sci_ctrl.sci_err_count))
+    {
+        /* SCI lost or damaged a character since AT+QIRD was issued. The end of the response can still look right:
+         * the number of CR / LF before OK is not fixed, so they can take the place of lost data. */
+        CELLULAR_LOG_DEBUG(("BG96 QIRD SCI receive error: sidx=%u length=%ld errors=%lu last=%d.\n",
+                            (unsigned int)sidx,
+                            (long)length,
+                            (unsigned long)(p_ctrl->sci_ctrl.sci_err_count - p_ctrl->sci_ctrl.active_recv_err_count),
+                            (int)p_ctrl->sci_ctrl.sci_err_flg));
+        ret = false;
+    }
+
     if (true == ret)
     {
-        p_cellular_receive->socket_no = sidx;
+        p_cellular_receive->socket_no      = sidx;
+        p_ctrl->sci_ctrl.active_recv_state = CELLULAR_QIRD_STORED;
 
         if (length > 0)
         {

@@ -235,6 +235,13 @@ int32_t TCP_Sockets_Recv( Socket_t xSocket,
             CloseSocket(pxContext->socket_no);
             receive_byte = TCP_SOCKETS_ERRNO_ENOTCONN;
         }
+        else if (CELLULAR_ERR_RECEIVE_DATA_LOST == receive_byte)
+        {
+            /* The stream has a gap. The caller must close this connection; the module is healthy. */
+            LogError(("A part of the received data was lost. Socket=%u.", (unsigned int)pxContext->socket_no));
+            count_module_comm = 0;
+            receive_byte = TCP_SOCKETS_ERRNO_ERROR;
+        }
         else
         {
             /* If CELLULAR_ERR_MODULE_COM comes continuously or

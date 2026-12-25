@@ -27,10 +27,13 @@ safftiリリースで利用者から見える変更を、新しい順にまと�
 - TSIPを使う構成で、受信した公開鍵と署名の長さを検査し、正しくない時は接続を中止します。
 - RX671でも、Mbed TLSの乱数のシード値をTSIPから取得します。
   RX671で作成済みの機器の鍵は、作り直してください。
-- RX65N/BG96の`r_cellular`を`1.13.saffti-custom.8`から`1.13.saffti-custom.9`へ更新しました
+- RX65N/BG96の`r_cellular`を`1.13.saffti-custom.8`から`1.13.saffti-custom.10`へ更新しました
   （[#292](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/292)）。
   - 受信中にタスクが切り替わると文字が欠け、通信が途中で止まることがある不具合を修正しました。
   - BG96の送信バッファが満杯の時、再送を20回で打ち切らず、`timeout_ms`の期限まで続けます。
+  - BG96から受け取ったデータの一部が失われた時は、受信をエラーで終えます
+    （[#298](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/298)）。
+    これまでは、失われたことを知らせずに、次のデータを返していました。
 - FreeRTOS+TCPを`release-v4.4.1.saffti-custom.2`から`release-v4.4.1.saffti-custom.4`へ更新しました。
   - 連続した受信に対するACKを、RX72Nでは2セグメントごと、RX671では4セグメントごとに返します
     （[#274](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/274)）。

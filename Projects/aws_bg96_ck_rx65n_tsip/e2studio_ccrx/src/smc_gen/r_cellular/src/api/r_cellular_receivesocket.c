@@ -62,6 +62,7 @@ static int32_t cellular_receive_data (st_cellular_ctrl_t * const p_ctrl, const u
 #if defined(CELLULAR_TARGET_BG96)
 static int32_t cellular_receive_data_bg96 (st_cellular_ctrl_t * const p_ctrl, const uint8_t socket_no,
                                         uint8_t * const p_data, const int32_t length, const uint32_t timeout_ms);
+static bool cellular_bg96_is_data_lost (const st_cellular_ctrl_t * const p_ctrl, const e_cellular_err_t result);
 static uint16_t cellular_bg96_copy_from_cache (st_cellular_socket_ctrl_t * const p_socket_ctrl,
                                         uint8_t * const p_data, const int32_t length);
 #endif /* CELLULAR_TARGET_BG96 */
@@ -202,6 +203,13 @@ int32_t R_CELLULAR_ReceiveSocket(st_cellular_ctrl_t * const p_ctrl, const uint8_
  *                                  timeout millisecond.
  * Return Value   @retval        0 or more -
  *                                  Size of the stored data.
+ *                @retval        CELLULAR_ERR_RECEIVE_DATA_LOST -
+ *                                  Data of this connection was lost. It is returned until the socket is
+ *                                  closed or shut down, after the data stored before the loss.
+ *                @retval        CELLULAR_ERR_SOCKET_NOT_READY -
+ *                                  The peer closed the connection and no data is left.
+ *                @retval        CELLULAR_ERR_MODULE_COM / CELLULAR_ERR_MODULE_TIMEOUT -
+ *                                  Reading failed after the peer closed the connection.
  ************************************************************************************************/
 static int32_t cellular_receive_data_bg96(st_cellular_ctrl_t * const p_ctrl, const uint8_t socket_no,
                                         uint8_t * const p_data, const int32_t length, const uint32_t timeout_ms)
@@ -224,6 +232,11 @@ static int32_t cellular_receive_data_bg96(st_cellular_ctrl_t * const p_ctrl, con
     if (length <= total_receive_length)
     {
         return total_receive_length;
+    }
+    if (0 != p_socket_ctrl->bg96_rx_data_lost)
+    {
+        /* Do not read on: the next data would follow the gap without a sign of it. */
+        return (0 < total_receive_length) ? total_receive_length : (int32_t)CELLULAR_ERR_RECEIVE_DATA_LOST; //cast
     }
     cellular_timeout_init(p_cellular_timeout_ctrl, timeout_ms);
     if (CELLULAR_PSM_ACTIVE == p_ctrl->ring_ctrl.psm)
@@ -312,6 +325,14 @@ static int32_t cellular_receive_data_bg96(st_cellular_ctrl_t * const p_ctrl, con
         receive_size                          = p_socket_ctrl->total_recv_count;
         p_socket_ctrl->total_recv_count       = 0;
         p_socket_ctrl->p_recv                 = NULL;
+        if ((0 < requested_size) && (true == cellular_bg96_is_data_lost(p_ctrl, ret)))
+        {
+            /* Recorded while at_semaphore is held, like the cache below. */
+            p_socket_ctrl->bg96_rx_data_lost = 1;
+            ret = CELLULAR_ERR_RECEIVE_DATA_LOST;
+            CELLULAR_LOG_WARN(("Socket %u: received data was lost, the connection cannot be read any more\n",
+                                (unsigned int)socket_no));
+        }
         if ((CELLULAR_SUCCESS == ret) && (0 < requested_size) &&
                 (0 != p_socket_ctrl->bg96_peer_closed) && (0 >= receive_size))
         {
@@ -363,7 +384,8 @@ static int32_t cellular_receive_data_bg96(st_cellular_ctrl_t * const p_ctrl, con
         cellular_give_semaphore(p_ctrl->ring_ctrl.rts_semaphore);
     }
 
-    if ((0 == total_receive_length) && (true == peer_closed_read) && (CELLULAR_SUCCESS != ret))
+    if ((0 == total_receive_length) && (CELLULAR_SUCCESS != ret) &&
+            ((true == peer_closed_read) || (CELLULAR_ERR_RECEIVE_DATA_LOST == ret)))
     {
         total_receive_length = (int32_t)ret;
     }
@@ -371,6 +393,46 @@ static int32_t cellular_receive_data_bg96(st_cellular_ctrl_t * const p_ctrl, con
 }
 /**********************************************************************************************************************
  * End of function cellular_receive_data_bg96
+ *********************************************************************************************************************/
+
+/*************************************************************************************************
+ * Function Name  @fn            cellular_bg96_is_data_lost
+ * Description    @details       Tell whether data was lost in an AT+QIRD that reads data. BG96 returns the data of a
+ *                               socket once: the data of a response that was not stored completely cannot be read again.
+ * Arguments      @param[in]     p_ctrl -
+ *                                  Pointer to managed structure.
+ *                @param[in]     result -
+ *                                  Return value of atc_sqnsrecv.
+ * Return Value   @retval        true -
+ *                                  Data was lost, or it is unknown whether BG96 returned data (no answer, OK
+ *                                  without the +QIRD line, or ERROR without that line after an SCI receive error).
+ *                @retval        false -
+ *                                  The data was stored, or BG96 refused the command and still holds the data.
+ ************************************************************************************************/
+static bool cellular_bg96_is_data_lost(const st_cellular_ctrl_t * const p_ctrl, const e_cellular_err_t result)
+{
+    const e_cellular_qird_state_t state = p_ctrl->sci_ctrl.active_recv_state;
+    bool                          ret   = true;
+
+    if ((CELLULAR_SUCCESS == result) && (CELLULAR_QIRD_STORED == state))
+    {
+        ret = false;
+    }
+    else if ((CELLULAR_ERR_MODULE_COM == result) && (CELLULAR_QIRD_NO_DATA == state) &&
+                (p_ctrl->sci_ctrl.active_recv_err_count == p_ctrl->sci_ctrl.sci_err_count))
+    {
+        /* After an SCI receive error the +QIRD line may be damaged and "ERROR" may be received data. */
+        ret = false;
+    }
+    else
+    {
+        R_BSP_NOP();
+    }
+
+    return ret;
+}
+/**********************************************************************************************************************
+ * End of function cellular_bg96_is_data_lost
  *********************************************************************************************************************/
 
 /*************************************************************************************************
@@ -438,6 +500,7 @@ void cellular_bg96_rx_cache_clear(st_cellular_socket_ctrl_t * const p_socket_ctr
     preemption = cellular_interrupt_disable();
     p_socket_ctrl->bg96_rx_cache_pos = 0;
     p_socket_ctrl->bg96_rx_cache_len = 0;
+    p_socket_ctrl->bg96_rx_data_lost = 0;
     cellular_interrupt_enable(preemption);
 }
 /**********************************************************************************************************************

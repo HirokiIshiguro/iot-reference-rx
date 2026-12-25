@@ -243,6 +243,8 @@ int main(void) {
  extern volatile uint32_t count_module_comm;
  count_module_comm=2;sendResult=CELLULAR_ERR_SEND_REJECTED;before=closed;
  assert(TCP_Sockets_Send(socket,"DATA",4)==TCP_SOCKETS_ERRNO_ERROR && closed==before && count_module_comm==0);
+ count_module_comm=2;receiveResult=CELLULAR_ERR_RECEIVE_DATA_LOST;
+ assert(TCP_Sockets_Recv(socket,bytes,sizeof(bytes))==TCP_SOCKETS_ERRNO_ERROR && closed==before && count_module_comm==0);
  receiveResult=CELLULAR_ERR_OTHER_API_RUNNING;assert(TCP_Sockets_Recv(socket,bytes,sizeof(bytes))==0);
  sendResult=CELLULAR_ERR_NOT_CONNECT;assert(TCP_Sockets_Send(socket,"DATA",4)==0);
  /* Driver error values must not escape into the common socket error space. */
