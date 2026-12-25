@@ -106,31 +106,45 @@ def keep_logs(folder: Path, out: Path) -> None:
 
 
 LINKER_ERROR = re.compile(r"\b[CEF]05\d{5}\b|Abort")
-# A first build has nothing to clean, so every good build also reports the missing target 'clean'.
-MAKE_FAILURE = re.compile(r"^make(?:\[\d+\])?: (?!.*target 'clean').*(?:\*\*\*|\bexited \d+|\bError -?\d+)")
-
-
-def log_lines(log: Path, pattern: re.Pattern) -> list[str]:
-    if not log.is_file():
-        return []
-    text = log.read_text(encoding="utf-8", errors="replace")
-    return [line.rstrip() for line in text.splitlines() if pattern.search(line)]
+# A file as make names it. Targets without a suffix (all, clean) name no file; every first build misses 'clean'.
+MAKE_FILE = r"[\w./\\+-]+\.\w+"
+# "Error 1 (ignored)" does not stop make. A parallel build can append the output of a command to any of these lines.
+EXIT_CODE = r"(-?[1-9]\d{0,9})(?!\d| \(ignored\))"
+MAKE_FAILURE = re.compile(
+    rf"make(?:\[\d+\])?: (?:({MAKE_FILE}) recipe exited {EXIT_CODE}"
+    rf"|\*\*\* \[(?:{MAKE_FILE}:\d+: |makefile:\d+: )?({MAKE_FILE})\] Error {EXIT_CODE}"
+    rf"|\*\*\* No rule to make target '({MAKE_FILE})')")
 
 
 def linker_error_lines(log: Path) -> list[str]:
     """Lines of an e2 studio build log that name a compiler, assembler or linker abort (E05..., F05..., Abort)."""
-    return log_lines(log, LINKER_ERROR)
+    if not log.is_file():
+        return []
+    text = log.read_text(encoding="utf-8", errors="replace")
+    return [line.rstrip() for line in text.splitlines() if LINKER_ERROR.search(line)]
+
+
+def make_failures(log: Path) -> list[str]:
+    """Files that make failed on, with the exit code. Never the line itself: it can contain credentials of a command."""
+    if not log.is_file():
+        return []
+    failures = []
+    for match in MAKE_FAILURE.finditer(log.read_text(encoding="utf-8", errors="replace")):
+        exited, exited_code, stopped, stopped_code, missing = match.groups()
+        failures.append(f"{missing}: no rule to make this file" if missing
+                        else f"{exited or stopped}: exit code {exited_code or stopped_code}")
+    return list(dict.fromkeys(failures))
 
 
 def report_build_failure(log: Path) -> None:
     """Print why the build failed into the job log; the build log itself is overwritten by the next job.
 
-    A tool that ends without a diagnostic leaves only the line of make that names the file.
+    When a tool ends without a diagnostic, only make names the file.
     """
     lines = linker_error_lines(log)
     print("--- linker errors of the e2 studio build log ---" if lines else "--- no linker error line found in the e2 studio build log ---")
     if not lines:
-        lines = log_lines(log, MAKE_FAILURE) or ["make reported no failure either"]
+        lines = make_failures(log) or ["make named no failed file either"]
     for line in lines[:40]:
         print(line, flush=True)
 
