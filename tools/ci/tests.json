@@ -298,7 +298,7 @@
       "variant": "software-all",
       "project_id": 212,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/mbedtls",
-      "commit": "d0b89d8bd21d122768840f314d0bbff849a6d008",
+      "commit": "3010dc378d42e7fdbb78124ebd83cf1bc06aac68",
       "conditions": [
         "BENCH-25",
         "BENCH-26",
@@ -318,7 +318,7 @@
       "variant": "software-tls13",
       "project_id": 212,
       "project": "oss/experiment/embedded/mcu/renesas/rx/example/ek-rx671/benchmark/mbedtls",
-      "commit": "d0b89d8bd21d122768840f314d0bbff849a6d008",
+      "commit": "3010dc378d42e7fdbb78124ebd83cf1bc06aac68",
       "conditions": [
         "BENCH-33",
         "BENCH-34",
