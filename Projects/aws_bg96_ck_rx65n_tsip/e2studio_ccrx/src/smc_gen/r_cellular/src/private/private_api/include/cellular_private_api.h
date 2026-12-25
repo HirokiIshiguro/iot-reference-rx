@@ -307,7 +307,8 @@ e_cellular_err_t cellular_closesocket (st_cellular_ctrl_t * const p_ctrl, const 
  * Function Name  @fn            cellular_bg96_rx_cache_clear
  * Description    @details       Drop the data of the socket's receive cache (BG96). It takes the same short
  *                               critical section as a reader that takes bytes from the cache, so a reader never
- *                               sees one of the two positions reset and the other not.
+ *                               sees one of the two positions reset and the other not. It also clears the record
+ *                               that data of the previous connection was lost.
  * Arguments      @param[in/out] p_socket_ctrl -
  *                                  Pointer to the socket management structure.
  ******************************************************************************/

@@ -106,6 +106,7 @@ typedef enum
     CELLULAR_ERR_AP_CONNECT_FAILED       = -21, // AP connection failed.
     CELLULAR_ERR_RECV_TASK               = -22, // Receiving task operation error
     CELLULAR_ERR_SEND_REJECTED           = -23, // Module rejected the socket payload
+    CELLULAR_ERR_RECEIVE_DATA_LOST       = -24, // Received data was lost; the connection cannot be read any more
 } e_cellular_err_t;
 
 typedef enum
@@ -192,6 +193,13 @@ typedef enum
     CELLULAR_RECEIVE_FLAG_OFF = 0,  // Receive flag off
     CELLULAR_RECEIVE_FLAG_ON,       // Receive flag off
 } e_cellular_receive_flg_t;
+
+typedef enum
+{
+    CELLULAR_QIRD_NO_DATA = 0,      // BG96: no +QIRD line for the AT+QIRD in progress
+    CELLULAR_QIRD_READING,          // BG96: +QIRD line received, data not stored completely
+    CELLULAR_QIRD_STORED,           // BG96: all data of the response stored
+} e_cellular_qird_state_t;
 
 typedef enum
 {
@@ -555,6 +563,10 @@ typedef struct cellular_sci_ctrl
                                                                                     // in-flight AT+QIRD writes to (p_recv).
                                                                                     // The modem may return more than requested;
                                                                                     // 0 limits it to the requested length.
+    volatile e_cellular_qird_state_t active_recv_state;                             // BG96: progress of the response to the
+                                                                                    // in-flight AT+QIRD that reads data.
+    uint32_t                         active_recv_err_count;                         // BG96: sci_err_count when the in-flight
+                                                                                    // AT+QIRD was issued.
 } st_cellular_sci_ctrl_t;
 
 typedef struct cellular_socket_ctrl
@@ -574,6 +586,7 @@ typedef struct cellular_socket_ctrl
     uint8_t                           bg96_rx_cache[CELLULAR_BG96_RX_CACHE_SIZE]; // Data of an AT+QIRD beyond the request
     uint16_t                          bg96_rx_cache_pos;        // Next byte to return from bg96_rx_cache
     uint16_t                          bg96_rx_cache_len;        // Bytes held in bg96_rx_cache
+    uint8_t                           bg96_rx_data_lost;        // Data of this connection was lost while it was read
 #endif /* CELLULAR_TARGET_BG96 */
     e_cellular_socket_status_t        socket_status;            // Socket Status
     uint8_t                           ipversion;                // IP Version
@@ -982,6 +995,9 @@ int32_t R_CELLULAR_SendSocket (st_cellular_ctrl_t * const p_ctrl, const uint8_t 
  *                                  Not connected to access point.
  *                @retval        CELLULAR_ERR_SOCKET_NOT_READY
  *                                  Socket not created.
+ *                @retval        CELLULAR_ERR_RECEIVE_DATA_LOST -
+ *                                  BG96: part of the received data was lost. Close the socket
+ *                                  and connect again. Data stored before the loss is returned first.
  *                @retval        CELLULAR_ERR_OTHER_ATCOMMAND_RUNNING -
  *                                  Other AT commands are running.
  ************************************************************************************************/
