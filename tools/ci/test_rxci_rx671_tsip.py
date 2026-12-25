@@ -1,3 +1,4 @@
+import contextlib
 import io
 import os
 import subprocess
@@ -65,6 +66,23 @@ class Rx671TsipFleetTests(unittest.TestCase):
             self.assertEqual(lines, ["E0562320:Section address overflowed out of range : \"R\"",
                                      "F0563100:Illegal option", "Renesas Optimizing Linker Abort"])
             self.assertEqual(rxci_build.linker_error_lines(Path(folder) / "missing.log"), [])
+
+    def test_failure_without_a_diagnostic_names_the_file_from_make(self):
+        silent = ["make: *** No rule to make target 'clean'.  Stop.", 'ccrx -define=SECRET="value" ../src/error.c',
+                  "make: src/error.obj recipe exited 1", "make[1]: *** [makefile:10: all] Error 2"]
+        cases = {
+            "silent": (silent, silent[2:]),
+            "diagnostic": ([*silent, "E0562320:Section address overflowed"], ["E0562320:Section address overflowed"]),
+            "nothing": (silent[:2], ["make reported no failure either"]),
+        }
+        for name, (text, expected) in cases.items():
+            console = io.StringIO()
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                log = Path(folder) / "build.log"
+                log.write_text("\n".join(text), encoding="utf-8")
+                with contextlib.redirect_stdout(console):
+                    rxci_build.report_build_failure(log)
+                self.assertEqual(expected, console.getvalue().splitlines()[1:])
 
     def test_fleet_pair_is_ready_and_selectable(self):
         registry = rxci.load_registry()

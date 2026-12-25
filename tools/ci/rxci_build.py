@@ -106,20 +106,31 @@ def keep_logs(folder: Path, out: Path) -> None:
 
 
 LINKER_ERROR = re.compile(r"\b[CEF]05\d{5}\b|Abort")
+# A first build has nothing to clean, so every good build also reports the missing target 'clean'.
+MAKE_FAILURE = re.compile(r"^make(?:\[\d+\])?: (?!.*target 'clean').*(?:\*\*\*|\bexited \d+|\bError -?\d+)")
+
+
+def log_lines(log: Path, pattern: re.Pattern) -> list[str]:
+    if not log.is_file():
+        return []
+    text = log.read_text(encoding="utf-8", errors="replace")
+    return [line.rstrip() for line in text.splitlines() if pattern.search(line)]
 
 
 def linker_error_lines(log: Path) -> list[str]:
     """Lines of an e2 studio build log that name a compiler, assembler or linker abort (E05..., F05..., Abort)."""
-    if not log.is_file():
-        return []
-    text = log.read_text(encoding="utf-8", errors="replace")
-    return [line.rstrip() for line in text.splitlines() if LINKER_ERROR.search(line)]
+    return log_lines(log, LINKER_ERROR)
 
 
 def report_build_failure(log: Path) -> None:
-    """Print the linker errors into the job log; the build log itself is overwritten by the next job."""
+    """Print why the build failed into the job log; the build log itself is overwritten by the next job.
+
+    A tool that ends without a diagnostic leaves only the line of make that names the file.
+    """
     lines = linker_error_lines(log)
     print("--- linker errors of the e2 studio build log ---" if lines else "--- no linker error line found in the e2 studio build log ---")
+    if not lines:
+        lines = log_lines(log, MAKE_FAILURE) or ["make reported no failure either"]
     for line in lines[:40]:
         print(line, flush=True)
 
