@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from rxci_peer_capture import CAPTURE_COMMAND, NO_CAPTURE, PEER, SHARED, capture_peer, peer_use, stop_capture
+from rxci_peer_capture import CAPTURE_COMMAND, CUT_SHORT, NO_CAPTURE, PEER, SHARED, capture_peer, peer_use, stop_capture
 
 BOARD, OTHER = "192.168.10.58", "192.168.10.64"
 HEADER = "frame.time_epoch\tip.src\tip.dst\ttcp.srcport\ttcp.dstport\ttcp.flags\n"
@@ -38,8 +38,28 @@ class PeerCaptureTests(unittest.TestCase):
             self.assertFalse((repo / "peer-tcp.tsv").exists())
         self.assertEqual(f"{NO_CAPTURE}\n", console.getvalue())
 
+    def test_capture_that_reached_a_cap_is_reported(self):
+        def launch(_command, *, stdout, **_options):
+            stdout.write(b"\0" * 24)
+            stdout.flush()
+            return process
+
+        def decode(argv, *, stdout, **_options):
+            stdout.write(HEADER + packet(100, BOARD, 1, SYN) + packet(100, OTHER, 1, SYN) + packet(102, BOARD, 1, FIN))
+            return subprocess.CompletedProcess(argv, 0)
+
+        for name, state, expected in (("running", None, []), ("ended by itself", 0, [CUT_SHORT])):
+            process, console = Mock(), io.StringIO()
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                with (patch("rxci_peer_capture.subprocess.Popen", side_effect=launch),
+                      patch("rxci_peer_capture.subprocess.run", side_effect=decode),
+                      contextlib.redirect_stdout(console), capture_peer(Path(directory))):
+                    process.poll.return_value = state
+                self.assertEqual([*expected, f"{SHARED} for 2.0 s: {BOARD}, {OTHER}"], console.getvalue().splitlines())
+
     def test_failed_measurement_stops_capture_and_keeps_only_header_fields(self):
         process = Mock()
+        process.poll.return_value = None
         rendered = HEADER + "".join((
             packet(100, OTHER, 1, SYN), packet(103, BOARD, 2, SYN),
             packet(104.5, OTHER, 1, FIN, reply=True), packet(106, BOARD, 2, FIN)))

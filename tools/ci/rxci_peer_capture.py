@@ -23,6 +23,7 @@ CAPTURE_COMMAND = (
     "-i", str(SSH / "rxci-lanbench-capture"), "192.168.10.103", "capture-rx671-source",
 )
 NO_CAPTURE = "WARNING: no usable TCP capture from the lanbenchd peer; see peer-capture.log"
+CUT_SHORT = "WARNING: the TCP capture ended before the measurement; it shows only the first part"
 SHARED = "WARNING: several clients were connected to the lanbenchd peer at the same time"
 FIN, SYN, RST = 0x01, 0x02, 0x04
 
@@ -118,11 +119,14 @@ def capture_peer(repo):
                     print("Peer capture did not open eth0 before observation", file=log, flush=True)
                 yield
             finally:
+                cut_short = process.poll() is not None
                 stop_capture(process)
                 clients, shared = [], 0.0
                 if pcap.stat().st_size >= 24:
                     clients, shared = extract_use(pcap, repo / "peer-tcp.tsv", log)
                 if not clients:
                     print(NO_CAPTURE, flush=True)
-                elif shared:
+                elif cut_short:
+                    print(CUT_SHORT, flush=True)
+                if shared:
                     print(f"{SHARED} for {shared:.1f} s: {', '.join(clients)}", flush=True)
