@@ -189,7 +189,7 @@ points the next tuning pass toward WHD/SDPCM packet handling, FreeRTOS+TCP
 buffer pressure, and LANBENCH chunk/window alignment before changing the SDHI
 clock again.
 
-The DTC transfer threshold is 64 bytes. The [pinned WHD fork](https://gitlab.saffti.jp/oss/import/github/infineon/wifi-host-driver/-/blob/13119afc/WiFi_Host_Driver/src/bus_protocols/whd_bus_sdio_wire.h)
+The DTC transfer threshold is 64 bytes. The [pinned WHD fork](https://gitlab.saffti.jp/oss/import/github/infineon/wifi-host-driver/-/blob/72b8cc25/WiFi_Host_Driver/src/bus_protocols/whd_bus_sdio_wire.h)
 defaults to 512-byte Function 2 blocks with CC-RX. The C heap is 16 KiB
 so that the DTC driver can allocate its vector table.
 `SDHI_DIV_4`, `-SdioUseHighSpeedClock`, and `-SdioHighSpeedDrive` remain useful

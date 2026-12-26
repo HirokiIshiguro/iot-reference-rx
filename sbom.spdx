@@ -2,9 +2,9 @@ SPDXVersion: SPDX-2.3
 DataLicense: CC0-1.0
 SPDXID: SPDXRef-DOCUMENT
 DocumentName: iot-reference-rx-submodules
-DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/0faa241f7d269683529881a0c83cf6e83d3cd86333dbdbecce38bd82568ad367
+DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/269fd0419ebe51221754db2a735302c8519f8bc4342f14a0c658afdc438487a9
 Creator: Tool: tools/ci/generate_sbom.py
-Created: 2026-12-26T07:43:22Z
+Created: 2026-12-26T08:23:48Z
 DocumentComment: <text>Git submodule inventory for the source checkout, including nested test and example repositories. CONTAINS follows Git links. Vendored files and dependencies selected by individual firmware builds are outside this inventory.</text>
 
 Relationship: SPDXRef-DOCUMENT DESCRIBES SPDXRef-iot-reference-rx
@@ -1461,9 +1461,9 @@ PackageLicenseDeclared: MIT
 PackageCopyrightText: NOASSERTION
 
 PackageName: wifi-host-driver
-SPDXID: SPDXRef-f15207a50225ba23057490c72d1356bacd76a4b50e9594cfedc518c2313e050f
-PackageVersion: 2dde73e0c5a1240b41ec163c6bad342522d66fd3
-PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/import/github/infineon/wifi-host-driver.git@2dde73e0c5a1240b41ec163c6bad342522d66fd3
+SPDXID: SPDXRef-35c0f408a40a1bf112cc0c50e210308007c2b50ff4bd69b197f2b03c76ed6764
+PackageVersion: 72b8cc25af893064246646708c1faf1624ff1caa
+PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/import/github/infineon/wifi-host-driver.git@72b8cc25af893064246646708c1faf1624ff1caa
 FilesAnalyzed: false
 PackageLicenseConcluded: NOASSERTION
 PackageLicenseDeclared: NOASSERTION
@@ -2048,6 +2048,9 @@ RelationshipComment: <text>Middleware/AWS/SigV4-for-AWS-IoT-embedded-sdk</text>
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-2c5d2d4b63707b07b88adc0801e3f04716d27c43a1769a5318d8d9750cc9485f
 RelationshipComment: <text>Middleware/AWS/Jobs-for-AWS-IoT-embedded-sdk</text>
 
+Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-35c0f408a40a1bf112cc0c50e210308007c2b50ff4bd69b197f2b03c76ed6764
+RelationshipComment: <text>Projects/aws_wifi_rx671_ek/external/wifi-host-driver, Projects/aws_wifi_rx671_ek_tsip/external/wifi-host-driver</text>
+
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-360f37b88573e707459f0f8ebc73f18ab799474ccc73ea19f449c09f50da7129
 RelationshipComment: <text>Middleware/FreeRTOS/FreeRTOS-Kernel</text>
 
@@ -2128,9 +2131,6 @@ RelationshipComment: <text>Test/Unity</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-e566fd7a9b864441011f63b5b7990e53a0f2f990be582acc0a43ae71c28a2e32
 RelationshipComment: <text>Middleware/FreeRTOS/coreHTTP</text>
-
-Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-f15207a50225ba23057490c72d1356bacd76a4b50e9594cfedc518c2313e050f
-RelationshipComment: <text>Projects/aws_wifi_rx671_ek/external/wifi-host-driver, Projects/aws_wifi_rx671_ek_tsip/external/wifi-host-driver</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-f86137e921c13d53a60dc14a5dabe41a40528bd5d248d945d3783818538d1fc7
 RelationshipComment: <text>Middleware/3rdparty/mbedtls_with_TSIP</text>
