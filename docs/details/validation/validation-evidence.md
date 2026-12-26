@@ -47,8 +47,8 @@ release tag pipeline [#11140](https://gitlab.saffti.jp/oss/import/github/renesas
 ## 性能値の正本
 
 1.6.0 の[通信速度の測定条件](../../test-specification.md#条件の一覧)は 36 条件 × 2 構成です。
-[夜の定期実行 #25244](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25244)（`2f825187`）の
-[子パイプライン #25245](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25245) で 72 通りを測定しました。
+[夜の定期実行 #28319](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/28319)（`80ca7d1d`）の
+[子パイプライン #28321](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/28321) で 72 通りを測定しました。
 README の RX65N/BG96 の TLS 1.2 の値は [software #115740](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/115740) と
 [TSIP #115741](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/115741) の `records.json` の BENCH-17・19 です。
 

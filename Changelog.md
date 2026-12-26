@@ -8,7 +8,7 @@ safftiリリースで利用者から見える変更を、新しい順にまと�
 
 | Tag | 主な内容 |
 |---|---|
-| [v202604.00-LTS-rx-1.0.0-saffti-1.6.0](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/tags/v202604.00-LTS-rx-1.0.0-saffti-1.6.0) | RX72N・RX65NのLittleFSを32 KiBに拡張、RX72NのEthernetとRX671のWi-Fiの設定変更、通信速度72通りの測定 |
+| [v202604.00-LTS-rx-1.0.0-saffti-1.6.0](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/tags/v202604.00-LTS-rx-1.0.0-saffti-1.6.0) | TSIPを使う構成でサーバ証明書の検証を必須化、RX72N・RX65NのLittleFSを32 KiBに拡張、RX72N・RX65Nの受信の不具合の修正、通信速度72通りの測定 |
 | [v202604.00-LTS-rx-1.0.0-saffti-1.5.1](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/tags/v202604.00-LTS-rx-1.0.0-saffti-1.5.1) | `r_cellular`を`1.13.saffti-custom.8`へ更新（GNSSのAPI、`+CME ERROR:`の扱い） |
 | [v202604.00-LTS-rx-1.0.0-saffti-1.5.0](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/tags/v202604.00-LTS-rx-1.0.0-saffti-1.5.0) | 実機CIの書き直し（36試験）、RX 3環境の共通化、BG96の`r_cellular`復帰、機能仕様書・実装仕様書・試験仕様書 |
 | [v202604.00-LTS-rx-1.0.0-saffti-1.4.0](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/tags/v202604.00-LTS-rx-1.0.0-saffti-1.4.0) | EK-RX671 + Type 1YN、横断性能、fixed-SHA AWS IoT 5-run |
@@ -19,34 +19,6 @@ safftiリリースで利用者から見える変更を、新しい順にまと�
 | `v202406.01-LTS-rx-1.1.1-saffti-1.0.0` | 最初のsafftiタグ、RX72N実機CIリファレンス |
 
 ## 未リリース
-
-### 変更
-
-- TSIPを使う構成のTLS接続で、サーバ証明書の検証を常に必須にしました。
-  ルートCAの検証、証明書チェーンの検証、ホスト名の照合のどれかに失敗すると、接続を中止して理由をログに出します。
-- TSIPを使う構成で、受信した公開鍵と署名の長さを検査し、正しくない時は接続を中止します。
-- RX671でも、Mbed TLSの乱数のシード値をTSIPから取得します。
-  RX671で作成済みの機器の鍵は、作り直してください。
-- RX65N/BG96の`r_cellular`を`1.13.saffti-custom.8`から`1.13.saffti-custom.10`へ更新しました
-  （[#292](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/292)）。
-  - 受信中にタスクが切り替わると文字が欠け、通信が途中で止まることがある不具合を修正しました。
-  - BG96の送信バッファが満杯の時、再送を20回で打ち切らず、`timeout_ms`の期限まで続けます。
-  - BG96から受け取ったデータの一部が失われた時は、受信をエラーで終えます
-    （[#298](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/298)）。
-    これまでは、失われたことを知らせずに、次のデータを返していました。
-- FreeRTOS+TCPを`release-v4.4.1.saffti-custom.2`から`release-v4.4.1.saffti-custom.4`へ更新しました。
-  - 連続した受信に対するACKを、RX72Nでは2セグメントごと、RX671では4セグメントごとに返します
-    （[#274](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/274)）。
-    これまでは、受信が続く間、ACKを最大20 ms遅らせていました。
-    間隔は、`FreeRTOSIPConfig.h`の`ipconfigTCP_ACK_SEGMENTS`で変更できます。
-  - RX72NのEthernetで、使わないフレームを、受信バッファを確保する前に捨てます
-    （[#278](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/278)）。
-    ARPやSSDPの一斉送信で受信バッファが無くなり、必要なフレームも失うことがある不具合を修正しました。
-  - この変更で、RX72Nは、LLMNRとmDNS以外のIPv4マルチキャストを、既定では受信しなくなります。
-    受信するアプリケーションでは、`FreeRTOSIPConfig.h`で`ipconfigRX_ETHER_RECEIVE_IPv4_MULTICAST`を`ipconfigENABLE`にしてください。
-- RX72Nで、シリアル端末から続けて送った文字を取りこぼし、コマンドが実行されないことがある不具合を修正しました
-  （[#294](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/294)）。
-  液晶の表示を更新する間も、ほかの割り込みを受け付けます。
 
 ### 今後の課題
 
@@ -64,18 +36,45 @@ safftiリリースで利用者から見える変更を、新しい順にまと�
   32 KiBを使います。既存の16 KiBは容量と内容を保ったまま開きます。RX671は従来どおり8 KiBです
   （[LittleFSの設定](Common/littlefs_common/README.md)）。
   RX65NではLittleFSの領域と重なっていた未使用のセクションの配置指定も削除しました。
+- TSIPを使う構成のTLS接続で、サーバ証明書の検証を常に必須にしました。
+  ルートCAの検証、証明書チェーンの検証、ホスト名の照合のどれかに失敗すると、接続を中止して理由をログに出します。
+- TSIPを使う構成で、受信した公開鍵と署名の長さを検査し、正しくない時は接続を中止します。
+- RX671でも、Mbed TLSの乱数のシード値をTSIPから取得します。
+  **RX671で作成済みの機器の鍵は、作り直してください。**
 - 3基板共通の[LittleFSのAPI](Common/littlefs_common/lfs_common_data.h)に、排他制御を行いながら
   ファイルのカスタム属性を読み書き・削除する関数を追加しました。
 - RX72NのEthernetでは、基板のユニークIDからMACアドレスを生成します。
   送信ディスクリプタを2個から4個に増やし、フレームごとの送信完了待ちをやめ、
   次のディスクリプタが使用中の時だけ最長100 ms待つようにしました
   （[!279](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/merge_requests/279)）。
+- FreeRTOS+TCPを`V4.4.1`から、SAFFTI版の`release-v4.4.1.saffti-custom.4`へ変更しました。
+  - 連続した受信に対するACKを、RX72Nでは2セグメントごと、RX671では4セグメントごとに返します
+    （[#274](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/274)）。
+    これまでは、受信が続く間、ACKを最大20 ms遅らせていました。
+    間隔は、`FreeRTOSIPConfig.h`の`ipconfigTCP_ACK_SEGMENTS`で変更できます。
+  - RX72NのEthernetで、使わないフレームを、受信バッファを確保する前に捨てます
+    （[#278](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/278)）。
+    ARPやSSDPの一斉送信で受信バッファが無くなり、必要なフレームも失うことがある不具合を修正しました。
+  - この変更で、RX72Nは、LLMNRとmDNS以外のIPv4マルチキャストを、既定では受信しなくなります。
+    受信するアプリケーションでは、`FreeRTOSIPConfig.h`で`ipconfigRX_ETHER_RECEIVE_IPv4_MULTICAST`を`ipconfigENABLE`にしてください。
+  - RX72Nで、DHCPの応答を待つ間に続けて届いたフレームを捨てることがある不具合を修正しました
+    （[!325](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/merge_requests/325)）。
 - RX671のWi-Fiでは、SDIOのCMD53転送にDTCを使えるよう、Cのヒープを8 KiBから16 KiBに増やしました。
   TSIP構成ではソフトウェアAESのテーブルをROMに移し、MQTT接続時にTLSの最大フラグメント長を
   要求しない設定にしました（[!272](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/merge_requests/272)）。
 - FreeRTOS+TCPでIPv4の名前解決結果がキャッシュにない時は、DNSサーバのARP解決を最長1秒待ってから
   問い合わせます。ARP解決に失敗してもDNSの問い合わせを続けます。
 - RX72N・RX65NではアプリがUARTの送信端子を初期化します。ブートローダの端子設定に依存しません。
+- RX65N/BG96の`r_cellular`を`1.13.saffti-custom.8`から`1.13.saffti-custom.10`へ更新しました
+  （[#292](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/292)）。
+  - 受信中にタスクが切り替わると文字が欠け、通信が途中で止まることがある不具合を修正しました。
+  - BG96の送信バッファが満杯の時、再送を20回で打ち切らず、`timeout_ms`の期限まで続けます。
+  - BG96から受け取ったデータの一部が失われた時は、受信をエラーで終えます
+    （[#298](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/298)）。
+    これまでは、失われたことを知らせずに、次のデータを返していました。
+- RX72Nで、シリアル端末から続けて送った文字を取りこぼし、コマンドが実行されないことがある不具合を修正しました
+  （[#294](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/294)）。
+  液晶の表示を更新する間も、ほかの割り込みを受け付けます。
 - TSIPの初期化や乱数の取得に失敗した時は、Mbed TLSに`MBEDTLS_ERR_ENTROPY_SOURCE_FAILED`を返します。
 - RX72Nの有線LAN向けに[TLS 1.2のTSIP互換方式](Projects/aws_ether_rx72n_envision_kit_tsip_compat/)を試作しました。
   ハンドシェイクと証明書の処理はソフトウェアで行い、AES-128-GCMのレコード処理にTSIPを使います。
@@ -111,12 +110,22 @@ safftiリリースで利用者から見える変更を、新しい順にまと�
 
 - [割り込み優先度一覧](docs/rtos-interrupt-priority-list.md)に、各基板の割り込みの優先度と処理の流れをまとめました。
 - [SBOM](sbom.spdx)に、入れ子のサブモジュールを含む依存関係と固定したコミットを記載しました。
-  FreeRTOS+TCPはSAFFTI版の`release-v4.4.1.saffti-custom.1`です。
+
+### 既知の制限
+
+- RX72Nは、LANのリンクが切れて戻っても、DHCPでIPアドレスを取り直しません。
+  別のネットワークへ接続し直した時は、再起動してください（[#263](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/263)）。
+- RX72Nは、DHCPの応答が約35秒ないと固定のIPアドレスに切り替わり、再起動するまでDHCPを試しません
+  （[#279](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/279)）。
+- RX72Nは、受信したIP・TCP・UDPのチェックサムを検査しません（[#275](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/275)）。
+- RX65Nは、DNSのエラーを受け取っても、失敗と判断するまで15秒待ちます（[#290](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/290)）。
+- RX671は、Wi-Fiのアクセスポイントが約90秒止まって戻った後に、MQTTの接続が回復するかを確認していません
+  （[#293](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/293)）。
 
 ### 検証
 
-- mainの`2f825187`で[夜間の定期実行](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25244)（`PROFILE=full`）を行い、
-  [子パイプライン](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25245)の全106ジョブが成功しました。
+- mainの`80ca7d1d`で[夜間の定期実行](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/28319)（`PROFILE=full`）を行い、
+  [子パイプライン](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/28321)の全106ジョブが成功しました。
 
 ## v202604.00-LTS-rx-1.0.0-saffti-1.5.1
 
