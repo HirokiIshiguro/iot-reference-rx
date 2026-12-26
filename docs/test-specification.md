@@ -449,8 +449,8 @@ TLS の版ごとに分けます。TCP は TLS 1.2 を含むビルドで測りま
 
 - 通信速度は、子パイプラインの `record benchmark <ビルド名>` ジョブの成果物
   `out/benchmarks/<ビルド名>/records.json` に kbps で記録します。フォルダ名では `:` を `-` に置き換えます。
-  成果物の保存期間は 30 日です。[夜の定期実行 #25244](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25244) の
-  [子パイプライン #25245](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25245) では、10 ジョブで 72 通りを記録しました。
+  成果物の保存期間は 30 日です。[夜の定期実行 #28319](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/28319) の
+  [子パイプライン #28321](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/28321) では、10 ジョブで 72 通りを記録しました。
 
 - 試験 job の artifact `out/logs/` に、`junit.xml`（試験の成否と失敗の理由 1 行）があります。14 日間残ります。GitLab の pipeline の画面の Tests に出ます。
 - 観測の UART の全文は `observe.log` です。ほかの file は、[失敗した時に見る file](details/ci-pipeline.md#失敗した時に見る-file)にあります。

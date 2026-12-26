@@ -3,7 +3,7 @@
 この文書は TSIP を導入した当時の計画です。1.6.0 では RX72N・RX65N・RX671 の 3 基板で
 software と TSIP の両方を使い、TLS 1.2 と 1.3 の MQTT・OTA・Fleet Provisioning を検証します。
 現在の実行手順は [CI/CD 運用](../ci-pipeline.md)、対象と結果は [試験仕様](../../test-specification.md) と
-[夜の定期実行](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25245)を参照してください。
+[夜の定期実行](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/28321)を参照してください。
 
 ## 目的
 

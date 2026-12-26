@@ -58,8 +58,8 @@ AWS IoT MQTT OTA / software TLS 1.2の単発実測です。時間はダウンロ
 
 ## 現在の検証状態
 
-mainの`2f825187`で[夜間の定期実行](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25244)（`PROFILE=full`）を行い、
-[子パイプライン](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/25245)の全106ジョブが成功しました。
+mainの`80ca7d1d`で[夜間の定期実行](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/28319)（`PROFILE=full`）を行い、
+[子パイプライン](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/28321)の全106ジョブが成功しました。
 
 | 項目 | 状態 |
 |---|---|
