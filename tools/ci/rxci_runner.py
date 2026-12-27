@@ -18,8 +18,8 @@ MIN_FREE_BYTES = 50_000_000_000
 CACHE_MAX_BYTES = 2_000_000_000
 CACHE_LOCK_TIMEOUT = 600
 STALE_SECONDS = 6 * 60 * 60
-# A CI build waits this long, at most, until the PC has the memory for its e2 studio (StartWaitSeconds of
-# tools/rx_e2studio_cli.ps1). The limits of the build scripts and of the build jobs come on top of it.
+# Before each start of e2 studio, a CI build waits this long, at most, until the PC has the memory for it
+# (StartWaitSeconds of tools/rx_e2studio_cli.ps1). The limits of the build scripts and of the build jobs come on top.
 START_WAIT_SECONDS = 1800
 # The CI-owned roots below the Windows runner's builds_dir are defined once in tests.json.
 _REGISTRY = json.loads((Path(__file__).resolve().parent / "tests.json").read_text(encoding="utf-8"))

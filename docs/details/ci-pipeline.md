@@ -237,7 +237,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - RX671 の TSIP の MQTT は、専用の build を持ちません。OTA の成果物一式（`tsip-<tls>/ota`）に入っている基準のアプリを使います。
 - build の同時数は 5 本です（`tests.json` の `build_lanes`）。build を `resource_group`（`windows-ccrx-build-1`〜`-5`）に振り分けて、pipeline をまたいでも 5 本を超えないようにします。
 - 親のビルドは、使わない submodule の `Middleware/Renesas/rx-driver-package` を取得しません。ベンチマーク用のソースには含めます。
-- build の時間の上限は 80 分です。[仮想メモリの空きを待つ時間](#windows-runner-の仮想メモリ)（最長 30 分）と、build そのものの時間（50 分）の和です。build の artifact は `out/<build の名前>/` で、3 日間残ります。
+- build の時間の上限は、build そのものの時間（50 分）に、[仮想メモリの空きを待つ時間](#windows-runner-の仮想メモリ)（e² studio の起動 1 回につき最長 30 分）を加えた値です。e² studio を 1 回起動する build は 80 分、2 回起動する `rx671/common` は 110 分、4 回起動する RX671 の OTA は 170 分です。build の artifact は `out/<build の名前>/` で、3 日間残ります。
 
 ### Windows Runner のディスク容量
 
@@ -257,7 +257,7 @@ build が重なると、PC の仮想メモリが足りなくなり、e² studio 
 3. e² studio を起動し、10 秒後に次の build に順番を渡します。
 
 - e² studio の Java のヒープは、2 GB までにします（環境変数 `JAVA_TOOL_OPTIONS` の `-Xmx2g`）。上限が無いと、起動の直後に 1 本で最大 4.3 GB を使います。手元のビルドにも効きます。
-- 待つ時間は、1 と 2 を合わせて最長 30 分です。過ぎると、残りの量をジョブのログに出して失敗します。
+- 待つ時間は、e² studio の起動 1 回につき、1 と 2 を合わせて最長 30 分です。過ぎると、残りの量をジョブのログに出して失敗します。
 - メモリ不足で e² studio が終わった時は、`e2studio-cli ran out of memory` と終了コードをジョブのログに出します。自動でのやり直しはしません。
 - 順番は、同じ PC で動くすべての pipeline で共通です。手元のビルドは待ちません。ベンチマークの project が自分のスクリプトで行うビルドは、対象外です。
 

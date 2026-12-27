@@ -268,7 +268,8 @@ def build_rx671_ota(registry: dict, tls: str, out: Path, backend: str = "softwar
              "--candidate-version", board["ota_candidate_version"],
              "--tls-backend", backend, "--tls-version", "TLSv1.3" if tls == "tls13" else "TLSv1.2", "--e2studio", cli,
              "--workspace-root", work / "e2ws", "--signing-key", SIGNING_KEY,
-             "--e2studio-timeout-seconds", "1200"], timeout=3000 + START_WAIT_SECONDS)
+             "--e2studio-timeout-seconds", "1200"],
+            timeout=3000 + 3 * START_WAIT_SECONDS)      # provisioner, baseline and candidate
         publish(out, {
             "provisioner.mot": bundle / "provisioner" / f"{project}.mot",
             "bootloader.mot": bundle / "bootloader" / "boot_loader_rx671_ek.mot",

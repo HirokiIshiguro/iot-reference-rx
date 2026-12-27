@@ -12,6 +12,9 @@ from pathlib import Path
 
 # StartWaitSeconds of tools/rx_e2studio_cli.ps1.
 START_WAIT_SECONDS = 1800
+# What tools/build_rx_e2studio_project.ps1 prints about e2 studio, and which of these lines are only progress.
+WRAPPER_LINES = ("e2studio-cli ", "e2 studio metadata restoration failed: ")
+WRAPPER_PROGRESS = ("e2studio-cli waits: ", "e2studio-cli waited ", "e2studio-cli headless import/build; output: ")
 
 
 def parse_version(value: str) -> tuple[int, int, int]:
@@ -73,7 +76,7 @@ def run_logged(
 def wrapper_lines(log_path: Path) -> list[str]:
     """What the build wrapper said about e2 studio: its waits, and why the build ended."""
     text = log_path.read_text(encoding="utf-8", errors="replace")
-    return [line for line in text.splitlines() if line.startswith("e2studio-cli ")]
+    return [line for line in text.splitlines() if line.startswith(WRAPPER_LINES)]
 
 
 def e2studio_plugin_dir(e2studio_cli: Path) -> Path | None:
@@ -208,9 +211,11 @@ def run_e2studio_managed_build(
         run_logged(command, app_dir, log, os.environ.copy(), timeout + 30 + START_WAIT_SECONDS,
                    timeout_exit_code=124)
     except RuntimeError as error:
-        # The wrapper returns 124 for every failure of e2 studio. Its last line names the reason.
-        reasons = wrapper_lines(Path(log.name))
-        raise RuntimeError(reasons[-1] if reasons else str(error)) from error
+        # The wrapper returns 124 for every failure of e2 studio. Its lines other than progress name the reasons.
+        reasons = [line for line in wrapper_lines(Path(log.name)) if not line.startswith(WRAPPER_PROGRESS)]
+        if not reasons:
+            raise
+        raise RuntimeError("; ".join(reasons)) from error
     finally:
         for line in wrapper_lines(Path(log.name)):
             print(line, flush=True)

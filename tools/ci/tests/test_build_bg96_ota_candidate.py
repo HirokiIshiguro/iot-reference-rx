@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -58,6 +59,39 @@ class Bg96CandidateTests(unittest.TestCase):
                     self.assertRaisesRegex(RuntimeError, r"^e2studio-cli failed with exit code 1\. See x\.log$"):
                 builder.run_e2studio_managed_build(base / "e2studio-cli.exe", base / "workspace", base, log, 7)
             self.assertIn("waited 12 s", printed.getvalue())
+
+    def failure_of(self, *lines):
+        """The error of a build whose wrapper printed these lines and returned 124."""
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            (base / "e2studio-cli.exe").touch()
+
+            def fail(_command, _cwd, log, *_args, **_kwargs):
+                log.write("".join(line + "\n" for line in lines))
+                log.flush()
+                raise RuntimeError("original error")
+            with (base / "candidate.log").open("w", encoding="utf-8") as log, \
+                    mock.patch.object(builder, "run_logged", side_effect=fail), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError) as raised:
+                builder.run_e2studio_managed_build(base / "e2studio-cli.exe", base / "workspace", base, log, 7)
+            return str(raised.exception)
+
+    def test_progress_of_the_wrapper_is_not_a_failure_reason(self):
+        progress = ("e2studio-cli waits: another build is starting e2 studio.", "e2studio-cli waited 12 s for its start.",
+                    "e2studio-cli headless import/build; output: x.log")
+        restoration = "e2 studio metadata restoration failed: .project"
+        failed = "e2studio-cli failed with exit code 1. See x.log"
+        self.assertEqual(self.failure_of(*progress), "original error")
+        self.assertEqual(self.failure_of(*progress, "Expected RX build output is missing: x.mot"), "original error")
+        self.assertEqual(self.failure_of(*progress, restoration), restoration)
+        self.assertEqual(self.failure_of(*progress, failed, restoration), f"{failed}; {restoration}")
+
+    def test_every_progress_line_of_the_wrapper_is_known(self):
+        helper = (ROOT / "tools/rx_e2studio_cli.ps1").read_text(encoding="utf-8")
+        printed = re.findall(r"""Write-Host \(?['"](e2studio-cli [^'"]*)""", helper)
+        self.assertEqual(len(printed), helper.count("Write-Host"))
+        for line in printed:
+            self.assertTrue(line.startswith(builder.WRAPPER_PROGRESS), line)
 
     def test_console_launcher_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
