@@ -109,6 +109,7 @@ public class Launcher {
             WriteBytes(stdout, utf8, "\u65E5\r\n");
             stdout.Write(block, 0, block.Length);
         }
+        if (mode == "jvm-options") Console.WriteLine("JVM=" + Environment.GetEnvironmentVariable("JAVA_TOOL_OPTIONS"));
         if (mode == "make-error") Console.WriteLine("make: *** [makefile:42: src/fixture.obj] Error 1");
         if (mode == "clean-success") Console.WriteLine("make: *** No rule to make target 'clean'. Stop.");
         if (mode == "undefined-link") {
@@ -153,6 +154,11 @@ public class Launcher {
             Console.WriteLine("M0520001: fixture information");
         }
         if (mode == "build-error" && buildFlag >= 0) return 23;
+        if (mode == "no-memory") {
+            Console.WriteLine("# There is insufficient memory for the Java Runtime Environment to continue.");
+            Console.WriteLine("# Native memory allocation (mmap) failed to map 1937768448 bytes. Error detail: G1 virtual space");
+            return 1;
+        }
         if (mode.StartsWith("typed-")) Console.WriteLine("fixture.c(1): " + mode.Substring(6) + ": fixture diagnostic");
         if (mode == "source-drift") File.WriteAllText(Path.Combine(args[importFlag+1], ".cproject"), "UNEXPECTED_PROFILE");
         if (mode == "project-drift") File.AppendAllText(Path.Combine(args[importFlag+1], ".project"), "\n");
@@ -229,14 +235,14 @@ public class Launcher {
 
     def invoke(self, mode="success", timeout=5, allow_timeout=False, targets=None, expected_outputs=None,
                preserve_calls=False, summary=False, fallback_code_page=None, public_names=None, strict_mode=False,
-               include_link_symbols=False):
+               include_link_symbols=False, prelude="", parameters="", ci=False):
         calls = self.directory / (self._testMethodName + ".arguments")
         log = self.directory / (self._testMethodName + ".log")
         self.summary_path = self.directory / (self._testMethodName + ".summary.json")
         self.summary_path.unlink(missing_ok=True)
         targets = targets or ["a.project/HardwareDebug", "b.project/HardwareDebug"]
         code = (
-            "$ErrorActionPreference='Stop'; . " + literal(HELPER) + "; "
+            "$ErrorActionPreference='Stop'; . " + literal(HELPER) + "; " + prelude
             + ("Set-StrictMode -Version Latest; " if strict_mode else "")
             + "$result=Invoke-RxE2StudioBuild -Executable " + literal(self.executable)
             + " -WorkspacePath " + literal(self.directory / "workspace")
@@ -249,13 +255,16 @@ public class Launcher {
             + (" -IncludeUndefinedLinkSymbols" if include_link_symbols else "")
             + (" -DiagnosticFallbackCodePage " + str(fallback_code_page) if fallback_code_page is not None else "")
             + (" -PublicDiagnosticFileNames @(" + ",".join(map(literal, public_names)) + ")" if public_names else "")
-            + "; Write-Output ('RESULT=' + $result)"
+            + parameters + "; Write-Output ('RESULT=' + $result)"
         )
         if not preserve_calls:
             calls.unlink(missing_ok=True)
         environment = dict(os.environ, RXCLI_FIXTURE_OUTPUTS="|".join(map(str, expected_outputs or [])), RXCLI_FIXTURE_MODE=mode, RXCLI_FIXTURE_ARGUMENTS=str(calls),
                            RXCLI_FIXTURE_CHILD_PID=str(self.directory / (self._testMethodName + ".child-pid")),
                            RXCLI_FIXTURE_EXIT_MARKER=str(self.directory / (self._testMethodName + ".exit-marker")))
+        environment.pop("GITLAB_CI", None)
+        if ci:
+            environment["GITLAB_CI"] = "true"
         # File capture lets the harness wait for pwsh itself. The orphan fixture
         # can also inherit outer standard handles, which must not make Python's
         # own communicate() wait for the fixture grandchild to close a pipe.
@@ -287,6 +296,82 @@ public class Launcher {
             "-import", str(self.projects[0]), "-import", str(self.projects[1]),
             "-build", r"^a\.project/HardwareDebug$", "-build", r"^b\.project/HardwareDebug$",
         ])
+
+    def test_jvm_gets_a_heap_limit_and_keeps_the_options_of_the_caller(self):
+        for prelude, options in (("Remove-Item Env:JAVA_TOOL_OPTIONS -ErrorAction Ignore; ", "-Xmx2g"),
+                                 ("$env:JAVA_TOOL_OPTIONS='-Xmx3g'; ", "-Xmx2g -Xmx3g")):
+            with self.subTest(options=options):
+                result, _, log = self.invoke("jvm-options", prelude=prelude)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"JVM={options}\n", log.read_text(encoding="utf-8").replace("\r", ""))
+
+    def start_prelude(self, *free_gigabytes):
+        """A mutex of this test alone, and what Windows can still commit: one value for each look, the last one for all later ones."""
+        return ("$RxE2StudioStartMutex='Local\\rx-test-" + str(os.getpid()) + self._testMethodName + "'; "
+                "$looks=[Collections.Generic.Queue[long]]::new([long[]]@(" + ",".join(f"{value}GB" for value in free_gigabytes) + ")); "
+                "function Get-RxFreeCommitBytes { if ($looks.Count -gt 1) { $looks.Dequeue() } else { $looks.Peek() } }; "
+                "function Start-Sleep { param($Seconds) [Threading.Thread]::Sleep(10) }; ")
+
+    def test_ci_build_starts_at_once_when_the_memory_is_there(self):
+        result, calls, _ = self.invoke(ci=True, prelude=self.start_prelude(20))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RESULT=0", result.stdout)
+        self.assertNotIn("waits", result.stdout)
+        self.assertEqual(1, len(calls.read_text().splitlines()))
+
+    def test_ci_build_waits_for_the_memory_and_then_starts(self):
+        result, calls, _ = self.invoke(ci=True, prelude=self.start_prelude(3, 5.9, 6))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RESULT=0", result.stdout)
+        self.assertEqual(result.stdout.count("e2studio-cli waits: 3.0 GB of memory can still be committed, "
+                                             "and the start needs 6.0 GB."), 1)
+        self.assertEqual(1, len(calls.read_text().splitlines()))
+
+    def test_ci_build_that_waited_too_long_is_not_started(self):
+        result, calls, _ = self.invoke(ci=True, prelude=self.start_prelude(3), parameters=" -StartWaitSeconds 1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("e2studio-cli was not started: 3.0 GB of memory can still be committed", result.stderr)
+        self.assertFalse(calls.exists())
+
+    def test_build_outside_the_ci_does_not_wait(self):
+        result, calls, _ = self.invoke(prelude=self.start_prelude(3))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("waits", result.stdout)
+        self.assertEqual(1, len(calls.read_text().splitlines()))
+
+    def start_in_background(self, name, body):
+        code = "$ErrorActionPreference='Stop'; . " + literal(HELPER) + "; " + self.start_prelude(20) + body
+        return subprocess.Popen([PWSH, "-NoProfile", "-NonInteractive", "-Command", code], encoding="utf-8", errors="replace",
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+    def test_starts_take_turns_and_a_killed_build_does_not_block_the_next(self):
+        enter = "$m=Enter-RxE2StudioStart -NeedBytes 10GB -WaitSeconds 60; [Console]::WriteLine('OWNS'); "
+        for end, left_behind in (("[Threading.Thread]::Sleep(3000); Exit-RxE2StudioStart -Mutex $m", False),
+                                 ("[Threading.Thread]::Sleep(3000); [Diagnostics.Process]::GetCurrentProcess().Kill()", True)):
+            with self.subTest(left_behind=left_behind):
+                first = self.start_in_background("first", enter + end)
+                try:
+                    self.assertEqual(first.stdout.readline().strip(), "OWNS")
+                    second = self.start_in_background("second", enter + "Exit-RxE2StudioStart -Mutex $m")
+                    output, _ = second.communicate(timeout=60)
+                finally:
+                    first.communicate(timeout=60)
+                self.assertEqual(second.returncode, 0, output)
+                self.assertIn("OWNS", output)
+                self.assertIn("e2studio-cli waits: another build is starting e2 studio.", output)
+
+    def test_out_of_memory_is_named_with_its_exit_code(self):
+        result, _, _ = self.invoke("no-memory", prelude=self.start_prelude(3))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(result.stderr, r"e2studio-cli ran out of memory \(exit code 1\)\. It did not get 1\.8 GB\.\s+3\.0 GB can be")
+
+    def test_wait_limit_is_the_same_in_every_script(self):
+        import re
+        limits = {name: int(re.search(pattern, (ROOT / name).read_text(encoding="utf-8"))[1]) for name, pattern in (
+            ("tools/rx_e2studio_cli.ps1", r"\$StartWaitSeconds = (\d+)"),
+            ("tools/build_bg96_ota_candidate.py", r"(?m)^START_WAIT_SECONDS = (\d+)$"),
+            ("tools/ci/rxci_runner.py", r"(?m)^START_WAIT_SECONDS = (\d+)$"))}
+        self.assertEqual(len(set(limits.values())), 1, limits)
 
     def test_installation_without_toolchain_store(self):
         original = self.toolchain_store.read_bytes()

@@ -25,6 +25,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from rxci_runner import START_WAIT_SECONDS  # noqa: E402
 PROFILES = ("check", "build", "smoke", "full", "benchmark", "doctor")
 TOOL = "tools/ci/rxci.py"
 # The shared OIDC setup of the oss group: jobs issue GITLAB_OIDC_TOKEN and assume the
@@ -35,6 +36,8 @@ REGION = os.environ.get("AWS_DEFAULT_REGION", "ap-northeast-1")
 # The job timeout is the sum of the two, so that the wait can never use up the time of the test itself.
 LOCK_WAIT_SECONDS = 3000
 TEST_SECONDS = 2400
+# A Windows build job first waits, at most START_WAIT_SECONDS, for the memory its e2 studio needs.
+BUILD_TIMEOUT = f"{START_WAIT_SECONDS // 60 + 50} minutes"
 # On the Raspberry Pi runners, rfp-cli is a wrapper that lets one rfp-cli run at a time on the host:
 # exec flock -w 600 /var/lock/rfp-cli.lock /usr/local/bin/rfp-cli.real "$@". So one rfp-cli call there
 # can wait this long for another project's rfp-cli before its own command starts, and the limit of the
@@ -306,7 +309,7 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
     parent_builds = {name: job["resource_group"] for name, job in jobs.items() if name.startswith("build ")}
     shallow = {"GIT_STRATEGY": "fetch", "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"}
     windows = {
-        "tags": registry["runners"]["build"], "timeout": "50 minutes",
+        "tags": registry["runners"]["build"], "timeout": BUILD_TIMEOUT,
         "variables": {**shallow, **RUNNER_CLEAN_CHECKOUT,
                       "GIT_CLONE_PATH": "$CI_BUILDS_DIR/rx-$CI_PROJECT_ID/$CI_RUNNER_ID-$CI_CONCURRENT_ID",
                       "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
@@ -517,7 +520,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
             "script": [*RUNNER_PREPARE, f"python {TOOL} build {variant} --out out/{variant}"],
             "after_script": RUNNER_CLEANUP,
             "artifacts": {"when": "always", "paths": [f"out/{variant}/"], "expire_in": "3 days"},
-            "timeout": "50 minutes",
+            "timeout": BUILD_TIMEOUT,
         }
         if variant == "rx72n/compat-tls12/app":
             # Keep the TSIP header paths short for CC-RX and isolate concurrent checkouts.

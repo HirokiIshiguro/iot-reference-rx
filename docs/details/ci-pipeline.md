@@ -237,7 +237,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - RX671 の TSIP の MQTT は、専用の build を持ちません。OTA の成果物一式（`tsip-<tls>/ota`）に入っている基準のアプリを使います。
 - build の同時数は 5 本です（`tests.json` の `build_lanes`）。build を `resource_group`（`windows-ccrx-build-1`〜`-5`）に振り分けて、pipeline をまたいでも 5 本を超えないようにします。
 - 親のビルドは、使わない submodule の `Middleware/Renesas/rx-driver-package` を取得しません。ベンチマーク用のソースには含めます。
-- build の時間の上限は 50 分です。build の artifact は `out/<build の名前>/` で、3 日間残ります。
+- build の時間の上限は 80 分です。[仮想メモリの空きを待つ時間](#windows-runner-の仮想メモリ)（最長 30 分）と、build そのものの時間（50 分）の和です。build の artifact は `out/<build の名前>/` で、3 日間残ります。
 
 ### Windows Runner のディスク容量
 
@@ -247,6 +247,19 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - 各ビルドは、作業場と一時フォルダをジョブ番号入りの名前で作ります。終了時は、読み取り専用のファイルも含めて、そのジョブの作業場だけを削除します。ビルド・回収・Windows の診断ジョブのチェックアウト先は、成果物の転送後に Runner が削除します。
 - Git Bash の `/tmp` が指しているフォルダと、それを含むフォルダは、終了時にも回収でも削除しません。Git Bash は、同じ利用者の Git Bash のプロセスが 1 つも動いていない時に起動した最初のプロセスの TEMP を `/tmp` にし、Git Bash のプロセスが 1 つでも動いている間は変えません。ジョブの中で最初の Git Bash が起動すると、ジョブの一時フォルダを削除した後も `/tmp` がそこを指したまま残り、Git Bash を起動するたびに `could not find /tmp` の警告が出ます。`/tmp` の行き先は `cygpath -w /tmp` で調べ、`/tmp` がほかを指すようになった後の回収で削除します（[#272](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/272)）。
 - 取消しや Runner の停止で残った作業場は、ジョブ専用の名前に一致し、配下のファイルとフォルダの作成・更新のうち、最も新しい時刻から 6 時間以上経っている場合に回収します。コピー元の更新時刻が引き継がれても、コピー直後の作業場は回収しません。共用ソースは子パイプラインごとに保持し、`retire benchmark sources` で削除します。このジョブは、前の段の失敗でビルドが skipped になっても、ほかのビルドがソースを写す前に動かないよう、needs を使わずに `cleanup` ステージの順序で前のステージの完了を待ちます（[GitLab #496174](https://gitlab.com/gitlab-org/gitlab/-/issues/496174)）。Runner のチェックアウトは、後続のジョブも同じ場所を使うため、この回収の対象から外します。
+
+### Windows Runner の仮想メモリ
+
+build が重なると、PC の仮想メモリが足りなくなり、e² studio が起動の直後に終了することがあります（[#304](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/304)）。これを防ぐため、CI の build は、e² studio を次の順番で始めます（[`tools/rx_e2studio_cli.ps1`](../../tools/rx_e2studio_cli.ps1)）。
+
+1. ほかの build が e² studio を起動している間は、終わるまで待ちます。
+2. 確保できる仮想メモリの残りが 6 GB より少なければ、増えるまで待ちます。6 GB は、1 本の build が使う量（e² studio の 1.5 GB とリンクの 2.1 GB）に、動いているほかの build のリンクの分を加えた値です。
+3. e² studio を起動し、10 秒後に次の build に順番を渡します。
+
+- e² studio の Java のヒープは、2 GB までにします（環境変数 `JAVA_TOOL_OPTIONS` の `-Xmx2g`）。上限が無いと、起動の直後に 1 本で最大 4.3 GB を使います。手元のビルドにも効きます。
+- 待つ時間は、1 と 2 を合わせて最長 30 分です。過ぎると、残りの量をジョブのログに出して失敗します。
+- メモリ不足で e² studio が終わった時は、`e2studio-cli ran out of memory` と終了コードをジョブのログに出します。自動でのやり直しはしません。
+- 順番は、同じ PC で動くすべての pipeline で共通です。手元のビルドは待ちません。ベンチマークの project が自分のスクリプトで行うビルドは、対象外です。
 
 ### build の再利用
 

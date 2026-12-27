@@ -88,6 +88,11 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(minutes * 60, rxci.LOCK_WAIT_SECONDS + rxci.TEST_SECONDS)
         self.assertGreaterEqual(rxci.TEST_SECONDS, 2400)
 
+    def test_a_build_job_may_wait_for_memory_without_losing_build_time(self):
+        jobs, _ = rxci.child_pipeline(registry(), "build", "", 1)
+        limits = {job["timeout"] for name, job in jobs.items() if name.startswith("build ")}
+        self.assertEqual(limits, {f"{rxci.START_WAIT_SECONDS // 60 + 50} minutes"})
+
     def test_check_profile_has_no_build_and_no_test(self):
         jobs, summary = rxci.child_pipeline(registry(), "check", "", 1)
         self.assertEqual(summary["builds"], [])

@@ -228,6 +228,67 @@ function Get-RxBuildDiagnosticSummary {
     }
 }
 
+# One name for all builds of this PC, whichever account and checkout they run in.
+$RxE2StudioStartMutex = 'Global\rx-e2studio-cli-start'
+
+function Get-RxFreeCommitBytes {
+    # What Windows can still commit: RAM and page file, less what all processes have committed.
+    1KB * [long](Get-CimInstance -ClassName Win32_OperatingSystem -Property FreeVirtualMemory -ErrorAction Stop).FreeVirtualMemory
+}
+
+function Enter-RxE2StudioStart {
+    # The builds of this PC start e2 studio one at a time, and only while Windows can commit enough memory (#304).
+    # Returns the mutex that Exit-RxE2StudioStart releases.
+    param(
+        [Parameter(Mandatory = $true)][long]$NeedBytes,
+        [Parameter(Mandatory = $true)][int]$WaitSeconds
+    )
+    # Builds can run under several accounts. Create() opens an existing mutex with full access.
+    $everyone = [Security.Principal.SecurityIdentifier]::new([Security.Principal.WellKnownSidType]::WorldSid, $null)
+    $security = [Security.AccessControl.MutexSecurity]::new()
+    $security.AddAccessRule([Security.AccessControl.MutexAccessRule]::new($everyone, 'FullControl', 'Allow'))
+    $createdNew = $false
+    $mutex = [Threading.MutexAcl]::Create($false, $RxE2StudioStartMutex, [ref]$createdNew, $security)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $owned = $false
+    try {
+        foreach ($wait in @(0, $WaitSeconds)) {
+            if (-not $owned) {
+                if ($wait -gt 0) { Write-Host 'e2studio-cli waits: another build is starting e2 studio.' }
+                # A build that was killed abandons the mutex; the next one then owns it.
+                try { $owned = $mutex.WaitOne($wait * 1000) } catch [Threading.AbandonedMutexException] { $owned = $true }
+            }
+        }
+        if (-not $owned) {
+            throw "e2studio-cli was not started: other builds were starting e2 studio for $WaitSeconds seconds."
+        }
+        $told = $false
+        while (($free = Get-RxFreeCommitBytes) -lt $NeedBytes) {
+            $state = '{0:N1} GB of memory can still be committed, and the start needs {1:N1} GB' -f ($free / 1GB), ($NeedBytes / 1GB)
+            if ($clock.Elapsed.TotalSeconds -ge $WaitSeconds) {
+                throw "e2studio-cli was not started: $state. Waited $WaitSeconds seconds."
+            }
+            if (-not $told) { Write-Host "e2studio-cli waits: $state." }
+            $told = $true
+            Start-Sleep -Seconds ([Math]::Min(5, [Math]::Max(1, $WaitSeconds)))
+        }
+        if ($clock.Elapsed.TotalSeconds -ge 1) {
+            Write-Host ('e2studio-cli waited {0:N0} s for its start.' -f $clock.Elapsed.TotalSeconds)
+        }
+        return $mutex
+    } catch {
+        if ($owned) { $mutex.ReleaseMutex() }
+        $mutex.Dispose()
+        throw
+    }
+}
+
+function Exit-RxE2StudioStart {
+    param([Parameter(Mandatory = $true)][Threading.Mutex]$Mutex)
+    $Mutex.ReleaseMutex()
+    $Mutex.Dispose()
+}
+
 function Invoke-RxE2StudioBuild {
     [CmdletBinding()]
     param(
@@ -247,7 +308,11 @@ function Invoke-RxE2StudioBuild {
         # e.g. 932 for a verified Japanese native tool, never a locale-name guess.
         [ValidateRange(0, 65535)][int]$DiagnosticFallbackCodePage = 0,
         # Accepted for caller compatibility; timeouts never permit make fallback.
-        [switch]$AllowTimeoutExitCode
+        [switch]$AllowTimeoutExitCode,
+        # CI builds share one PC. Before the start, a CI build waits this long for the memory below; TimeoutSeconds does
+        # not count the wait. 6 GB: e2 studio (1.5 GB), its linker (2.1 GB) and a reserve for the linkers of other builds.
+        [ValidateRange(1, 86400)][int]$StartWaitSeconds = 1800,
+        [long]$StartNeedBytes = 6GB
     )
 
     if ($PSVersionTable.PSVersion.Major -lt 7) {
@@ -360,6 +425,7 @@ function Invoke-RxE2StudioBuild {
     [void](New-Item -ItemType Directory -Path $configurationRoot -ErrorAction Stop)
     $configuration = Join-Path $configurationRoot 'cfg'
     $configurationCleanupFailed = $false
+    $startMutex = $null
     try {
         $installedConfiguration = Join-Path (Split-Path -Parent $tool) 'configuration'
         $bundleDirectory = 'org.eclipse.equinox.simpleconfigurator'
@@ -392,12 +458,27 @@ function Invoke-RxE2StudioBuild {
         $psi.CreateNoWindow = $true
         $psi.RedirectStandardOutput = $true
         $psi.RedirectStandardError = $true
+        # Without a limit, the JVM allows itself a quarter of the RAM and commits up to 4.3 GB at its start; with this one,
+        # 1.5 GB (#304). e2studio-cli reads neither e2studio.ini nor -vmargs. An option of the caller comes last and wins.
+        $psi.Environment['JAVA_TOOL_OPTIONS'] = "-Xmx2g $($env:JAVA_TOOL_OPTIONS)".Trim()
         foreach ($argument in $arguments) { [void]$psi.ArgumentList.Add($argument) }
+        if ($env:GITLAB_CI -eq 'true') {
+            $timer.Stop()
+            $startMutex = Enter-RxE2StudioStart -NeedBytes $StartNeedBytes -WaitSeconds $StartWaitSeconds
+            $timer.Start()
+        }
         [IO.File]::AppendAllText($log, '+ e2studio-cli ' + ($arguments -join ' ') + [Environment]::NewLine, $utf8)
         Write-Host "e2studio-cli headless import/build; output: $log"
         $process = [Diagnostics.Process]::Start($psi)
         $stdout = [RxBuildOutputCapture]::ReadAsync($process.StandardOutput.BaseStream)
         $stderr = [RxBuildOutputCapture]::ReadAsync($process.StandardError.BaseStream)
+        if ($startMutex) {
+            # The JVM commits its first heap within 10 seconds. Only then can the next build see what is left.
+            [void]$process.WaitForExit([int][Math]::Min(10000, $remainingMs))
+            Exit-RxE2StudioStart -Mutex $startMutex
+            $startMutex = $null
+        }
+        $remainingMs = [Math]::Max(0, [Math]::Floor(($TimeoutSeconds * 1000.0) - $timer.Elapsed.TotalMilliseconds))
         $timedOut = -not $process.WaitForExit([int]$remainingMs)
         if ($timedOut) {
             try { $process.Kill($true) }
@@ -423,6 +504,7 @@ function Invoke-RxE2StudioBuild {
         $text = [string]::Join([Environment]::NewLine, @($stdout.Result.Text, $stderr.Result.Text))
         [IO.File]::AppendAllText($log, $text + [Environment]::NewLine, $utf8)
     } finally {
+        if ($startMutex) { Exit-RxE2StudioStart -Mutex $startMutex }
         try {
             if (Test-Path -LiteralPath $configuration -PathType Container) {
                 foreach ($equinoxLog in Get-ChildItem -LiteralPath $configuration -Filter '*.log' -File -ErrorAction Stop) {
@@ -511,6 +593,14 @@ function Invoke-RxE2StudioBuild {
         throw "e2studio-cli headless build was rejected. See $log"
     }
     if ($process.ExitCode -ne 0) {
+        # The JVM names the memory it did not get, for example "Native memory allocation (mmap) failed to map 1937768448 bytes".
+        $memory = [regex]::Match($text, '(?im)^.*(?:insufficient memory for the Java Runtime Environment|java\.lang\.OutOfMemoryError).*$')
+        if ($memory.Success) {
+            $bytes = [regex]::Match($text, '(?i)failed to (?:map|allocate|reserve|commit) (\d+) bytes').Groups[1].Value
+            $size = if ($bytes) { ' It did not get {0:N1} GB.' -f ([double]$bytes / 1GB) } else { '' }
+            throw ("e2studio-cli ran out of memory (exit code $($process.ExitCode)).$size " +
+                ('{0:N1} GB can be committed now. See {1}' -f ((Get-RxFreeCommitBytes) / 1GB), $log))
+        }
         throw "e2studio-cli failed with exit code $($process.ExitCode). See $log"
     }
     # The launcher can return zero after CC-RX/compiler/assembler/linker errors.

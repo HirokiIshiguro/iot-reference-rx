@@ -1,4 +1,5 @@
 """BG96 OTA uses the RX CLI adapter while preserving its temporary profile."""
+import contextlib
 import io
 import json
 import os
@@ -36,9 +37,27 @@ class Bg96CandidateTests(unittest.TestCase):
             self.assertEqual(command[-2:], ["-TimeoutSeconds", "7"])
             self.assertNotIn("-application", command)
             self.assertNotIn("all", command)
-            self.assertEqual(run.call_args.args[4], 37)  # original IDE budget + metadata cleanup grace
+            # original IDE budget + metadata cleanup grace + the wait for memory in the CI
+            self.assertEqual(run.call_args.args[4], 37 + builder.START_WAIT_SECONDS)
             self.assertEqual(run.call_args.kwargs["timeout_exit_code"], 124)
             self.assertIn("CLI fixture detail", log_path.read_text())
+
+    def test_failed_wrapper_reports_its_reason_not_a_timeout(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            (base / "e2studio-cli.exe").touch()
+
+            def fail(command, _cwd, log, *_args, **_kwargs):
+                log.write("e2studio-cli waited 12 s for its start.\ne2studio-cli failed with exit code 1. See x.log\n")
+                log.flush()
+                raise RuntimeError("e2studio-cli import/build timed out or stopped")
+            printed = io.StringIO()
+            with (base / "candidate.log").open("w", encoding="utf-8") as log, \
+                    mock.patch.object(builder, "run_logged", side_effect=fail), \
+                    contextlib.redirect_stdout(printed), \
+                    self.assertRaisesRegex(RuntimeError, r"^e2studio-cli failed with exit code 1\. See x\.log$"):
+                builder.run_e2studio_managed_build(base / "e2studio-cli.exe", base / "workspace", base, log, 7)
+            self.assertIn("waited 12 s", printed.getvalue())
 
     def test_console_launcher_is_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:

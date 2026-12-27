@@ -17,6 +17,7 @@ import rxci_build
 from rxci_benchmark_diagnostics import redact_text
 from rxci_peer_capture import capture_peer
 from rxci_process import logs_in_ram, run_tree
+from rxci_runner import START_WAIT_SECONDS
 
 
 CERTIFICATE = "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM"
@@ -114,7 +115,7 @@ def invoke_compile(repo, argv, *, env):
     """Show the headless wrapper and compiler output regardless of the exit status."""
     console = repo / "compile.log"
     try:
-        invoke(repo, argv, env=env, log=console)
+        invoke(repo, argv, env=env, log=console, timeout=1500 + START_WAIT_SECONDS)
     finally:
         # Local generated C headers escape the Wi-Fi passphrase as a string.
         passphrase = env.get(WIFI[1], "")
