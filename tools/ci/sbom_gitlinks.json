@@ -1,5 +1,5 @@
 {
-  "created": "2026-12-26T08:23:48Z",
+  "created": "2026-12-27T03:57:58Z",
   "repositories": {
     "github.com/amazon-freertos/pkcs11@9304ef6842d08d881ccd1daa8d3a428f3a9671ee": {
       "children": {},
@@ -1650,9 +1650,11 @@
         "release-v4.4.1.saffti-custom.4"
       ]
     },
-    "gitlab.saffti.jp/oss/import/github/infineon/wifi-host-driver@72b8cc25af893064246646708c1faf1624ff1caa": {
+    "gitlab.saffti.jp/oss/import/github/infineon/wifi-host-driver@f322d6d92fb97f32932748ed92484e3bbac8e1e1": {
       "children": {},
-      "tags": []
+      "tags": [
+        "release-v1.70.0.saffti-custom.2"
+      ]
     },
     "gitlab.saffti.jp/oss/import/github/mbed-tls/mbedtls@97f343cf519a90ccd8b2739222568bf01edb7a5a": {
       "children": {},

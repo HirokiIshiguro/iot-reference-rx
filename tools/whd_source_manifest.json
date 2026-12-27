@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "upstream_repository": "https://gitlab.saffti.jp/oss/import/github/infineon/wifi-host-driver.git",
-  "upstream_commit": "72b8cc25af893064246646708c1faf1624ff1caa",
+  "upstream_commit": "f322d6d92fb97f32932748ed92484e3bbac8e1e1",
   "origin_repository": "https://github.com/Infineon/wifi-host-driver.git",
   "origin_commit": "769c855507365e9828b02c81f1590d671f49661d",
   "modification_purpose": "CC-RX packing syntax, private SDIO command encoding, caller WLAN sleep delay override, the CC-RX F2 block size (default 512) and the optional WHD_JOIN_END_AT_FAILURE (not defined here)",
