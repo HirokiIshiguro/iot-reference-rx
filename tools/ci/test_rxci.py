@@ -88,6 +88,30 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(minutes * 60, rxci.LOCK_WAIT_SECONDS + rxci.TEST_SECONDS)
         self.assertGreaterEqual(rxci.TEST_SECONDS, 2400)
 
+    def test_a_build_job_may_wait_for_memory_without_losing_build_time(self):
+        ready = registry(["rx72n:sw:tls13:mqtt", "rx671:sw:tls13:ota", "rx671:tsip:tls13:ota", "rx671:sw:tls13:mqtt"])
+        jobs, _ = rxci.child_pipeline(ready, "build", "", 1)
+        limits = {name.removeprefix("build "): job["timeout"] for name, job in jobs.items() if name.startswith("build ")}
+        self.assertEqual(limits["rx72n/software/app"], "80 minutes")
+        self.assertEqual(limits["rx671/common"], "110 minutes")
+        ota = {limit for variant, limit in limits.items() if variant.startswith("rx671/") and variant.endswith("/ota")}
+        self.assertEqual(ota, {"170 minutes"})
+
+    def test_rx671_build_steps_allow_the_wait_of_every_e2studio_start(self):
+        import rxci_build
+
+        wait = rxci.START_WAIT_SECONDS
+        # Limits of the steps without the waits: provisioner and boot loader; boot loader and the three OTA images.
+        for variant, own in (("rx671/common", 1800 + 900), ("rx671/software-tls13/ota", 900 + 3000)):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(rxci_build, "workspace", return_value=Path(folder) / "work"), \
+                    mock.patch.object(rxci_build, "ROOT", Path(folder)), \
+                    mock.patch.object(rxci_build, "publish"), mock.patch.object(rxci_build, "cleanup"), \
+                    mock.patch.object(rxci_build, "run") as run:
+                rxci_build.build_from_source(registry(), variant, Path(folder) / "out")
+                limit = sum(call.kwargs["timeout"] for call in run.call_args_list)
+                self.assertEqual(limit, own + rxci.e2studio_starts(variant) * wait)
+
     def test_check_profile_has_no_build_and_no_test(self):
         jobs, summary = rxci.child_pipeline(registry(), "check", "", 1)
         self.assertEqual(summary["builds"], [])

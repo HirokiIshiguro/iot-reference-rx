@@ -10,6 +10,12 @@ import shutil
 import subprocess
 from pathlib import Path
 
+# StartWaitSeconds of tools/rx_e2studio_cli.ps1.
+START_WAIT_SECONDS = 1800
+# What tools/build_rx_e2studio_project.ps1 prints about e2 studio, and which of these lines are only progress.
+WRAPPER_LINES = ("e2studio-cli ", "e2 studio metadata restoration failed: ")
+WRAPPER_PROGRESS = ("e2studio-cli waits: ", "e2studio-cli waited ", "e2studio-cli headless import/build; output: ")
+
 
 def parse_version(value: str) -> tuple[int, int, int]:
     match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", value)
@@ -65,6 +71,12 @@ def run_logged(
         raise RuntimeError(f"e2studio-cli import/build timed out or stopped before a safe completed run: {' '.join(command)}")
     if result.returncode != 0:
         raise RuntimeError(f"build command failed with exit {result.returncode}: {' '.join(command)}")
+
+
+def wrapper_lines(log_path: Path) -> list[str]:
+    """What the build wrapper said about e2 studio: its waits, and why the build ended."""
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    return [line for line in text.splitlines() if line.startswith(WRAPPER_LINES)]
 
 
 def e2studio_plugin_dir(e2studio_cli: Path) -> Path | None:
@@ -195,9 +207,18 @@ def run_e2studio_managed_build(
     try:
         # Every failed CLI invocation is terminal. The later version-specific
         # direct make build is a separate planned step, never a CLI retry.
-        run_logged(command, app_dir, log, os.environ.copy(), timeout + 30,
+        # In the CI, the wrapper first waits up to START_WAIT_SECONDS for the memory e2 studio needs.
+        run_logged(command, app_dir, log, os.environ.copy(), timeout + 30 + START_WAIT_SECONDS,
                    timeout_exit_code=124)
+    except RuntimeError as error:
+        # The wrapper returns 124 for every failure of e2 studio. Its lines other than progress name the reasons.
+        reasons = [line for line in wrapper_lines(Path(log.name)) if not line.startswith(WRAPPER_PROGRESS)]
+        if not reasons:
+            raise
+        raise RuntimeError("; ".join(reasons)) from error
     finally:
+        for line in wrapper_lines(Path(log.name)):
+            print(line, flush=True)
         if managed_log.is_file():
             log.write(managed_log.read_text(encoding="utf-8", errors="replace"))
             log.flush()
