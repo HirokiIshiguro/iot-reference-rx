@@ -152,6 +152,38 @@ class SharedDependencyTests(unittest.TestCase):
         self.assertEqual(self.share(), [])
         self.assertEqual(list(self.store.glob("*/git/**/*.lock")), [])
 
+    def test_the_credentials_of_a_job_stay_out(self):
+        # As the runner: a token in the URL of the checkout, and the access settings in a file.
+        access = self.base / "access"
+        git(self.base, "config", "--file", str(access), f"url.{self.servers.as_uri()}/.insteadOf", "https://gitlab.invalid/")
+        for job, secret in (("first", "secret-one"), ("second", "secret-two")):
+            checkout = self.clone(job)
+            git(checkout, "remote", "set-url", "origin", f"https://job:{secret}@gitlab.invalid/project")
+            if job == "second":
+                self.no_servers()
+            with contextlib.redirect_stdout(io.StringIO()) as said, mock.patch.dict(os.environ):
+                rxci_sources.share(checkout, self.store, include=str(access), skip=(LEFT_OUT,))
+                settings = "\n".join(value for name, value in os.environ.items() if name.startswith("GIT_CONFIG_"))
+                self.fetch(checkout)
+            self.assertIn("https://gitlab.invalid/library", settings)
+            self.assertEqual("Fetching https://gitlab.invalid/library " in said.getvalue(), job == "first")
+            self.assertEqual("Fetching " in said.getvalue(), job == "first")
+            self.assertEqual((checkout / "relative/library.c").read_text(), "new")
+            self.assertEqual(git(checkout / "relative", "config", "--get", "remote.origin.url"),
+                             "https://gitlab.invalid/library")
+            self.assertNotIn(secret, said.getvalue() + settings)
+            for file in self.store.rglob("*"):
+                if file.is_file():
+                    self.assertNotIn(secret.encode(), file.read_bytes(), file)
+
+    def test_only_the_credentials_leave_a_url(self):
+        for url, clean in (("https://job:secret@gitlab.invalid/a/b.git", "https://gitlab.invalid/a/b.git"),
+                           ("HTTP://token@gitlab.invalid:8080/a", "HTTP://gitlab.invalid:8080/a"),
+                           ("https://gitlab.invalid/a@b.git", "https://gitlab.invalid/a@b.git"),
+                           ("ssh://git@gitlab.invalid/a.git", "ssh://git@gitlab.invalid/a.git"),
+                           ("git@gitlab.invalid:a.git", "git@gitlab.invalid:a.git")):
+            self.assertEqual(rxci_sources.without_credentials(url), clean)
+
     def test_two_jobs_fetch_a_commit_once(self):
         store = rxci_sources.Store(self.store)
         self.store.mkdir()

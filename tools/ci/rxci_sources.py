@@ -49,6 +49,11 @@ def submodules(cwd: Path, commit: str) -> list[tuple[str, str, str]]:
             if item.get("path") in pins and "url" in item and item.get("update") != "none"]
 
 
+def without_credentials(url: str) -> str:
+    """The runner can put its job token in the URL of the checkout. The user of an SSH URL is no secret and stays."""
+    return re.sub(r"^(https?://)[^/]*@", r"\1", url, flags=re.IGNORECASE)
+
+
 class Store:
     def __init__(self, folder: Path, include: str = ""):
         self.folder = folder
@@ -95,8 +100,11 @@ def share(root: Path, folder: Path, *, include: str = "", skip: tuple = ()) -> N
     top = []
     for name, _, commit in submodules(root, head):
         if name not in skip:
-            # Git has resolved a relative URL against that of the checkout.
-            top.append((name, git("config", "--get", f"submodule.{name}.url", cwd=root).strip(), commit))
+            # Git has resolved a relative URL against that of the checkout, credentials included. They would end up in the
+            # log and in the settings of use(), and give each job a copy of its own. include.path gives the access instead.
+            url = without_credentials(git("config", "--get", f"submodule.{name}.url", cwd=root).strip())
+            git("config", f"submodule.{name}.url", url, cwd=root)
+            top.append((name, url, commit))
     urls, seen, level = set(), set(), top
     with ThreadPoolExecutor(JOBS) as pool:
         while level:
