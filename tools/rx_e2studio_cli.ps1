@@ -702,7 +702,8 @@ function Initialize-RxBuildDependencies {
         $messages = & git -C $dependency @access submodule update --init --recursive --depth 1 2>&1
         if ($LASTEXITCODE -ne 0) {
             # The reason of Git is only here: the caller sees no more than the name of the dependency.
-            $messages | Select-Object -Last 20 | ForEach-Object { Write-Host "$_" }
+            $messages | Select-Object -Last 20 |
+                ForEach-Object { Write-Host ("$_" -replace '(?i)(https?://)[^/\s]*@', '$1') }
             if ($VerifyPins) { Assert-RxSubmodulePins -Repository $dependency -Access $access -Recursive }
             throw "Pinned nested dependency initialization failed: $relative"
         }

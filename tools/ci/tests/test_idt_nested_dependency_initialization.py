@@ -131,16 +131,19 @@ class IdtNestedInitializationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Dependency original sources changed before capture"):
             self.capture(source)
 
-    def test_failed_fetch_shows_the_message_of_git(self):
+    def test_failed_fetch_shows_the_message_of_git_without_credentials(self):
         source, agent, _, _ = self.nested_pin_fixture()
         self.git(agent, "submodule", "deinit", "-f", "--all")
-        # Keep no copy of the child: the update has to fetch it, and its server is gone.
+        # Without a copy of the child the update has to fetch it. Nothing listens on port 1.
         os.rename(source / ".git/modules" / AGENT_PATH / "modules", self.folder / "removed-modules")
-        os.rename(self.folder / "child-origin", self.folder / "child-gone")
+        self.git(agent, "config", "submodule.source/dependency/coreMQTT.url",
+                 "http://fixture-user:fixture-secret@127.0.0.1:1/child.git")
         output = self.initialize(source, expect_success=False)
         self.assertIn("fatal: ", output)
-        self.assertIn("child-origin", output)
-        self.assertIn("Pinned nested dependency initialization failed", output)
+        self.assertIn("http://127.0.0.1:1/child.git", output)
+        self.assertIn("source/dependency/coreMQTT", output)
+        self.assertNotIn("fixture-secret", output)
+        self.assertIn("Pinned nested dependency initialization failed: " + AGENT_PATH, output)
 
 
 if __name__ == "__main__":
