@@ -261,8 +261,10 @@ def sweep_runner(root: Path) -> None:
 
 
 @contextlib.contextmanager
-def cache_lock(folder: Path):
-    """Keep restore, replacement and eviction mutually exclusive across build lanes."""
+def cache_lock(folder: Path, timeout: float | None = CACHE_LOCK_TIMEOUT):
+    """Keep restore, replacement and eviction mutually exclusive across build lanes.
+
+    Without a timeout it waits for as long as another job has the lock. Windows takes it back from a job that ends."""
     folder.mkdir(exist_ok=True)
     plain_directory(folder)
     lock = folder / ".lock"
@@ -278,7 +280,7 @@ def cache_lock(folder: Path):
         if os.name == "nt":
             from msvcrt import LK_NBLCK, locking
 
-            deadline = time.monotonic() + CACHE_LOCK_TIMEOUT
+            deadline = time.monotonic() + (float("inf") if timeout is None else timeout)
             while True:
                 try:
                     locking(stream.fileno(), LK_NBLCK, 1)
@@ -288,7 +290,7 @@ def cache_lock(folder: Path):
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         raise TimeoutError(
-                            f"Timed out after {CACHE_LOCK_TIMEOUT}s waiting for build cache lock: {lock}"
+                            f"Timed out after {timeout}s waiting for build cache lock: {lock}"
                         ) from error
                     time.sleep(min(1, remaining))
                 else:
