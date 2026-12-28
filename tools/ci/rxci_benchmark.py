@@ -30,11 +30,11 @@ SINGLE_STREAM_PHASES = ("TCP_SINK", "TCP_SOURCE", "TLS_SINK", "TLS_SOURCE")
 
 
 def git(repo, *args, capture=False):
-    result = subprocess.run(
-        ["git", "-c", "core.longpaths=true", "-c", "core.autocrlf=false", "-C", str(repo), *args],
-        check=True, text=True, stdout=subprocess.PIPE if capture else None,
-    )
-    return result.stdout.strip("\r\n") if capture else None
+    command = ["git", "-c", "core.longpaths=true", "-c", "core.autocrlf=false", "-C", str(repo), *args]
+    if capture:
+        return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE).stdout.strip("\r\n")
+    # A fetch can stand still. run_tree() stops it then.
+    run_tree(command, check=True)
 
 
 def source_path(registry):

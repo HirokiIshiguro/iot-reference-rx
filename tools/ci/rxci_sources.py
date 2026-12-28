@@ -8,7 +8,8 @@ there yet, and Git then takes the submodules of the job from there, the nested o
 environment to replace each URL (url.<copy>.insteadOf). The checkout looks the same as before. A URL that is not in the
 store goes to its server as before.
 
-A fetch that fails is not repeated. The job ends with the error of Git.
+A fetch that fails is not repeated. The job ends with the error of Git. A fetch that stands still is stopped as a build
+is (Issue #305): the other jobs wait for its lock.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from rxci_process import run_tree
 from rxci_runner import cache_lock
 
 DEPTH = 20
@@ -82,8 +84,9 @@ class Store:
             if not present:
                 print(f"Fetching {url} {commit[:12]} (kept in {folder})", flush=True)
                 # Another job may read meanwhile: nothing may be repacked or deleted.
-                git("-c", "gc.auto=0", "-c", "maintenance.auto=false", *self.access,
-                    "fetch", "--quiet", "--depth", DEPTH, url, commit, cwd=repository, env=self.environment)
+                run_tree(["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", *self.access,
+                          "fetch", "--quiet", "--depth", str(DEPTH), url, commit],
+                         cwd=repository, env=self.environment, check=True)
             git("update-ref", f"refs/heads/pin-{commit}", commit, cwd=repository)
             git("symbolic-ref", "HEAD", f"refs/heads/pin-{commit}", cwd=repository)
             git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=repository)

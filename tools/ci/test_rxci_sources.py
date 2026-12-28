@@ -3,6 +3,7 @@ import contextlib
 import io
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import rxci_build  # noqa: E402
+import rxci_process  # noqa: E402
 import rxci_sources  # noqa: E402
 
 LEFT_OUT = "Middleware/FreeRTOS/coreHTTP"
@@ -130,16 +132,16 @@ class SharedDependencyTests(unittest.TestCase):
 
     def test_a_server_that_does_not_answer_fails_the_job_at_once(self):
         self.no_servers()
-        run = subprocess.run
         fetches = []
 
-        def count(command, *arguments, **options):
-            fetches.extend([command] if "fetch" in command else [])
-            return run(command, *arguments, **{**options, "stderr": subprocess.DEVNULL})
+        def count(command, **options):
+            fetches.append(command)
+            return rxci_process.run_tree(command, **options, stderr=subprocess.DEVNULL)
 
-        with mock.patch.object(rxci_sources.subprocess, "run", side_effect=count), \
+        with mock.patch.object(rxci_sources, "run_tree", side_effect=count), \
                 self.assertRaises(subprocess.CalledProcessError):
             self.share()
+        self.assertTrue(fetches)
         self.assertEqual(len(fetches), len({tuple(command) for command in fetches}))
         self.assertEqual(os.environ["GIT_CONFIG_COUNT"], "1")
 
@@ -203,6 +205,51 @@ class SharedDependencyTests(unittest.TestCase):
                 job.join()
         self.assertEqual(errors, [])
         self.assertEqual(said.getvalue().count("Fetching "), 1)
+
+    @unittest.skipUnless(os.name == "nt", "Only the builds on Windows are watched")
+    def test_a_fetch_that_stands_still_leaves_the_lock_to_the_next_job(self):
+        self.store.mkdir()
+        server = socket.create_server(("127.0.0.1", 0))     # It takes the request and never answers.
+        self.addCleanup(server.close)
+        server.settimeout(60)
+        url = f"git://127.0.0.1:{server.getsockname()[1]}/library"
+        # The next job reaches the same URL at a server that answers.
+        access = self.base / "access"
+        git(self.base, "config", "--file", str(access), f"url.{(self.servers / 'library').as_uri()}.insteadOf", url)
+        watched, connected, results = threading.Event(), threading.Event(), {}
+
+        class AfterTheRequest(rxci_process.Standstill):
+            """On a busy PC, Git can take longer to get there than the few seconds that this test waits."""
+
+            def __init__(self):
+                super().__init__()
+                watched.set()
+
+            def step(self, cpu, transfers):
+                return connected.is_set() and super().step(cpu, transfers)
+
+        def keep(job, store):
+            try:
+                store.keep(url, self.new)
+                results[job] = "done"
+            except Exception as error:  # noqa: BLE001 - shown by the assertion below
+                results[job] = type(error).__name__
+
+        first = threading.Thread(target=keep, args=("first", rxci_sources.Store(self.store)), daemon=True)
+        second = threading.Thread(target=keep, args=("second", rxci_sources.Store(self.store, str(access))), daemon=True)
+        with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(rxci_process, "CHECK_SECONDS", 0.3), \
+                mock.patch.object(rxci_process, "Standstill", AfterTheRequest):
+            # Only the first job gets the short limit: a watch reads it when it starts.
+            with mock.patch.object(rxci_process, "STILL_SECONDS", 3):
+                first.start()
+                connection, _ = server.accept()
+                self.assertTrue(watched.wait(60))
+            with connection:
+                second.start()
+                connected.set()
+                first.join(60)
+                second.join(60)
+        self.assertEqual(results, {"first": "StoodStill", "second": "done"})
 
 
 if __name__ == "__main__":
