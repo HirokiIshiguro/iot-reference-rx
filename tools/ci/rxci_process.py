@@ -1,9 +1,13 @@
-"""Run one command of the CI and leave none of its descendants behind (Issue #264).
+"""Run one command of the CI, leave none of its descendants behind (Issue #264), and stop it only when it hangs.
 
 subprocess.run() stops only the direct child at a timeout. On Windows the e2 studio
 started below that child kept running and held the build folder open, so the next jobs
 of the runner could not delete it. There the command runs in a Job Object that ends
 together with this function, and also when this Python process itself is stopped.
+
+A busy PC takes longer for every build. Limits on the time of the steps stopped builds that were going on (Issue
+#305), so on Windows a command without a timeout is watched: it ends when it and all it started stand still. The
+limit of the CI job is left for a command that loops for ever.
 """
 from __future__ import annotations
 
@@ -20,11 +24,63 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "idt"))
 import windows_build_job as windows_job  # noqa: E402
+from rxci_runner import START_WAIT_SECONDS  # noqa: E402
 
+# Longer than a build may wait for the memory of the PC without a sign of life.
+STILL_SECONDS = START_WAIT_SECONDS + 900
+CHECK_SECONDS = 5
+# An idle Java VM uses some CPU time too. A build that goes on uses more than this share of one CPU, or reads or writes.
+IDLE_CPU = 0.01
 CREATE_SUSPENDED = 0x00000004
 RAM = Path("/dev/shm")
 # Options that name a log file of a UART tool. A tool that only reads its --log gets the same content.
 LOG_OPTIONS = ("--output-log", "--raw-log", "--log")
+
+
+class StoodStill(RuntimeError):
+    """The command was stopped because nothing happened any more."""
+
+
+class BasicAndIoAccounting(ctypes.Structure):
+    _fields_ = [("basic", windows_job.Accounting), ("io", windows_job.IoCounters)]
+
+
+def _used(kernel, job) -> tuple[float, int]:
+    """The CPU time in seconds and the number of reads and writes of a job, with the processes that have ended."""
+    info = BasicAndIoAccounting()
+    windows_job._checked(kernel.QueryInformationJobObject(job, 8, ctypes.byref(info), ctypes.sizeof(info), None))
+    return (info.basic.total_user + info.basic.total_kernel) / 1e7, info.io.read_ops + info.io.write_ops
+
+
+class Standstill:
+    """Whether a command stands still. step() is called every CHECK_SECONDS.
+
+    It counts its calls and does not look at the clock: while the PC is too busy to run this program, no time passes.
+    """
+
+    def __init__(self):
+        self.steps = STILL_SECONDS / CHECK_SECONDS
+        self.cpu_needed = STILL_SECONDS * IDLE_CPU
+        self.waited = 0
+        self.last = None
+
+    def step(self, cpu: float, transfers: int) -> bool:
+        if self.last is None or transfers != self.last[1] or cpu - self.last[0] >= self.cpu_needed:
+            self.last = (cpu, transfers)
+            self.waited = 0
+            return False
+        self.waited += 1
+        return self.waited >= self.steps
+
+
+def _wait(kernel, job, process) -> int:
+    watch = Standstill()
+    while True:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            return process.wait(timeout=CHECK_SECONDS)
+        if watch.step(*_used(kernel, job)):
+            # The command is not named here: its arguments can be private.
+            raise StoodStill(f"Stopped: no read, no write and next to no CPU time for {STILL_SECONDS / 60:g} minutes")
 
 
 @contextlib.contextmanager
@@ -85,7 +141,11 @@ def logs_in_ram(command: list, log: Path):
 
 def run_tree(command: list, *, timeout: float | None = None, check: bool = False, pass_fds=(),
              **options) -> subprocess.CompletedProcess:
-    """subprocess.run() without captured output; on Windows it also stops every descendant."""
+    """subprocess.run() without captured output.
+
+    On Windows it also stops every descendant. Without a timeout, StoodStill ends a command that hangs. The command
+    runs below the normal priority, and so does all it starts: the PC also serves its user and jobs with a board.
+    """
     if os.name != "nt":
         return subprocess.run(command, timeout=timeout, check=check, pass_fds=pass_fds, **options)
     kernel = windows_job._kernel()
@@ -95,13 +155,14 @@ def run_tree(command: list, *, timeout: float | None = None, check: bool = False
         limits.basic.flags = 0x00002000  # KILL_ON_JOB_CLOSE
         windows_job._checked(kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)))
         # Suspended until it is in the job: a child started before that would stay outside.
-        process = subprocess.Popen(command, creationflags=CREATE_SUSPENDED, **options)
+        process = subprocess.Popen(command, **options,
+                                   creationflags=CREATE_SUSPENDED | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
         try:
             handle = ctypes.c_void_p(int(process._handle))
             windows_job._checked(kernel.AssignProcessToJobObject(job, handle))
             if status := ctypes.WinDLL("ntdll").NtResumeProcess(handle):
                 raise OSError(f"NtResumeProcess failed (0x{status & 0xffffffff:08x})")
-            code = process.wait(timeout=timeout)
+            code = _wait(kernel, job, process) if timeout is None else process.wait(timeout=timeout)
         finally:
             process.kill()  # Needed only when the process did not get into the job.
             windows_job._checked(kernel.TerminateJobObject(job, 1))

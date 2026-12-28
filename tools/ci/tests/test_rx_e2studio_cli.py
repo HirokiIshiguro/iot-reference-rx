@@ -369,7 +369,6 @@ public class Launcher {
         import re
         limits = {name: int(re.search(pattern, (ROOT / name).read_text(encoding="utf-8"))[1]) for name, pattern in (
             ("tools/rx_e2studio_cli.ps1", r"\$StartWaitSeconds = (\d+)"),
-            ("tools/build_bg96_ota_candidate.py", r"(?m)^START_WAIT_SECONDS = (\d+)$"),
             ("tools/ci/rxci_runner.py", r"(?m)^START_WAIT_SECONDS = (\d+)$"))}
         self.assertEqual(len(set(limits.values())), 1, limits)
 
@@ -695,6 +694,12 @@ public class Launcher {
         self.assertEqual(len(calls.read_text().splitlines()), 1)
         self.assertIn("RAW_TOOL_OUTPUT_SENTINEL", log.read_text(encoding="utf-8"))
         self.assertNotIn("RAW_TOOL_OUTPUT_SENTINEL", result.stdout + result.stderr)
+
+    def test_the_ci_has_no_time_limit(self):
+        # tools/ci/rxci_process.py stops a build that stands still. The fixture takes longer than this limit.
+        result, _, _ = self.invoke("delay", timeout=1, ci=True, prelude=self.start_prelude(20))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RESULT=0", result.stdout)
 
     @contextmanager
     def fixture_child(self):

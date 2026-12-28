@@ -71,7 +71,7 @@ class Store:
         folder = self.copy(url)
         repository = folder / "git"
         # The other jobs wait here for the one that fetches, however long that takes.
-        with cache_lock(folder, timeout=None):
+        with cache_lock(folder):
             if repository.is_dir():
                 # Nobody else writes here now: a lock file is from a job that was stopped.
                 for lock in [*repository.glob("*.lock"), *repository.glob("refs/**/*.lock")]:

@@ -37,10 +37,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from rxci_process import run_tree
+from rxci_process import StoodStill, run_tree
 import rxci_sources
-from rxci_runner import (CACHE_KEY, CACHE_MAX_BYTES, START_WAIT_SECONDS, WORKSPACE_ROOT, cache_lock, cleanup, is_link,
-                         job_workspace, remove_directory, tree_bytes)
+from rxci_runner import (CACHE_KEY, CACHE_MAX_BYTES, WORKSPACE_ROOT, cache_lock, cleanup, is_link, job_workspace,
+                         remove_directory, tree_bytes)
 
 ROOT = Path(__file__).resolve().parents[2]
 SIGNING_KEY = ROOT / "sample_keys" / "secp256r1.privatekey"
@@ -69,9 +69,9 @@ NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxc
                     "tools/verify_ota_aws_state.py")
 
 
-def run(command: list, *, timeout: int, env: dict | None = None) -> None:
+def run(command: list, *, env: dict | None = None) -> None:
     print("+ " + " ".join(str(part) for part in command), flush=True)
-    run_tree([str(part) for part in command], cwd=ROOT, check=True, timeout=timeout, env=env)
+    run_tree([str(part) for part in command], cwd=ROOT, check=True, env=env)
 
 
 def workspace(registry: dict, name: str) -> Path:
@@ -95,8 +95,7 @@ def init_nested_dependencies(root: Path = ROOT, *, verify: bool = False) -> None
         "Initialize-RxBuildDependencies -ProjectRoot $env:RXCI_DEPENDENCY_ROOT "
         "-GitConfigInclude $env:RXCI_DEPENDENCY_INCLUDE"
     )
-    run(["pwsh", "-NoProfile", "-Command", command + (" -VerifyPins" if verify else "")],
-        timeout=900, env=env)
+    run(["pwsh", "-NoProfile", "-Command", command + (" -VerifyPins" if verify else "")], env=env)
 
 
 def keep_logs(folder: Path, out: Path) -> None:
@@ -174,7 +173,7 @@ def build_rx671_bootloader(registry: dict, work: Path) -> Path:
          "-E2Studio", cli,
          # The build script accepts only this workspace name below the workspace root.
          "-Workspace", work / "e2ws_iot_ref_rx671_bootloader_2026_04_2",
-         "-LogFile", work / "bootloader_build.log", "-Python", sys.executable], timeout=900 + START_WAIT_SECONDS)
+         "-LogFile", work / "bootloader_build.log", "-Python", sys.executable])
     return ROOT / "Projects" / "boot_loader_rx671_ek" / "e2studio_ccrx" / "HardwareDebug" / "boot_loader_rx671_ek.mot"
 
 
@@ -189,7 +188,7 @@ def build_common(registry: dict, board: str, out: Path) -> None:
     try:
         run([sys.executable, "tools/idt/prepare_public_signer.py", "--source", ROOT, "--target", target,
              "--output", public, "--workspace", work / "e2ws", "--python", sys.executable,
-             "--signing-key", SIGNING_KEY], timeout=1800 + START_WAIT_SECONDS)
+             "--signing-key", SIGNING_KEY])
         publish(out, {name: public / name for name in (
             "public_signer_provisioner.mot", "signer.crt.pem", "signer.pub.pem")})
         if board == "rx671":
@@ -214,7 +213,7 @@ def build_rx72n_ota(registry: dict, backend: str, tls: str, out: Path) -> None:
              "--output-prefix", work / "candidate", "--signing-key", SIGNING_KEY, "--e2studio-cli", cli,
              "--workspace", work / "e2ws", "--tls-backend", backend,
              *tls_arguments(backend, tls, "--require-tls-version"),
-             "--code-sign-cert-out", work / "codesign_cert.pem"], timeout=1800 + START_WAIT_SECONDS)
+             "--code-sign-cert-out", work / "codesign_cert.pem"])
         publish(out, {"candidate.rsu": work / "candidate.rsu", "codesign_cert.pem": work / "codesign_cert.pem"})
     finally:
         cleanup(work)
@@ -236,12 +235,12 @@ def build_rx65n_app(registry: dict, backend: str, tls: str, kind: str, out: Path
                  if kind == "fleet" else [])
         run(["pwsh", "-NoProfile", "-File", script, "-ProjectRoot", ROOT,
              "-E2Studio", cli, "-Workspace", work, "-LogFile", log,
-             "-TlsBackend", backend, *tls_arguments(backend, tls, "-RequireTlsVersion"), *extra], timeout=2400 + START_WAIT_SECONDS)
+             "-TlsBackend", backend, *tls_arguments(backend, tls, "-RequireTlsVersion"), *extra])
         run([sys.executable, "tools/shift_srec_addresses.py", "--input", boot, "--output", boot_bank1,
              "--range-start", "0xFFFF0000", "--range-end", "0xFFFFFFFF", "--shift=-0x100000",
-             "--drop-out-of-range"], timeout=120)
+             "--drop-out-of-range"])
         run([sys.executable, "tools/create_bg96_rsu.py", "--mot", app_mot, "--key", SIGNING_KEY,
-             "--output", rsu], timeout=120)
+             "--output", rsu])
         publish(out, {"app.rsu": rsu, "bootloader.mot": boot, "bootloader_bank1.mot": boot_bank1})
     finally:
         if log.is_file():
@@ -269,8 +268,7 @@ def build_rx671_ota(registry: dict, tls: str, out: Path, backend: str = "softwar
              "--candidate-version", board["ota_candidate_version"],
              "--tls-backend", backend, "--tls-version", "TLSv1.3" if tls == "tls13" else "TLSv1.2", "--e2studio", cli,
              "--workspace-root", work / "e2ws", "--signing-key", SIGNING_KEY,
-             "--e2studio-timeout-seconds", "1200"],
-            timeout=3000 + 3 * START_WAIT_SECONDS)      # provisioner, baseline and candidate
+             "--e2studio-timeout-seconds", "1200"])      # provisioner, baseline and candidate
         publish(out, {
             "provisioner.mot": bundle / "provisioner" / f"{project}.mot",
             "bootloader.mot": bundle / "bootloader" / "boot_loader_rx671_ek.mot",
@@ -327,7 +325,7 @@ def build_rx65n_ota(registry: dict, backend: str, tls: str, out: Path) -> None:
              "--app-dir", f"Projects/{project}/e2studio_ccrx", "--version", version, "--output-dir", work / "out",
              "--signing-key", SIGNING_KEY, "--e2studio-cli", cli, "--workspace", work / "e2ws",
              "--e2studio-timeout", "1800", "--tls-backend", backend,
-             *tls_arguments(backend, tls, "--require-tls-version")], timeout=2400 + START_WAIT_SECONDS)
+             *tls_arguments(backend, tls, "--require-tls-version")])
         publish(out, {"candidate_payload.bin": work / "out" / f"bg96_{token}_ota_payload.bin",
                       "candidate_payload.sig.der": work / "out" / f"bg96_{token}_ota_payload.sig.der",
                       "codesign_cert.pem": work / "out" / "bg96_ota_codesign_cert.pem"})
@@ -382,12 +380,12 @@ def build_rx671_app(registry: dict, backend: str, tls: str, kind: str, out: Path
         command += ["-RequireTlsVersion", "TLSv1.3"]
     try:
         try:
-            run(command, timeout=1500 + START_WAIT_SECONDS, env=build_env)
-        except subprocess.CalledProcessError:
+            run(command, env=build_env)
+        except (subprocess.CalledProcessError, StoodStill):
             report_build_failure(log)
             raise
         run([sys.executable, "tools/build_rx671_fwup_v2_rsu.py", "--mot", mot, "--key", SIGNING_KEY,
-             "--output", rsu], timeout=120)
+             "--output", rsu])
         out.mkdir(parents=True, exist_ok=True)
         encrypt_file(rsu, out / "app.rsu.enc", key)
         print(f"  {out / 'app.rsu.enc'}  (encrypted, {rsu.stat().st_size} bytes of firmware)")
@@ -421,17 +419,17 @@ def build_rx72n_app(registry: dict, backend: str, tls: str, kind: str, out: Path
         run(["pwsh", "-NoProfile", "-File", script, "-ProjectRoot", ROOT,
              "-E2Studio", cli, "-Workspace", work, "-LogFile", log, "-E2StudioTimeoutSeconds", "1200",
              "-TlsBackend", backend, *tls_arguments(backend, tls, "-RequireTlsVersion"), *extra,
-             *(["-ApplicationOnly"] if shared_boot else [])], timeout=1500 + START_WAIT_SECONDS)
+             *(["-ApplicationOnly"] if shared_boot else [])])
         if shared_boot:
             boot = Path(shared_boot) / "bootloader.mot"
             boot_bank1 = boot.with_name("bootloader_bank1.mot")
         else:
             run([sys.executable, "tools/shift_srec_addresses.py", "--input", boot, "--output", boot_bank1,
                  "--range-start", "0xFFE00000", "--range-end", "0xFFFFFFFF", "--shift=-0x200000",
-                 "--drop-out-of-range"], timeout=120)
+                 "--drop-out-of-range"])
         run([sys.executable, "tools/build_fwup_v2_rsu.py", "--mot", app_mot,
              "--prm", "tools/fwup/rx72n_envision_kit_dual_bank.prm.csv", "--key", SIGNING_KEY,
-             "--output", rsu], timeout=120)
+             "--output", rsu])
         publish(out, {"app.rsu": rsu, "bootloader.mot": boot, "bootloader_bank1.mot": boot_bank1})
     finally:
         if log.is_file():
@@ -539,7 +537,7 @@ def fetch_source_dependencies(root: Path, *, depth: int, skip: tuple = ()) -> No
     for name in skip:
         options += ["-c", f"submodule.{name}.update=none"]
     run(["git", "-C", root, *options, "submodule", "update", "--init",
-         "--depth", depth, "--jobs", "8"], timeout=1500)
+         "--depth", depth, "--jobs", "8"])
 
 
 def build(registry: dict, variant: str, out: Path) -> None:

@@ -20,6 +20,8 @@ $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "rx_e2studio_cli.ps1")
 Set-StrictMode -Version Latest
 
+# As in Invoke-RxE2StudioBuild: the CI has no limit on the time of a build that goes on (#305).
+if ($env:GITLAB_CI -eq 'true') { $E2StudioTimeoutSeconds = 2147483 }
 $projectRoot = (Resolve-Path $ProjectRoot).Path
 Initialize-RxBuildDependencies -ProjectRoot $projectRoot
 Assert-RxCommonKernel -ProjectRoot $projectRoot

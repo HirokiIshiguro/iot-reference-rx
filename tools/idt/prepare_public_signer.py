@@ -59,7 +59,8 @@ class SourceVerificationError(RuntimeError):
 def _verify_git(source, environment, step, *arguments):
     try:
         result = subprocess.run(["git", "--no-optional-locks", "-c", "safe.directory="+str(source),
-                                 "-C", str(source), *arguments], capture_output=True, timeout=30, env=environment)
+                                 "-C", str(source), *arguments], capture_output=True,
+                                timeout=producer.time_limit(30), env=environment)
     except subprocess.TimeoutExpired:
         raise SourceVerificationError(f"Git source verification exceeded 30 seconds ({step})") from None
     if result.returncode:
@@ -177,7 +178,7 @@ def prepare(source: Path, target_id: str, output: Path, workspace: Path, python:
                    "--key", str(key_path), "--out", str(output/"signer.crt.pem")]
         with (output/"signer-tool-private.log").open("wb") as log:
             result = subprocess.run(command, cwd=source, stdout=log, stderr=subprocess.STDOUT,
-                                    env=producer.isolated_environment(environment), timeout=90)
+                                    env=producer.isolated_environment(environment), timeout=producer.time_limit(90))
         if result.returncode:
             raise RuntimeError("Public signer certificate tool failed; private logs are retained")
         paths = {variable: str(_file(output/filename)) for filename, variable in controller.ENVIRONMENT_INPUTS.items()}

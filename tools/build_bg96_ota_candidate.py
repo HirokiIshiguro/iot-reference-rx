@@ -10,8 +10,6 @@ import shutil
 import subprocess
 from pathlib import Path
 
-# StartWaitSeconds of tools/rx_e2studio_cli.ps1.
-START_WAIT_SECONDS = 1800
 # What tools/build_rx_e2studio_project.ps1 prints about e2 studio, and which of these lines are only progress.
 WRAPPER_LINES = ("e2studio-cli ", "e2 studio metadata restoration failed: ")
 WRAPPER_PROGRESS = ("e2studio-cli waits: ", "e2studio-cli waited ", "e2studio-cli headless import/build; output: ")
@@ -56,6 +54,9 @@ def run_logged(
     print("+ " + " ".join(command))
     log.write("+ " + " ".join(command) + "\n")
     log.flush()
+    # A busy PC takes longer for every build. In the CI, only a build that stands still is stopped (#305):
+    # tools/ci/rxci_process.py watches it.
+    limit = None if os.environ.get("GITLAB_CI") == "true" else timeout
     try:
         result = subprocess.run(
             command,
@@ -63,7 +64,7 @@ def run_logged(
             stdout=log,
             stderr=subprocess.STDOUT,
             env=env,
-            timeout=timeout,
+            timeout=limit,
         )
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"build command timed out after {timeout} seconds: {' '.join(command)}") from exc
@@ -207,9 +208,7 @@ def run_e2studio_managed_build(
     try:
         # Every failed CLI invocation is terminal. The later version-specific
         # direct make build is a separate planned step, never a CLI retry.
-        # In the CI, the wrapper first waits up to START_WAIT_SECONDS for the memory e2 studio needs.
-        run_logged(command, app_dir, log, os.environ.copy(), timeout + 30 + START_WAIT_SECONDS,
-                   timeout_exit_code=124)
+        run_logged(command, app_dir, log, os.environ.copy(), timeout + 30, timeout_exit_code=124)
     except RuntimeError as error:
         # The wrapper returns 124 for every failure of e2 studio. Its lines other than progress name the reasons.
         reasons = [line for line in wrapper_lines(Path(log.name)) if not line.startswith(WRAPPER_PROGRESS)]

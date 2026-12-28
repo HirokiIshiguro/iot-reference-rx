@@ -16,10 +16,9 @@ import time
 
 MIN_FREE_BYTES = 50_000_000_000
 CACHE_MAX_BYTES = 2_000_000_000
-CACHE_LOCK_TIMEOUT = 600
 STALE_SECONDS = 6 * 60 * 60
 # Before each start of e2 studio, a CI build waits this long, at most, until the PC has the memory for it
-# (StartWaitSeconds of tools/rx_e2studio_cli.ps1). The limits of the build scripts and of the build jobs come on top.
+# (StartWaitSeconds of tools/rx_e2studio_cli.ps1).
 START_WAIT_SECONDS = 1800
 # The CI-owned roots below the Windows runner's builds_dir are defined once in tests.json.
 _REGISTRY = json.loads((Path(__file__).resolve().parent / "tests.json").read_text(encoding="utf-8"))
@@ -261,10 +260,10 @@ def sweep_runner(root: Path) -> None:
 
 
 @contextlib.contextmanager
-def cache_lock(folder: Path, timeout: float | None = CACHE_LOCK_TIMEOUT):
+def cache_lock(folder: Path):
     """Keep restore, replacement and eviction mutually exclusive across build lanes.
 
-    Without a timeout it waits for as long as another job has the lock. Windows takes it back from a job that ends."""
+    It waits for as long as another job has the lock. Windows takes it back from a job that ends."""
     folder.mkdir(exist_ok=True)
     plain_directory(folder)
     lock = folder / ".lock"
@@ -280,19 +279,13 @@ def cache_lock(folder: Path, timeout: float | None = CACHE_LOCK_TIMEOUT):
         if os.name == "nt":
             from msvcrt import LK_NBLCK, locking
 
-            deadline = time.monotonic() + (float("inf") if timeout is None else timeout)
             while True:
                 try:
                     locking(stream.fileno(), LK_NBLCK, 1)
                 except OSError as error:
                     if error.errno != errno.EACCES:
                         raise
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise TimeoutError(
-                            f"Timed out after {timeout}s waiting for build cache lock: {lock}"
-                        ) from error
-                    time.sleep(min(1, remaining))
+                    time.sleep(1)
                 else:
                     break
         else:
