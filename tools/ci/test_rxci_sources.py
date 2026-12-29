@@ -44,7 +44,7 @@ class SharedDependencyTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         self.base = Path(os.path.realpath(folder.name))
-        self.store = self.base / "store"
+        self.store = self.base / "rxci-sources"     # as fetch_source_dependencies() names it on the Windows runner
         self.servers = self.base / "servers"
         for name in ("nested", "unused", "library", "project"):
             (self.servers / name).mkdir(parents=True)
@@ -68,6 +68,7 @@ class SharedDependencyTests(unittest.TestCase):
         # The jobs have settings of their own in these variables.
         environment.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.autocrlf", GIT_CONFIG_VALUE_0="false")
         for patcher in (mock.patch.dict(os.environ, environment, clear=True),
+                        mock.patch.object(rxci_build, "WORKSPACE_ROOT", self.base),
                         mock.patch.object(rxci_build, "dependency_include", return_value="")):
             patcher.start()
             self.addCleanup(patcher.stop)
