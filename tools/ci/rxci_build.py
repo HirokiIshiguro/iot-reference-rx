@@ -38,8 +38,9 @@ import sys
 from pathlib import Path
 
 from rxci_process import run_tree
-from rxci_runner import (CACHE_KEY, CACHE_MAX_BYTES, START_WAIT_SECONDS, cache_lock, cleanup, is_link, job_workspace,
-                         remove_directory, tree_bytes)
+import rxci_sources
+from rxci_runner import (CACHE_KEY, CACHE_MAX_BYTES, START_WAIT_SECONDS, WORKSPACE_ROOT, cache_lock, cleanup, is_link,
+                         job_workspace, remove_directory, tree_bytes)
 
 ROOT = Path(__file__).resolve().parents[2]
 SIGNING_KEY = ROOT / "sample_keys" / "secp256r1.privatekey"
@@ -52,7 +53,7 @@ NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxc
                     "tools/ci/tests.json", "tools/ci/requirements.txt", "tools/ci/tests/",
                     # Benchmarks, unit tests, and how a job uses its runner.
                     "tools/ci/rxci_benchmark", "tools/ci/rxci_peer_capture.py", "tools/ci/capture_rx671_peer.sh",
-                    "tools/ci/test_rx", "tools/ci/rxci_runner.py", "tools/ci/rxci_process.py",
+                    "tools/ci/test_rx", "tools/ci/rxci_runner.py", "tools/ci/rxci_process.py", "tools/ci/rxci_sources.py",
                     "sbom.spdx", "tools/ci/generate_sbom.py", "tools/ci/sbom_gitlinks.json",
                     # Tools that no build calls.
                     "tools/ci/check_rx72n_tsip_driver.py", "tools/ci/cleanup_rx671_fleet_runtime.py",
@@ -511,8 +512,14 @@ def trim_cache(folder: Path) -> None:
             retained += 1
 
 
-# 726 MiB that no build of this project reads (Issue #285). Benchmarks 146 and 190 use it.
-UNUSED_DEPENDENCIES = ("Middleware/Renesas/rx-driver-package",)
+# No build of this project reads them (Issues #285 and #306): the filters of every e2 studio project leave the libraries
+# out, and only the IDT tests use Test/. Benchmarks 146 and 190 use rx-driver-package (726 MiB).
+UNUSED_DEPENDENCIES = ("Middleware/Renesas/rx-driver-package",
+                       "Middleware/AWS/Device-Defender-for-AWS-IoT-embedded-sdk",
+                       "Middleware/AWS/Device-Shadow-for-AWS-IoT-embedded-sdk",
+                       "Middleware/AWS/SigV4-for-AWS-IoT-embedded-sdk",
+                       "Middleware/FreeRTOS/coreHTTP", "Middleware/FreeRTOS/coreSNTP",
+                       "Test/FreeRTOS-Libraries-Integration-Tests", "Test/Unity")
 
 
 def fetch_dependencies() -> None:
@@ -525,6 +532,9 @@ def fetch_dependencies() -> None:
 def fetch_source_dependencies(root: Path, *, depth: int, skip: tuple = ()) -> None:
     """Fetch the parent's top-level gitlinks without recursing into them."""
     include = dependency_include()
+    if os.environ.get("CI") and os.name == "nt":
+        # The jobs of the Windows runner share one copy. Git takes the nested submodules from there too.
+        rxci_sources.share(root, WORKSPACE_ROOT / "rxci-sources", include=include, skip=skip)
     options = ["-c", f"include.path={include}"] if include else []
     for name in skip:
         options += ["-c", f"submodule.{name}.update=none"]

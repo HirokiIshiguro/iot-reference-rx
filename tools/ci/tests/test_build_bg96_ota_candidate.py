@@ -87,7 +87,9 @@ class Bg96CandidateTests(unittest.TestCase):
         self.assertEqual(self.failure_of(*progress, failed, restoration), f"{failed}; {restoration}")
 
     def test_every_progress_line_of_the_wrapper_is_known(self):
-        helper = (ROOT / "tools/rx_e2studio_cli.ps1").read_text(encoding="utf-8")
+        # The wrapper fetches no dependencies, so it prints nothing of the function that does.
+        self.assertNotIn("Initialize-RxBuildDependencies", WRAPPER.read_text(encoding="utf-8"))
+        helper, _ = (ROOT / "tools/rx_e2studio_cli.ps1").read_text(encoding="utf-8").split("function Initialize-RxBuildDependencies ")
         printed = re.findall(r"""Write-Host \(?['"](e2studio-cli [^'"]*)""", helper)
         self.assertEqual(len(printed), helper.count("Write-Host"))
         for line in printed:

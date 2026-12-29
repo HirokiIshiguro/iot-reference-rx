@@ -37,7 +37,11 @@ class FetchTests(unittest.TestCase):
         git(project, "commit", "-qm", "project")
         git(base, "clone", "-q", project.as_uri(), str(self.checkout))
         allow = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow", "GIT_CONFIG_VALUE_0": "always"}
+        # On Windows, fetch_dependencies() keeps the submodules there. The jobs of the runner use the real folder.
+        workspace = base / "ws"
+        workspace.mkdir()
         for patcher in (mock.patch.dict(os.environ, allow), mock.patch.object(rxci_build, "ROOT", self.checkout),
+                        mock.patch.object(rxci_build, "WORKSPACE_ROOT", workspace),
                         mock.patch.object(rxci_build, "dependency_include", return_value="")):
             patcher.start()
             self.addCleanup(patcher.stop)

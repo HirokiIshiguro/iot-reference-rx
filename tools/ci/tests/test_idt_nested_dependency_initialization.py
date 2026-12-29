@@ -92,13 +92,14 @@ class IdtNestedInitializationTests(unittest.TestCase):
         self.git(source, "config", "include.path", str(policy))
         return source, agent, parent_b, child_b
 
-    def initialize(self, source):
+    def initialize(self, source, expect_success=True):
         harness = self.folder / "initialize.ps1"
         harness.write_text("$ErrorActionPreference='Stop'\n. " + ps_quote(CLI) +
             "\nInitialize-RxBuildDependencies -ProjectRoot " + ps_quote(source) + "\n", encoding="utf-8")
         result = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-File", str(harness)],
             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=(120 if os.name == "nt" else 40))
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.returncode == 0, expect_success, result.stdout + result.stderr)
+        return result.stdout + result.stderr
 
     def capture(self, source):
         agent_body = source / AGENT_PATH / "body.c"
@@ -129,6 +130,20 @@ class IdtNestedInitializationTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(body.read_bytes()).hexdigest(), before)
         with self.assertRaisesRegex(ValueError, "Dependency original sources changed before capture"):
             self.capture(source)
+
+    def test_failed_fetch_shows_the_message_of_git_without_credentials(self):
+        source, agent, _, _ = self.nested_pin_fixture()
+        self.git(agent, "submodule", "deinit", "-f", "--all")
+        # Without a copy of the child the update has to fetch it. Nothing listens on port 1.
+        os.rename(source / ".git/modules" / AGENT_PATH / "modules", self.folder / "removed-modules")
+        self.git(agent, "config", "submodule.source/dependency/coreMQTT.url",
+                 "http://fixture-user:fixture-secret@127.0.0.1:1/child.git")
+        output = self.initialize(source, expect_success=False)
+        self.assertIn("fatal: ", output)
+        self.assertIn("http://127.0.0.1:1/child.git", output)
+        self.assertIn("source/dependency/coreMQTT", output)
+        self.assertNotIn("fixture-secret", output)
+        self.assertIn("Pinned nested dependency initialization failed: " + AGENT_PATH, output)
 
 
 if __name__ == "__main__":

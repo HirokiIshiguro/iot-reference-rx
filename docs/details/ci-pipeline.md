@@ -236,7 +236,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - OTA の試験は、通常のアプリと、版を上げた更新用のファームウェアの両方が要ります。RX671 の OTA は、provisioner・boot loader・基準のアプリ・更新用のファームウェアを 1 つの build にまとめます。
 - RX671 の TSIP の MQTT は、専用の build を持ちません。OTA の成果物一式（`tsip-<tls>/ota`）に入っている基準のアプリを使います。
 - build の同時数は 5 本です（`tests.json` の `build_lanes`）。build を `resource_group`（`windows-ccrx-build-1`〜`-5`）に振り分けて、pipeline をまたいでも 5 本を超えないようにします。
-- 親のビルドは、使わない submodule の `Middleware/Renesas/rx-driver-package` を取得しません。ベンチマーク用のソースには含めます。
+- 親のビルドは、使わない submodule（`rx-driver-package`、`coreHTTP`、`coreSNTP`、`Device-Defender`、`Device-Shadow`、`SigV4`、`Test/` の 2 つ）を取得しません（`rxci_build.py` の `UNUSED_DEPENDENCIES`）。ベンチマーク用のソースには含めます。
 - build の時間の上限は、build そのものの時間（50 分）に、[仮想メモリの空きを待つ時間](#windows-runner-の仮想メモリ)（e² studio の起動 1 回につき最長 30 分）を加えた値です。e² studio を 1 回起動する build は 80 分、2 回起動する `rx671/common` は 110 分、4 回起動する RX671 の OTA は 170 分です。build の artifact は `out/<build の名前>/` で、3 日間残ります。
 
 ### Windows Runner のディスク容量
@@ -247,6 +247,18 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - 各ビルドは、作業場と一時フォルダをジョブ番号入りの名前で作ります。終了時は、読み取り専用のファイルも含めて、そのジョブの作業場だけを削除します。ビルド・回収・Windows の診断ジョブのチェックアウト先は、成果物の転送後に Runner が削除します。
 - Git Bash の `/tmp` が指しているフォルダと、それを含むフォルダは、終了時にも回収でも削除しません。Git Bash は、同じ利用者の Git Bash のプロセスが 1 つも動いていない時に起動した最初のプロセスの TEMP を `/tmp` にし、Git Bash のプロセスが 1 つでも動いている間は変えません。ジョブの中で最初の Git Bash が起動すると、ジョブの一時フォルダを削除した後も `/tmp` がそこを指したまま残り、Git Bash を起動するたびに `could not find /tmp` の警告が出ます。`/tmp` の行き先は `cygpath -w /tmp` で調べ、`/tmp` がほかを指すようになった後の回収で削除します（[#272](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/272)）。
 - 取消しや Runner の停止で残った作業場は、ジョブ専用の名前に一致し、配下のファイルとフォルダの作成・更新のうち、最も新しい時刻から 6 時間以上経っている場合に回収します。コピー元の更新時刻が引き継がれても、コピー直後の作業場は回収しません。共用ソースは子パイプラインごとに保持し、`retire benchmark sources` で削除します。このジョブは、前の段の失敗でビルドが skipped になっても、ほかのビルドがソースを写す前に動かないよう、needs を使わずに `cleanup` ステージの順序で前のステージの完了を待ちます（[GitLab #496174](https://gitlab.com/gitlab-org/gitlab/-/issues/496174)）。Runner のチェックアウトは、後続のジョブも同じ場所を使うため、この回収の対象から外します。
+
+### 依存する submodule の取得
+
+build は毎回新しく clone するので、前のジョブの submodule は残りません。以前は、1 つの build が、直下の 44 個と入れ子の最大 38 個を、毎回 GitHub と GitLab から取得していました。回線や相手の一時的な異常で不合格になりやすいので、1 台の Runner で 1 回だけ取得して使い回します（[#306](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/306)、[`rxci_sources.py`](../../tools/ci/rxci_sources.py)）。
+
+1. Runner の `C:\b\ws\rxci-sources` に、submodule の URL ごとに bare リポジトリを置きます。
+2. 固定された commit がそこに無い時だけ、元のサーバから取得します。複数のジョブが同時に始まっても、取得するのは 1 つのジョブだけで、ほかは終わるまで待ちます。
+3. Git の設定（`url.<場所>.insteadOf`）を環境変数で渡し、submodule をそこから clone します。入れ子の submodule と、ビルドのスクリプトの中の取得も同じです。
+
+- `origin` の URL にジョブの認証情報が入っていても、submodule の URL からは除きます。保存先の名前、ジョブのログ、手順 3 の環境変数には入りません。サーバへの認証には、Runner の設定ファイル（`include.path`）を使います。
+- 取得に失敗したら、Git のエラーをジョブのログに出して失敗します。自動でのやり直しはしません。
+- フォルダが壊れた時は、build が動いていない時に `C:\b\ws\rxci-sources` を削除します。次の build が取得し直します。大きさは約 210 MB です（ベンチマークを実行すると、`rx-driver-package` などが加わります）。
 
 ### Windows Runner の仮想メモリ
 
