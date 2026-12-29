@@ -74,23 +74,33 @@ class Store:
         repository = folder / "git"
         # The other jobs wait here for the one that fetches, however long that takes.
         with cache_lock(folder):
-            if repository.is_dir():
-                # Nobody else writes here now: a lock file is from a job that was stopped.
-                for lock in [*repository.glob("*.lock"), *repository.glob("refs/**/*.lock")]:
-                    lock.unlink()
-            git("init", "--quiet", "--bare", repository, cwd=folder)
-            present = subprocess.run(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=repository,
-                                     stderr=subprocess.DEVNULL).returncode == 0
-            if not present:
-                print(f"Fetching {url} {commit[:12]} (kept in {folder})", flush=True)
-                # Another job may read meanwhile: nothing may be repacked or deleted.
-                run_tree(["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", *self.access,
-                          "fetch", "--quiet", "--depth", str(DEPTH), url, commit],
-                         cwd=repository, env=self.environment, check=True)
-            git("update-ref", f"refs/heads/pin-{commit}", commit, cwd=repository)
-            git("symbolic-ref", "HEAD", f"refs/heads/pin-{commit}", cwd=repository)
-            git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=repository)
+            pin, pins = f"refs/heads/pin-{commit}", []
+            if repository.is_dir():     # A job that was stopped can leave one that Git does not read.
+                pins = subprocess.run(["git", "for-each-ref", "--format=%(refname)", "refs/heads/"], cwd=repository,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.split()
+            if pin not in pins:
+                self.fetch(url, commit, repository, new=not pins)
+                git("update-ref", pin, commit, cwd=repository)      # The last step: from here on, other jobs read.
         return submodules(repository, commit)
+
+    def fetch(self, url: str, commit: str, repository: Path, *, new: bool) -> None:
+        """Windows cannot open a file while Git replaces it. Other jobs read a repository that has a pin, so only a new one
+        gets its settings."""
+        if repository.is_dir():
+            # Nobody else writes here now: a lock file is from a job that was stopped.
+            for lock in [*repository.glob("*.lock"), *repository.glob("refs/**/*.lock")]:
+                lock.unlink()
+        if new:
+            git("init", "--quiet", "--bare", repository, cwd=repository.parent)
+            git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=repository)
+            git("symbolic-ref", "HEAD", f"refs/heads/pin-{commit}", cwd=repository)
+        if subprocess.run(["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=repository,
+                          stderr=subprocess.DEVNULL).returncode:
+            print(f"Fetching {url} {commit[:12]} (kept in {repository.parent})", flush=True)
+            # Another job may read meanwhile: nothing may be repacked or deleted.
+            run_tree(["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", *self.access,
+                      "fetch", "--quiet", "--depth", str(DEPTH), url, commit],
+                     cwd=repository, env=self.environment, check=True)
 
 
 def share(root: Path, folder: Path, *, include: str = "", skip: tuple = ()) -> None:

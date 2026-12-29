@@ -116,14 +116,29 @@ class SharedDependencyTests(unittest.TestCase):
         self.assertEqual(git(second, "status", "--porcelain", "--ignore-submodules=none", "--", "used", "relative"), "")
         self.assertEqual(os.environ["GIT_CONFIG_KEY_0"], "core.autocrlf")
 
-    def test_only_a_new_pin_is_fetched(self):
+    def test_a_job_that_finds_everything_writes_nothing(self):
+        # Other jobs read at the same time, and Windows cannot open a file while Git replaces it.
         self.share()
+
+        def files():
+            return {path: path.stat().st_mtime_ns for path in self.store.glob("*/git/**/*")}
+
+        before = files()
+        self.assertEqual(self.share(self.clone("second")), [])
+        self.assertEqual(files(), before)
+
+    def pin_a_new_commit(self, name):
+        """A checkout of the project that pins a new commit of the library."""
         latest = self.commit("library", "library.c", "latest")
         project = self.servers / "project"
         git(project / "relative", "fetch", "-q")
         git(project / "relative", "checkout", "-q", latest)
         self.commit("project", "main.c", "2")
-        third = self.clone("third")
+        return self.clone(name)
+
+    def test_only_a_new_pin_is_fetched(self):
+        self.share()
+        third = self.pin_a_new_commit("third")
         self.assertEqual(self.share(third), ["library"])
         self.no_servers()
         self.fetch(third)
@@ -146,12 +161,19 @@ class SharedDependencyTests(unittest.TestCase):
         self.assertEqual(os.environ["GIT_CONFIG_COUNT"], "1")
 
     def test_what_a_stopped_job_leaves_does_not_stop_the_next_one(self):
-        self.share()
-        for repository in self.store.glob("*/git"):
+        def leave_locks():
             (repository / "shallow.lock").touch()
+            (repository / "config.lock").touch()
+            (repository / "refs/heads").mkdir(parents=True, exist_ok=True)
             (repository / "refs/heads/pin.lock").touch()
-        self.commit("nested", "nested.c", "2")
-        self.assertEqual(self.share(), [])
+
+        # One job was stopped while it made the repository, and another one while it added a commit.
+        repository = rxci_sources.Store(self.store).copy((self.servers / "library").as_uri()) / "git"
+        repository.mkdir(parents=True)
+        leave_locks()
+        self.assertEqual(set(self.share()), {"library", "nested"})
+        leave_locks()
+        self.assertEqual(self.share(self.pin_a_new_commit("third")), ["library"])
         self.assertEqual(list(self.store.glob("*/git/**/*.lock")), [])
 
     def test_the_credentials_of_a_job_stay_out(self):
