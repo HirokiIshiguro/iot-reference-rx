@@ -313,6 +313,9 @@ RUNNER_CLEAN_CHECKOUT = {"FF_ENABLE_JOB_CLEANUP": "true", "GIT_STRATEGY": "clone
 
 
 BENCHMARK_TOOL = "tools/ci/rxci_benchmark.py"
+# One EC2 peer can be in use until the last RX65N measurement ends. The same time as the lifetime of the
+# instance (MAX_LIFETIME_MINUTES in tools/aws/bench_peer.py of bg96-bench).
+CELLULAR_PEER_HOURS = 14
 
 
 def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) -> list[str]:
@@ -379,7 +382,7 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
                     "variables": {**shallow, "LANBENCH_CA_DIR": "/etc/lanbench-ca"}, "id_tokens": OIDC,
                     "needs": [{"job": source_job, "artifacts": False}],
                     "script": [f"python3 {BENCHMARK_TOOL} peer-up {name}"],
-                    "artifacts": {"paths": ["out/benchmarks/peer-tsip.json"], "expire_in": "6 hours"},
+                    "artifacts": {"paths": ["out/benchmarks/peer-tsip.json"], "expire_in": f"{CELLULAR_PEER_HOURS} hours"},
                 }
                 jobs[stop_peer] = {
                     "stage": "cleanup", "tags": registry["runners"]["check"], "variables": shallow,
@@ -396,7 +399,7 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
                 "id_tokens": OIDC,
                 "needs": [{"job": build, "artifacts": True}],
                 "script": [f"python3 {BENCHMARK_TOOL} peer-up {name}"],
-                "artifacts": {"paths": [peer_path], "expire_in": "6 hours"},
+                "artifacts": {"paths": [peer_path], "expire_in": f"{CELLULAR_PEER_HOURS} hours"},
             }
             needs_peer = {"job": "start benchmark peer", "artifacts": True}
             measure_dependencies.append(needs_peer)
@@ -417,7 +420,7 @@ def add_benchmark_jobs(jobs: dict, registry: dict, entries: list[dict], lane) ->
             "after_script": RUNNER_CLEANUP,
             "artifacts": {"paths": build_outputs,
                           # Includes credentials of the temporary peer, so keep it only as long as peer.json.
-                          "expire_in": "6 hours" if cellular and not cellular_tsip else "3 days"},
+                          "expire_in": f"{CELLULAR_PEER_HOURS} hours" if cellular and not cellular_tsip else "3 days"},
         }
         jobs[measure] = {
             "stage": "test", "tags": registry["boards"][board]["runner_tags"],

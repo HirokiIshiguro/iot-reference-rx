@@ -1251,7 +1251,15 @@ class BenchmarkTests(unittest.TestCase):
         measure = f"measure benchmark {entry['name']}"
         self.assertEqual([{"job": build, "artifacts": True}], jobs["start benchmark peer"]["needs"])
         self.assertNotIn("start benchmark peer", {need["job"] for need in jobs[build]["needs"]})
-        self.assertEqual("6 hours", jobs[build]["artifacts"]["expire_in"])
+        self.assertEqual("14 hours", jobs[build]["artifacts"]["expire_in"])
+        self.assertEqual("14 hours", jobs["start TSIP benchmark peer"]["artifacts"]["expire_in"])
+        # The measurements share one board. The peer also has to last through the builds (about 40 minutes)
+        # and the other tests of the board (about 70 minutes in the full pipelines of December 2026).
+        cellular = [job for name, job in jobs.items() if name.startswith("measure benchmark rx65n:")]
+        self.assertEqual(3, len(cellular))
+        minutes = sum(int(job["variables"][key].removesuffix("m")) for job in cellular
+                      for key in ("RUNNER_SCRIPT_TIMEOUT", "RUNNER_AFTER_SCRIPT_TIMEOUT"))
+        self.assertGreaterEqual(rxci.CELLULAR_PEER_HOURS * 60, minutes + 40 + 70)
         self.assertEqual(jobs["start benchmark peer"]["artifacts"]["expire_in"], jobs[build]["artifacts"]["expire_in"])
         self.assertTrue(any(path.endswith("/tls/") for path in jobs[build]["artifacts"]["paths"]))
         self.assertIn({"job": "start benchmark peer", "artifacts": True}, jobs[measure]["needs"])
