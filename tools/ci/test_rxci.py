@@ -1256,6 +1256,10 @@ class BenchmarkTests(unittest.TestCase):
         self.assertTrue(any(path.endswith("/tls/") for path in jobs[build]["artifacts"]["paths"]))
         self.assertIn({"job": "start benchmark peer", "artifacts": True}, jobs[measure]["needs"])
         self.assertEqual("210 minutes", jobs[measure]["timeout"])
+        # Writing the firmware and parking the board took about three minutes in the jobs of December 2026.
+        from rxci_benchmark_profiles import BG96_OBSERVE_SECONDS
+        script_seconds = 60 * int(jobs[measure]["variables"]["RUNNER_SCRIPT_TIMEOUT"].removesuffix("m"))
+        self.assertGreaterEqual(script_seconds, BG96_OBSERVE_SECONDS + 60 + 5 * 60)
         self.assertEqual([f"BENCH-{n}" for n in range(13, 25)], entry["conditions"])
 
         data = {"passed": True, "measurements": [

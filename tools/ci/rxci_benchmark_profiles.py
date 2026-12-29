@@ -20,6 +20,9 @@ from rxci_process import logs_in_ram, run_tree
 from rxci_runner import START_WAIT_SECONDS
 
 
+# How long the RX65N measures depends on the uplink of the cellular network (Issue #307). Its monitor stops a measurement
+# in which no trial ends for 30 minutes. This limit only has to fit into the script time of the job (185 minutes).
+BG96_OBSERVE_SECONDS = 175 * 60
 CERTIFICATE = "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM"
 WIFI = ("SAFFTI_001_WIFI_SSID", "SAFFTI_001_WIFI_PASSPHRASE")
 
@@ -327,12 +330,13 @@ def measure_firmware(repo, parent, firmware, logs, entry, registry, peer, finish
             command = [*with_lease(fd), sys.executable, "tools/ci/monitor_bg96_probe.py", "--parent", parent,
                        "--benchmark-sha", entry["commit"], "--endpoint-label", "pipeline-peer",
                        "--server-host", peer["host"], "--server-port", str(peer["port"]),
-                       "--runtime-endpoint", "--tls", "--timeout", "5400",
+                       "--runtime-endpoint", "--tls", "--timeout", str(BG96_OBSERVE_SECONDS),
                        "--raw-log", repo / "bg96-uart.log", "--summary", logs / "summary.json",
                        "--junit", logs / "junit.xml"]
             if entry["backend"] == "tsip":
                 command += ["--tsip-version", "12" if entry["tls"] == "tls12" else "13"]
-            invoke(repo, command, env=env, log=repo / "observe.log", timeout=5460, pass_fds=(fd,))
+            invoke(repo, command, env=env, log=repo / "observe.log", timeout=BG96_OBSERVE_SECONDS + 60,
+                   pass_fds=(fd,))
         else:
             measure_rx671(repo, logs, board, project, variant, env, fd)
     finally:
