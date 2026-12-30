@@ -32,11 +32,16 @@ def qc_evidence(*command) -> int:
                           env={**os.environ, "PYTHONPATH": str(TOOL), "PYTHONUTF8": "1"}).returncode
 
 
-def coverage(action: str, catalog: dict, *options) -> int:
+def with_catalog(catalog: dict, command: list, *options) -> int:
+    """Run a command of the tool that reads the requirements and the tests."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "catalog.json"
         path.write_text(json.dumps(catalog, ensure_ascii=False), encoding="utf-8")
-        return qc_evidence("coverage", action, "--spec", SPECIFICATION, "--catalog", path, *options)
+        return qc_evidence(*command, "--spec", SPECIFICATION, "--catalog", path, *options)
+
+
+def coverage(action: str, catalog: dict, *options) -> int:
+    return with_catalog(catalog, ["coverage", action], *options)
 
 
 def write_command(number: str, junit: str = "") -> str:
@@ -56,10 +61,10 @@ def measurements(benchmarks: Path) -> dict:
     return found
 
 
-def store() -> int:
+def store(catalog: dict) -> int:
     path = ROOT / "out" / "measurements.json"
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(measurements(ROOT / "out" / "benchmarks")), encoding="utf-8")
     (ROOT / FOLDER).mkdir(exist_ok=True)
-    return qc_evidence("results", "store", "--folder", ROOT / FOLDER, "--measurements", path,
-                       "--run", os.environ["RXCI_RUN"], "--out", ROOT / FILE)
+    return with_catalog(catalog, ["results", "store"], "--folder", ROOT / FOLDER, "--measurements", path,
+                        "--run", os.environ["RXCI_RUN"], "--out", ROOT / FILE)

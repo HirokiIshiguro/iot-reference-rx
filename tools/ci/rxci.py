@@ -791,7 +791,7 @@ def command_finish(args: argparse.Namespace) -> int:
 
 
 def command_collect(args: argparse.Namespace) -> int:
-    return rxci_results.store()
+    return rxci_results.store(test_catalog(load_registry()))
 
 
 def command_page(args: argparse.Namespace) -> int:
