@@ -149,10 +149,10 @@ class PlanTests(unittest.TestCase):
             self.assertIn("GITLAB_OIDC_TOKEN", job["id_tokens"])
             self.assertNotIn("resource_group", job)
 
-    def test_pipeline_with_tests_ends_with_a_sweep_that_always_runs(self):
+    def test_pipeline_with_tests_has_a_sweep_that_always_runs(self):
         jobs, _ = rxci.child_pipeline(registry(["rx65n:sw:tls12:mqtt"]), "check", "^rx65n:sw:tls12:mqtt$", 1)
         self.assertEqual(jobs["sweep"]["rules"], [{"when": "always"}])
-        self.assertEqual(jobs["sweep"]["stage"], jobs["stages"][-1])
+        self.assertEqual("cleanup", jobs["sweep"]["stage"])
         self.assertIn("GITLAB_OIDC_TOKEN", jobs["sweep"]["id_tokens"])
         self.assertFalse(jobs["sweep"]["interruptible"])
         self.assertEqual([], jobs["sweep"]["dependencies"])

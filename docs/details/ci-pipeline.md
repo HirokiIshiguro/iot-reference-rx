@@ -24,9 +24,11 @@ flowchart LR
         B["build<br/>同時に 5 本まで"]
         T["基板の試験<br/>書込み・設定<br/>・観測・後処理"]
         S["sweep<br/>AWS の試験用資源の削除"]
+        C["collect results<br/>結果の保存"]
         M["通信速度の測定"] --> D["測定結果の記録"]
         B --> M
-        B --> T --> S
+        B --> T --> S --> C
+        D --> C
     end
     R --> CH
     R --> B
@@ -37,8 +39,8 @@ flowchart LR
 - `check`: CI のスクリプトの単体試験を build と並行して実行します。基板の試験はこのジョブの終了を待たずに開始できます。
 - `build`: Windows の build 用 runner で、試験に必要なファームウェアを作ります。
 - 基板の試験: 基板につないだ Raspberry Pi の runner で、1 試験につき 1 job が動きます。
-- `collect results`: `PROFILE=full` で全試験を実行した時に、結果を 1 つにまとめて保存します（[試験結果のページ](#試験結果のページ)）。
 - `sweep`: 基板の試験が成功しても失敗しても、取り消されても動き、AWS に残った試験用の thing を削除します。
+- `collect results`: `PROFILE=full` で全試験を実行した時に、`sweep` と EC2 の停止の後で、結果を 1 つにまとめて保存します（[試験結果のページ](#試験結果のページ)）。
 
 ## 試験の一覧
 
@@ -326,7 +328,7 @@ RX671 で認証情報を含むアプリを書き込んだ場合は、試験終�
 ## AWS の試験用資源と `sweep`
 
 - 試験が作る thing は、名前が `rxci-p<pipeline>-j<job>-<ラベル>` の形で、作成元の pipeline と job が分かります。試験用資源の削除にはこの名前を使うため、取り消された pipeline の分も削除できます。
-- `sweep` job は、子 pipeline の最後に動きます（`when: always`）。実行中の pipeline の番号で識別した試験用の thing を、証明書とともに削除します。作成から 6 時間を超えた試験用の thing と証明書も、pipeline にかかわらず削除します。基板の試験を 1 つも含まない pipeline には、この job は入りません。
+- `sweep` job は、基板の試験と測定結果の記録の後に動きます（`when: always`）。実行中の pipeline の番号で識別した試験用の thing を、証明書とともに削除します。作成から 6 時間を超えた試験用の thing と証明書も、pipeline にかかわらず削除します。基板の試験を 1 つも含まない pipeline には、この job は入りません。
 - Fleet Provisioning で基板が作った thing と証明書は、template の指定に従って命名されます。試験スクリプトは基板から受け取った名前を集計ファイルに記録し、試験の最後に該当する thing と証明書を削除します。
 - OTA の更新・job・S3 のファイル・OTA 用の専用の thing は、試験の最後に削除します。名前が `rxci-p` で始まらない資源があるため、`sweep` の対象ではなく、試験が記録した file を元に削除します。
 - 試験の process が途中で停止した時（取り消し・時間切れ）は、`after_script`（`rxci.py finish`）が、同じ後処理をやり直します。基板が別の job に使われている時は、基板を操作しません。

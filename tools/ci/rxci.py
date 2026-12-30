@@ -483,7 +483,8 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
     variants = sorted(set(variants) | shared_builds)
 
     jobs: dict = {
-        "stages": ["check", "build", "test", "benchmark", "report", "cleanup"],
+        # The cleanup stops the EC2 peers, so it does not wait until the results are stored.
+        "stages": ["check", "build", "test", "benchmark", "cleanup", "report"],
         # GitLab cancels older pipelines of a branch when a newer pipeline is created, child pipelines
         # included. A run that a person or a schedule started (keep) must survive that.
         "workflow": {"auto_cancel": {"on_new_commit": "none" if keep else "interruptible"}},

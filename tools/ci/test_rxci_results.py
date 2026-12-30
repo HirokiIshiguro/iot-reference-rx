@@ -27,6 +27,13 @@ class ResultTests(unittest.TestCase):
                 self.assertTrue(any(path == "out/results/" or path.endswith("records.json")
                                     for path in jobs[name]["artifacts"]["paths"]))
 
+    def test_the_cleanup_does_not_wait_for_the_results(self):
+        jobs = self.jobs("full", "", 1, benchmarks=["rx72n", "rx65n", "rx671"])
+        stages = jobs["stages"]
+        for name in ("sweep", "stop benchmark peer", "stop TSIP benchmark peer", "retire benchmark sources"):
+            with self.subTest(name=name):
+                self.assertLess(stages.index(jobs[name]["stage"]), stages.index(jobs["collect results"]["stage"]))
+
     def test_a_partial_run_is_not_stored(self):
         for selection in (("full", "^rx72n:.*$", 1), ("full", "", 3), ("smoke", "", 1)):
             with self.subTest(selection=selection):
