@@ -1,5 +1,7 @@
 # 試験仕様
 
+**▶ 試験結果を見る: https://oss.pages.gitlab.saffti.jp/import/github/renesas/iot-reference-rx/**
+
 [[_TOC_]]
 
 この repo の CI は、3 種類の基板（RX72N・RX65N・RX671）に実際にファームウェアを書き込み、AWS IoT Core へつないで 36 項目の試験を行います。この文書は、36 項目の 1 つずつのテスト番号、期待値、対象外、確かめる試験と、合否の基準を定めます。運用（pipeline を起動する時に指定する変数、失敗した時に見る file）は [CI/CD 運用](details/ci-pipeline.md)にあります。
@@ -8,7 +10,7 @@
 - テスト番号は `IREF-MQTT-001` の形です。一覧は[テスト項目の一覧](#テスト項目の一覧)にあります。
 - どの要求をどの試験で確認しているか、試験の無い項目はどれかは、[要求と確認項目](#要求と確認項目)にあります。
 - 合否は、基板の UART に出るログの行で決めます。AWS 側の状態（OTA の job の状態、thing の登録内容）は、合否に使いません。AWS 側では試験用の資源を作成し、試験終了時に削除するだけです。
-- 36 項目を各 3 回実行して、すべてに合格した記録は [pipeline 17303](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/17303) です。結果は[全体の試験結果](details/validation/all-test-results.md)にあります。
+- 毎晩の結果は[試験結果のページ](https://oss.pages.gitlab.saffti.jp/import/github/renesas/iot-reference-rx/)にあります。どの要求に試験があるかも、このページで確認できます。
 
 | 基板・backend | TLS 1.2 | TLS 1.3 |
 |---|---|---|
@@ -563,6 +565,7 @@ TLS の版ごとに分けます。TCP は TLS 1.2 を含むビルドで測りま
 
 ## 試験結果の置き場
 
+- [試験結果のページ](https://oss.pages.gitlab.saffti.jp/import/github/renesas/iot-reference-rx/)に、直近 14 回の夜の結果と、リリースごとの結果があります。作り方は[CI/CD 運用](details/ci-pipeline.md#試験結果のページ)にあります。
 - 通信速度は、子パイプラインの `record benchmark <ビルド名>` ジョブの成果物
   `out/benchmarks/<ビルド名>/records.json` に kbps で記録します。フォルダ名では `:` を `-` に置き換えます。
   成果物の保存期間は 30 日です。[夜の定期実行 #28319](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/28319) の

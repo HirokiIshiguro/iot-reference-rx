@@ -187,13 +187,13 @@ safftiリリースで利用者から見える変更を、新しい順にまと�
 - **試験の番号が変わりました。** `RXCI-001`〜`036`を廃止し、`IREF-MQTT-001`の形のテスト番号を
   `tools/ci/tests.json`の`ids`に固定しました。[試験仕様](docs/test-specification.md)は、
   テスト番号・期待値・対象外・状態の一覧表にしました。
-- [全体の試験結果](docs/details/validation/all-test-results.md)を追加しました。
+- [全体の試験結果](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/566bed2cd4012e50f2f124e6eb1b49f416e695c3/docs/details/validation/all-test-results.md)を追加しました。
 
 ### 検証
 
 - 36試験を各3回実行した[pipeline 17303](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/17303)で、108 jobすべてが成功しました
   （うち2 jobは再試行で成功）。OTAの12試験は、修正の後の[pipeline 17336](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/17336)でも
-  すべて成功しました。詳細は[全体の試験結果](docs/details/validation/all-test-results.md)にあります。
+  すべて成功しました。詳細は[全体の試験結果](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/566bed2cd4012e50f2f124e6eb1b49f416e695c3/docs/details/validation/all-test-results.md)にあります。
 
 ## v202604.00-LTS-rx-1.0.0-saffti-1.4.0
 
