@@ -16,6 +16,7 @@ KEY_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 KEY_BODY = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(.*?)-----END", re.S)
 FRAGMENT, STEP = 32, 16     # Characters of a key that count as a leak, and the distance between two fragments.
 MINIMUM_VALUE = 8           # A shorter value would also match ordinary text.
+NOT_SECRET = ("CI_RUNNER_SHORT_TOKEN",)     # an identifier that GitLab prints in every job log and uses in folder names
 SUFFIXES = (".log", ".txt", ".json", ".xml")
 
 
@@ -23,7 +24,7 @@ def job_secrets(environment=os.environ) -> dict[str, str]:
     """Name -> value of every CI variable that holds a secret. A variable of type File is a path."""
     found = {}
     for name, value in environment.items():
-        if SECRET_ENV.search(name) and value:
+        if SECRET_ENV.search(name) and name not in NOT_SECRET and value:
             path = Path(value) if len(value) < 1024 and "\n" not in value else None
             try:
                 found[name] = path.read_text(encoding="utf-8") if path and path.is_file() else value

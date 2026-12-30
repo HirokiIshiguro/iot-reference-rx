@@ -6,7 +6,8 @@ not know. The device must report both as failed, start neither, and keep running
 
 1. It reads the job without a signature, reports the failure and asks for the next job without a reset.
 2. It downloads the second update, finds that the signature is wrong, reports the failure and resets itself.
-3. The boot loader checks the received image again, does not start it, and starts the old version.
+3. The boot loader checks the received image again and rejects it. It then exchanges the banks and back, and checks
+   the old image on the way ("integrity check...OK"). It starts the old version.
 4. The old version connects again and finds no job left.
 
 RX72N and RX65N use this file as a tool. test_rx671_ota.py installs its baseline first and then uses RejectionObserver.
@@ -24,9 +25,6 @@ from pathlib import Path
 from rx671_ota_host import BufferedSerialReader, TimestampLog, open_serial, run_checked, write_json
 from test_ota import TLS_VERSION_RE, VERSION_RE
 
-BOOT = "boot loader restarted"
-SIGNATURE = "signature rejected"
-RESTARTED = "old version restarted"
 # (name, pattern): what the UART must show, in this order.
 STEPS = (
     ("old version started", VERSION_RE.pattern),
@@ -34,11 +32,11 @@ STEPS = (
     ("first failure reported", r"OTA is failed!"),
     ("job with an unknown signer received", r"Received OTA Job\."),
     ("download completed", r"Close file event Received"),
-    (SIGNATURE, r"signature verification failed"),
+    ("signature rejected", r"signature verification failed"),
     ("second failure reported", r"OTA is failed!"),
-    (BOOT, r"^RX secure boot program\s*$"),
+    ("boot loader restarted", r"^RX secure boot program\s*$"),
     ("image rejected by the boot loader", r"integrity check\.\.\.NG"),
-    (RESTARTED, VERSION_RE.pattern),
+    ("old version restarted", VERSION_RE.pattern),
     ("no job left", r"No pending jobs\."),
 )
 FORBIDDEN = {
@@ -65,9 +63,6 @@ class RejectionObserver:
     def next_step(self) -> str:
         return STEPS[len(self.reached)][0] if len(self.reached) < len(STEPS) else ""
 
-    def has(self, name: str) -> bool:
-        return any(step["name"] == name for step in self.reached)
-
     def finished(self) -> bool:
         return not self.failure and len(self.reached) == len(STEPS)
 
@@ -79,8 +74,6 @@ class RejectionObserver:
         for reason, pattern in FORBIDDEN.items():
             if re.search(pattern, line):
                 self.fail(f"{reason}: {line}")
-        if self.has(SIGNATURE) and re.search(r"integrity check\.\.\.OK", line):
-            self.fail("the boot loader accepted the rejected image")
         self.startup_failure = self.startup_failure or bool(re.search(STARTUP_FAILURES, line))
         tls = TLS_VERSION_RE.search(line)
         if tls:

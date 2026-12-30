@@ -33,7 +33,8 @@ class SecretTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "key"
             path.write_text(KEY, encoding="utf-8")
-            found = rxci_secrets.job_secrets({"AWS_PRIVATE_KEY_X": str(path), "WIFI_PASSPHRASE": "value", "THING_NAME": "board"})
+            found = rxci_secrets.job_secrets({"AWS_PRIVATE_KEY_X": str(path), "WIFI_PASSPHRASE": "value", "THING_NAME": "board",
+                                               "CI_RUNNER_SHORT_TOKEN": "XOdhFzNEc"})
         self.assertEqual({"AWS_PRIVATE_KEY_X": KEY, "WIFI_PASSPHRASE": "value"}, found)
 
     def test_a_file_with_a_finding_is_replaced_and_the_value_is_not_repeated(self):

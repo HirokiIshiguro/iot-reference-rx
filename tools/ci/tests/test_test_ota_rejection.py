@@ -24,6 +24,9 @@ TLS handshake successful: version TLSv1.3
 [ERROR] OTA is failed!
 RX secure boot program
 bank1(temporary area) on code flash integrity check...NG
+update LIFECYCLE_STATE from [LIFECYCLE_STATE_TESTING] to [LIFECYCLE_STATE_INVALID]
+RX secure boot program
+bank1(temporary area) on code flash integrity check...OK
 Application version 0.9.2
 TLS handshake successful: version TLSv1.3
 [INFO] No pending jobs. Subscribed to $aws/things/x/jobs/notify for new job notifications.
@@ -48,29 +51,29 @@ class JudgementTests(unittest.TestCase):
         self.assertEqual(["0.9.2", "0.9.2"], summary["versions_seen"])
 
     def test_every_step_is_needed(self):
-        for index in (0, 2, 3, 4, 5, 6, 8, 9, 10, 11, 13):
+        for index in (0, 2, 3, 4, 5, 6, 8, 10, 14, 16):
             with self.subTest(missing=GOOD[index]):
                 self.assertFalse(judge(GOOD[:index] + GOOD[index + 1:])["success"])
 
     def test_an_accepted_image_fails(self):
         for old, new, reason in (
                 ("signature verification failed", "signature verification passed", "accepted the signature"),
-                ("integrity check...NG", "integrity check...OK", "boot loader accepted"),
+                ("integrity check...NG", "integrity check...OK", "not seen: image rejected by the boot loader"),
                 ("OTA job failed at OtaAgentEventCloseFile.", "Activate Image event Received", "activated the image")):
             with self.subTest(line=new):
                 self.assertIn(reason, judge(self.replaced(old, new))["failure"])
 
     def test_the_candidate_must_not_start(self):
-        lines = GOOD[:11] + ["Application version 0.9.3"] + GOOD[12:]
+        lines = GOOD[:14] + ["Application version 0.9.3"] + GOOD[15:]
         self.assertIn("rejected version 0.9.3 started", judge(lines)["failure"])
 
     def test_another_version_must_not_start(self):
-        lines = GOOD[:11] + ["Application version 0.9.1"] + GOOD[12:]
+        lines = GOOD[:14] + ["Application version 0.9.1"] + GOOD[15:]
         self.assertIn("0.9.1 started instead of 0.9.2", judge(lines)["failure"])
 
     def test_the_tls_version_is_checked_on_both_connections(self):
         self.assertIn("TLSv1.2 instead of TLSv1.3", judge(self.replaced("TLSv1.3", "TLSv1.2"))["failure"])
-        self.assertIn("fewer than two", judge(GOOD[:12] + GOOD[13:])["failure"])
+        self.assertIn("fewer than two", judge(GOOD[:15] + GOOD[16:])["failure"])
 
 
 class Port:

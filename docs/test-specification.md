@@ -422,9 +422,9 @@ RX72N と RX65N の MQTT の試験の最後に行います。[`tools/test_tls_re
   2. `Failed to parse the job document!` と `OTA is failed!`（署名の無い更新の拒否）
   3. `Received OTA Job.`・`Close file event Received`（リセットせずに、次の更新を受信する）
   4. `signature verification failed` と `OTA is failed!`（登録していない鍵の拒否）
-  5. `RX secure boot program`・`integrity check...NG`（再起動と、ブートローダによる拒否）
+  5. `RX secure boot program`・`integrity check...NG`（再起動と、ブートローダによる拒否。この後の `integrity check...OK` は、元の版を検証した結果）
   6. 元の版の `Application version` と `No pending jobs.`（元の版での再接続）
-- 合格: `signature verification passed`・`Activate Image event Received`、更新用の版の起動、4 の後の `integrity check...OK` が無い。
+- 合格: `signature verification passed`・`Activate Image event Received`、更新用の版の起動が無い。
 - 合格: AWS IoT で、2 つの job の実行状態がどちらも `FAILED` である。
 - 合格: TLS の接続が 2 回以上あり、どれも要求した版である。
 
