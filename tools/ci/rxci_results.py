@@ -21,13 +21,15 @@ RELEASE_TAGS = r"v[0-9A-Za-z.-]+-saffti-\d+\.\d+\.\d+"
 # The child pipeline has its own number and source, so the plan passes on what the page shows.
 RUN_VARIABLES = ("CI_PROJECT_URL", "CI_COMMIT_SHA", "CI_COMMIT_REF_NAME", "CI_PIPELINE_ID", "CI_PIPELINE_SOURCE",
                  "CI_PIPELINE_CREATED_AT")
-# The jobs that use the tool check out this submodule only.
-CHECKOUT = {"GIT_SUBMODULE_STRATEGY": "normal", "GIT_SUBMODULE_PATHS": "tools/qc-evidence", "GIT_DEPTH": "1"}
+# The jobs that use the tool check out this submodule only. .gitmodules says "update = none" for it, so that
+# no build fetches it; --checkout fetches it here.
+CHECKOUT = {"GIT_SUBMODULE_STRATEGY": "normal", "GIT_SUBMODULE_PATHS": "tools/qc-evidence",
+            "GIT_SUBMODULE_UPDATE_FLAGS": "--checkout", "GIT_DEPTH": "1"}
 
 
 def qc_evidence(*command) -> int:
     if not TOOL.is_dir():
-        raise SystemExit("Run first: git submodule update --init tools/qc-evidence")
+        raise SystemExit("Run first: git submodule update --init --checkout tools/qc-evidence")
     return subprocess.run([sys.executable, "-B", "-m", "qc_evidence", *map(str, command)],
                           env={**os.environ, "PYTHONPATH": str(TOOL), "PYTHONUTF8": "1"}).returncode
 

@@ -238,6 +238,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - RX671 の TSIP の MQTT は、専用の build を持ちません。OTA の成果物一式（`tsip-<tls>/ota`）に入っている基準のアプリを使います。
 - build の同時数は 5 本です（`tests.json` の `build_lanes`）。build を `resource_group`（`windows-ccrx-build-1`〜`-5`）に振り分けて、pipeline をまたいでも 5 本を超えないようにします。
 - 親のビルドは、使わない submodule（`rx-driver-package`、`coreHTTP`、`coreSNTP`、`Device-Defender`、`Device-Shadow`、`SigV4`、`Test/` の 2 つ）を取得しません（`rxci_build.py` の `UNUSED_DEPENDENCIES`）。ベンチマーク用のソースには含めます。
+- 集計ツールの `tools/qc-evidence` は、`check` job だけが取得します。`.gitmodules` に `update = none` と書いてあるので、親のビルドもベンチマークも取得しません。取得する時は `git submodule update --init --checkout tools/qc-evidence` を実行します。
 - 進んでいる build は、時間がかかっても止めません（[#305](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/305)）。PC の負荷が高いと、同じ build に何倍もの時間がかかるためです。
   - コマンドと、そこから起動した全部のプロセスを合わせて、読み書きが 1 回も無く、CPU 時間もほとんど増えない状態が 45 分続いたら、止まったと判断して終了します（[`rxci_process.py`](../../tools/ci/rxci_process.py)）。45 分は、[仮想メモリの空きを待つ時間](#windows-runner-の仮想メモリ)（最長 30 分）より長くした値です。
   - job の上限（240 分）は、同じ処理を無限に繰り返す build のためだけにあります。

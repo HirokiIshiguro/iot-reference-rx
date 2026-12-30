@@ -152,6 +152,7 @@ run:
     GIT_DEPTH: "1"
     GIT_SUBMODULE_STRATEGY: normal
     GIT_SUBMODULE_PATHS: tools/qc-evidence
+    GIT_SUBMODULE_UPDATE_FLAGS: --checkout
   script:
     - python3 tools/ci/rxci.py page --out public
     - echo "$CI_PAGES_URL"
