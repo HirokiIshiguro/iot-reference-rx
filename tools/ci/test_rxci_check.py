@@ -24,9 +24,9 @@ class CheckJobTests(unittest.TestCase):
         registry = rxci.load_registry()
         catalog = rxci.test_catalog(registry)
         self.assertEqual({test["id"] for test in registry["tests"]} | {"CHECK"}, {test["id"] for test in catalog["tests"]})
-        self.assertEqual({condition for entry in registry["benchmarks"] for condition in entry["conditions"]},
+        self.assertEqual({rxci.measurement_id(condition) for entry in registry["benchmarks"] for condition in entry["conditions"]},
                          {item["id"] for item in catalog["measurements"]["items"]})
-        board = {condition: entry["board"] for entry in registry["benchmarks"] for condition in entry["conditions"]}
+        board = {rxci.measurement_id(condition): entry["board"] for entry in registry["benchmarks"] for condition in entry["conditions"]}
         self.assertEqual(board, {item["id"]: item["column"] for item in catalog["measurements"]["items"]})
 
     def test_the_judgement_of_board_tests_is_covered(self):

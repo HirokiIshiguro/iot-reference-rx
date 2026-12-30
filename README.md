@@ -44,7 +44,7 @@ TLSは1.2の測定値で、`software`はソフトウェア暗号、`TSIP hardwar
 | CK-RX65N V1 | BG96 Cellular | TLS（TSIP hardware） | 0.119 Mbps | 0.133 Mbps | [job #115741](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/jobs/115741) |
 
 接続媒体、payload、対向、統計方法が異なるため、媒体間の直接比較には使えません。
-RX65N/BG96のTLSは、`2f825187`で1接続の送信（`BENCH-17`）と受信（`BENCH-19`）を測定した値です。
+RX65N/BG96のTLSは、`2f825187`で1接続の送信（`BENCH-05`）と受信（`BENCH-07`）を測定した値です。
 
 ### OTA
 

@@ -4,9 +4,9 @@
 
 [[_TOC_]]
 
-この repo の CI は、3 種類の基板（RX72N・RX65N・RX671）に実際にファームウェアを書き込み、AWS IoT Core へつないで 36 項目の試験を行います。この文書は、36 項目の 1 つずつのテスト番号、期待値、対象外、確かめる試験と、合否の基準を定めます。運用（pipeline を起動する時に指定する変数、失敗した時に見る file）は [CI/CD 運用](details/ci-pipeline.md)にあります。
+この repo の CI は、3 種類の基板（RX72N・RX65N・RX671）に実際にファームウェアを書き込み、AWS IoT Core へつないで 36 件の試験（12 項目 × 3 基板）を行います。この文書は、12 項目のテスト番号と、基板ごとの内容、期待値、対象外、確かめる試験と、合否の基準を定めます。運用（pipeline を起動する時に指定する変数、失敗した時に見る file）は [CI/CD 運用](details/ci-pipeline.md)にあります。
 
-- 試験は、機能 3 種（MQTT・OTA・Fleet Provisioning）× 基板 3 種 × TLS の実装 2 種（software・TSIP）× TLS の版 2 種（1.2・1.3）の 36 項目です。機能の決め方は[機能仕様書](architecture.md#2-機能と実装仕様書)にあります。
+- 試験は、機能 3 種（MQTT・OTA・Fleet Provisioning）× TLS の実装 2 種（software・TSIP）× TLS の版 2 種（1.2・1.3）の 12 項目です。3 種の基板で実行し、合わせて 36 件です。機能の決め方は[機能仕様書](architecture.md#2-機能と実装仕様書)にあります。
 - テスト番号は `IREF-MQTT-001` の形です。一覧は[テスト項目の一覧](#テスト項目の一覧)にあります。
 - どの要求をどの試験で確認しているか、試験の無い項目はどれかは、[要求と確認項目](#要求と確認項目)にあります。
 - 合否は、基板の UART に出るログの行で決めます。AWS 側の状態（OTA の job の状態、thing の登録内容）は、合否に使いません。AWS 側では試験用の資源を作成し、試験終了時に削除するだけです。
@@ -29,9 +29,9 @@
 ## 位置づけ
 
 - 試験項目は、[機能仕様書](architecture.md)の要求と、機能ごとの実装仕様書（[MQTT](details/mqtt.md)・[OTA](details/ota.md)・[Fleet Provisioning](details/fleet-provisioning.md)）の決まりから導きます。決まりごとに、どのテスト番号で確かめるか、試験対象外の項目は何かを、各実装仕様書の「決まりと試験の対応」に書きます。
-- 対象は、`tools/ci/tests.json` の `ready` に載る 36 項目です。1 項目は、`tools/ci/rxci.py` の `test` が行う 1 回の流れ（書き込み・設定・観測・後処理）で、GitLab の pipeline では、名前が同じ 1 つの job です。
+- 対象は、`tools/ci/tests.json` の `ready` に載る 36 件です。1 件は、`tools/ci/rxci.py` の `test` が行う 1 回の流れ（書き込み・設定・観測・後処理）で、GitLab の pipeline では、名前が同じ 1 つの job です。
 - 流れを定めるのは [`tools/ci/rxci_board.py`](../tools/ci/rxci_board.py) の `RECIPES`（基板 × 機能の 9 通り）です。観測して合否を決めるプログラムは、`RECIPES` が起動する別の試験スクリプトです。
-- 子 pipeline の `check` job は、CI のスクリプト自体と、CI が起動するスクリプトの単体試験（`tools/ci/test_rxci*.py` と、`rxci.py` の `CHECK_TESTS` に書いた `tools/ci/tests/` の試験）です。基板も AWS も使わず、この 36 項目には数えません。
+- 子 pipeline の `check` job は、CI のスクリプト自体と、CI が起動するスクリプトの単体試験（`tools/ci/test_rxci*.py` と、`rxci.py` の `CHECK_TESTS` に書いた `tools/ci/tests/` の試験）です。基板も AWS も使わず、この 36 件には数えません。
 - この repo のコンポーネントコードは `IREF` です。この repo の試験仕様書は、この文書 1 つです。
 - 通信性能のベンチマークは、この repo の試験ではありません。`PROFILE=full` の時に、この repo の子パイプラインでベンチマークをビルドして測ります。参照する project と測定項目は [CI/CD 運用のベンチマークの節](details/ci-pipeline.md#ベンチマークの-project)にあり、各 project の測り方と合否はその project の文書にあります。測る条件（回線・通信・向き・同時の本数）の一覧と、まだ測っていない条件は、[通信性能のベンチマークの条件の一覧](#通信性能のベンチマークの条件の一覧)にあります。
 
@@ -52,9 +52,9 @@ flowchart TB
 
 | 色 | 区分 | 部品 | 個別の試験 | 問題が出たときの最初の動き |
 |---|---|---|---|---|
-| 緑 | 自社開発 | この repo のアプリ、移植層、CI のスクリプト | この文書の 36 項目。CI のスクリプトは単体試験 | 自分たちで調べる |
-| 紫 | OSS・中を確かめた | 修正して OSS の repo に固定した部品 | `r_cellular` には専用の試験リポジトリがある。ほかは、この文書の 36 項目で結合して確かめる | 自分たちで中を調べる |
-| 灰 | ブラックボックス | 上流の OSS をそのまま使う部品、ベンダの部品、MCU と通信モジュール | 持たない。この文書の 36 項目で結合して確かめる | 上流またはベンダに問い合わせる |
+| 緑 | 自社開発 | この repo のアプリ、移植層、CI のスクリプト | この文書の 12 項目（36 件）。CI のスクリプトは単体試験 | 自分たちで調べる |
+| 紫 | OSS・中を確かめた | 修正して OSS の repo に固定した部品 | `r_cellular` には専用の試験リポジトリがある。ほかは、この文書の 12 項目（36 件）で結合して確かめる | 自分たちで中を調べる |
+| 灰 | ブラックボックス | 上流の OSS をそのまま使う部品、ベンダの部品、MCU と通信モジュール | 持たない。この文書の 12 項目（36 件）で結合して確かめる | 上流またはベンダに問い合わせる |
 
 部品の一覧は [`.gitmodules`](../.gitmodules) と、[機能仕様書のコードの地図](architecture.md#8-コードの地図c4-の-4-段目)にあります。
 
@@ -64,16 +64,16 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 
 ## テスト番号の体系
 
-- テスト番号は `IREF-<仕様書キー>-<連番 3 桁>` です。仕様書キーは `MQTT`・`OTA`・`FLEET` で、実装仕様書 1 つに 1 つです。決め方は[機能仕様書のテスト番号の体系](architecture.md#23-テスト番号の体系)にあります。
+- テスト番号は `IREF-<仕様書キー>-<連番 3 桁>` です。同じ試験は 3 基板で同じ番号です。1 基板ごとの結果は、`IREF-MQTT-001@RX671` のように、後ろに基板の名前を付けて表します。仕様書キーは `MQTT`・`OTA`・`FLEET` で、実装仕様書 1 つに 1 つです。決め方は[機能仕様書のテスト番号の体系](architecture.md#23-テスト番号の体系)にあります。
 - 番号は [`tools/ci/tests.json`](../tools/ci/tests.json) の `ids` に書いて固定しています。`python3 tools/ci/rxci.py list` で、番号と名前の対応を表示できます。
 - 名前は `<基板>:<backend>:<tls>:<feature>` です（例: `rx72n:sw:tls12:mqtt`）。`<backend>` は `sw`（Mbed TLS）と `tsip`（TSIP）です。CI の job の名前は、この名前です。
 - pipeline で試験を選ぶ変数は、[CI/CD 運用](details/ci-pipeline.md#pipeline-を手動で起動する時の変数)にあります。
 
-| 仕様書キー | 大分類 | 中分類 | 件数 | 実装仕様書 |
+| 仕様書キー | 大分類 | 中分類 | 件数（構成 × 基板） | 実装仕様書 |
 |---|---|---|---:|---|
-| `MQTT` | `FUNC` | `OP` | 12 | [details/mqtt.md](details/mqtt.md) |
-| `OTA` | `FUNC` | `OP` | 12 | [details/ota.md](details/ota.md) |
-| `FLEET` | `FUNC` | `OP` | 12 | [details/fleet-provisioning.md](details/fleet-provisioning.md) |
+| `MQTT` | `FUNC` | `OP` | 4 × 3 | [details/mqtt.md](details/mqtt.md) |
+| `OTA` | `FUNC` | `OP` | 4 × 3 | [details/ota.md](details/ota.md) |
+| `FLEET` | `FUNC` | `OP` | 4 × 3 | [details/fleet-provisioning.md](details/fleet-provisioning.md) |
 
 上の分類は、試験の流れの分類です。どの試験も、AWS IoT Core を相手にした操作（`FUNC`・`OP`）です。1 つの試験は、安全の制約や非機能要件の確認も一緒に行います。確認することごとの分類は、次の節にあります。
 
@@ -194,48 +194,50 @@ CI の `check` job は、次のどれかがあると失敗します。
 
 ## テスト項目の一覧
 
-36 項目は、すべて実装済み（`ready`）で、状態は「正式」です。`smoke` の項目は、`IREF-MQTT-001`・`IREF-MQTT-005`・`IREF-MQTT-009`（各基板の `sw:tls12:mqtt`）です。期待値の詳しい行の文字列は、[合否の基準](#合否の基準)の各節にあります。
+12 項目を 3 基板で実行し、合わせて 36 件です。すべて実装済み（`ready`）で、状態は「正式」です。大分類は `FUNC`、中分類は `OP` です。
 
-| テスト番号 | 大分類 | 中分類 | 項目 | 期待値 | 対象外 | 確かめる試験と CI の job | 状態 |
-|---|---|---|---|---|---|---|---|
-| `IREF-MQTT-001` | `FUNC` | `OP` | RX72N・software・TLS 1.2 で、Ethernet から AWS IoT Core へ接続し、topic を購読して publish する | 4 つの行（IP Address・購読・publish・$aws/things/ の受信）がそろう。出た TLS の版の行がすべて TLS 1.2（[M1](#m1-rx72n-の-mqtt)） | publish が AWS IoT に届いた事。エラーの行 | `mqtt_rx72n` / `rx72n:sw:tls12:mqtt` | 正式 |
-| `IREF-MQTT-002` | `FUNC` | `OP` | RX72N・software・TLS 1.3 で、Ethernet から AWS IoT Core へ接続し、topic を購読して publish する | 4 つの行（IP Address・購読・publish・$aws/things/ の受信）がそろう。出た TLS の版の行がすべて TLS 1.3（[M1](#m1-rx72n-の-mqtt)） | publish が AWS IoT に届いた事。エラーの行 | `mqtt_rx72n` / `rx72n:sw:tls13:mqtt` | 正式 |
-| `IREF-MQTT-003` | `FUNC` | `OP` | RX72N・TSIP・TLS 1.2 で、Ethernet から AWS IoT Core へ接続し、topic を購読して publish する | 4 つの行（IP Address・購読・publish・$aws/things/ の受信）がそろう。出た TLS の版の行がすべて TLS 1.2。最後に、証明書を検証できないサーバへの接続を中止する（[M1](#m1-rx72n-の-mqtt)） | publish が AWS IoT に届いた事。エラーの行 | `mqtt_rx72n` / `rx72n:tsip:tls12:mqtt` | 正式 |
-| `IREF-MQTT-004` | `FUNC` | `OP` | RX72N・TSIP・TLS 1.3 で、Ethernet から AWS IoT Core へ接続し、topic を購読して publish する | 4 つの行（IP Address・購読・publish・$aws/things/ の受信）がそろう。出た TLS の版の行がすべて TLS 1.3（[M1](#m1-rx72n-の-mqtt)） | publish が AWS IoT に届いた事。エラーの行 | `mqtt_rx72n` / `rx72n:tsip:tls13:mqtt` | 正式 |
-| `IREF-MQTT-005` | `FUNC` | `OP` | RX65N・software・TLS 1.2 で、Cellular（BG96）から AWS IoT Core へ接続し、topic を購読して publish する | publish の行と、購読か PubSub の終わりの行がある。出た TLS の版の行がすべて TLS 1.2（[M2](#m2-rx65n-の-mqtt)） | publish が AWS IoT に届いた事 | `mqtt_rx65n` / `rx65n:sw:tls12:mqtt` | 正式 |
-| `IREF-MQTT-006` | `FUNC` | `OP` | RX65N・software・TLS 1.3 で、Cellular（BG96）から AWS IoT Core へ接続し、topic を購読して publish する | publish の行と、購読か PubSub の終わりの行がある。出た TLS の版の行がすべて TLS 1.3（[M2](#m2-rx65n-の-mqtt)） | publish が AWS IoT に届いた事 | `mqtt_rx65n` / `rx65n:sw:tls13:mqtt` | 正式 |
-| `IREF-MQTT-007` | `FUNC` | `OP` | RX65N・TSIP・TLS 1.2 で、Cellular（BG96）から AWS IoT Core へ接続し、topic を購読して publish する | publish の行と、購読か PubSub の終わりの行がある。出た TLS の版の行がすべて TLS 1.2（[M2](#m2-rx65n-の-mqtt)） | publish が AWS IoT に届いた事 | `mqtt_rx65n` / `rx65n:tsip:tls12:mqtt` | 正式 |
-| `IREF-MQTT-008` | `FUNC` | `OP` | RX65N・TSIP・TLS 1.3 で、Cellular（BG96）から AWS IoT Core へ接続し、topic を購読して publish する | publish の行と、購読か PubSub の終わりの行がある。出た TLS の版の行がすべて TLS 1.3（[M2](#m2-rx65n-の-mqtt)） | publish が AWS IoT に届いた事 | `mqtt_rx65n` / `rx65n:tsip:tls13:mqtt` | 正式 |
-| `IREF-MQTT-009` | `FUNC` | `OP` | RX671・software・TLS 1.2 で、Wi-Fi（Type 1YN）から AWS IoT Core へ接続し、publish する | Wi-Fi の join、network、`AWS TLS=0`・`AWS MQTT=0` の行がそろう。出た TLS の版の行がすべて TLS 1.2（[M3](#m3-rx671-software-の-mqtt)） | topic の購読（smoke のアプリは購読しない） | `mqtt_rx671` / `rx671:sw:tls12:mqtt` | 正式 |
-| `IREF-MQTT-010` | `FUNC` | `OP` | RX671・software・TLS 1.3 で、Wi-Fi（Type 1YN）から AWS IoT Core へ接続し、publish する | Wi-Fi の join、network、`AWS TLS=0`・`AWS MQTT=0` の行がそろう。出た TLS の版の行がすべて TLS 1.3（[M3](#m3-rx671-software-の-mqtt)） | topic の購読（smoke のアプリは購読しない） | `mqtt_rx671` / `rx671:sw:tls13:mqtt` | 正式 |
-| `IREF-MQTT-011` | `FUNC` | `OP` | RX671・TSIP・TLS 1.2 で、Wi-Fi（Type 1YN）から MQTT agent が AWS IoT Core へ接続し、最初の job の要求まで進む | Wi-Fi の join、network、MQTT の接続、job の要求の行がそろう。出た TLS の版の行がすべて TLS 1.2（[M4](#m4-rx671-tsip-の-mqtt)） | topic の購読と publish（基準のアプリは PubSub を持たない） | `mqtt_rx671_tsip` / `rx671:tsip:tls12:mqtt` | 正式 |
-| `IREF-MQTT-012` | `FUNC` | `OP` | RX671・TSIP・TLS 1.3 で、Wi-Fi（Type 1YN）から MQTT agent が AWS IoT Core へ接続し、最初の job の要求まで進む | Wi-Fi の join、network、MQTT の接続、job の要求の行がそろう。出た TLS の版の行がすべて TLS 1.3（[M4](#m4-rx671-tsip-の-mqtt)） | topic の購読と publish（基準のアプリは PubSub を持たない） | `mqtt_rx671_tsip` / `rx671:tsip:tls13:mqtt` | 正式 |
-| `IREF-OTA-001` | `FUNC` | `OP` | RX72N・software・TLS 1.2 で、Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する。出た TLS の版の行がすべて TLS 1.2（[O1](#o1-rx72n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx72n` / `rx72n:sw:tls12:ota` | 正式 |
-| `IREF-OTA-002` | `FUNC` | `OP` | RX72N・software・TLS 1.3 で、Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する。出た TLS の版の行がすべて TLS 1.3（[O1](#o1-rx72n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx72n` / `rx72n:sw:tls13:ota` | 正式 |
-| `IREF-OTA-003` | `FUNC` | `OP` | RX72N・TSIP・TLS 1.2 で、Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する。出た TLS の版の行がすべて TLS 1.2（[O1](#o1-rx72n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx72n` / `rx72n:tsip:tls12:ota` | 正式 |
-| `IREF-OTA-004` | `FUNC` | `OP` | RX72N・TSIP・TLS 1.3 で、Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する。出た TLS の版の行がすべて TLS 1.3（[O1](#o1-rx72n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx72n` / `rx72n:tsip:tls13:ota` | 正式 |
-| `IREF-OTA-005` | `FUNC` | `OP` | RX65N・software・TLS 1.2 で、Cellular（BG96）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | 5 つの印と受理の印があり、更新後の版 0.9.99 で起動し、O2 に挙げた致命のエラー文字列が無い（再試行の対象の `Cellular init failed`・`Cellular Open Failed` は除く）。出た TLS の版の行がすべて TLS 1.2（[O2](#o2-rx65n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx65n` / `rx65n:sw:tls12:ota` | 正式 |
-| `IREF-OTA-006` | `FUNC` | `OP` | RX65N・software・TLS 1.3 で、Cellular（BG96）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | 5 つの印と受理の印があり、更新後の版 0.9.99 で起動し、O2 に挙げた致命のエラー文字列が無い（再試行の対象の `Cellular init failed`・`Cellular Open Failed` は除く）。出た TLS の版の行がすべて TLS 1.3（[O2](#o2-rx65n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx65n` / `rx65n:sw:tls13:ota` | 正式 |
-| `IREF-OTA-007` | `FUNC` | `OP` | RX65N・TSIP・TLS 1.2 で、Cellular（BG96）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | 5 つの印と受理の印があり、更新後の版 0.9.99 で起動し、O2 に挙げた致命のエラー文字列が無い（再試行の対象の `Cellular init failed`・`Cellular Open Failed` は除く）。出た TLS の版の行がすべて TLS 1.2（[O2](#o2-rx65n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx65n` / `rx65n:tsip:tls12:ota` | 正式 |
-| `IREF-OTA-008` | `FUNC` | `OP` | RX65N・TSIP・TLS 1.3 で、Cellular（BG96）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | 5 つの印と受理の印があり、更新後の版 0.9.99 で起動し、O2 に挙げた致命のエラー文字列が無い（再試行の対象の `Cellular init failed`・`Cellular Open Failed` は除く）。出た TLS の版の行がすべて TLS 1.3（[O2](#o2-rx65n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx65n` / `rx65n:tsip:tls13:ota` | 正式 |
-| `IREF-OTA-009` | `FUNC` | `OP` | RX671・software・TLS 1.2 で、Wi-Fi（Type 1YN）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | boot loader の印、OTA の判定（共通）と完了の印、更新前後の handshake、更新後の資源の余裕の閾値を満たし、版 0.1.1 で起動する。出た TLS の版の行がすべて TLS 1.2（[O3](#o3-rx671-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態 | `ota_rx671` / `rx671:sw:tls12:ota` | 正式 |
-| `IREF-OTA-010` | `FUNC` | `OP` | RX671・software・TLS 1.3 で、Wi-Fi（Type 1YN）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | boot loader の印、OTA の判定（共通）と完了の印、更新前後の handshake、更新後の資源の余裕の閾値を満たし、版 0.1.1 で起動する。出た TLS の版の行がすべて TLS 1.3（[O3](#o3-rx671-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態 | `ota_rx671` / `rx671:sw:tls13:ota` | 正式 |
-| `IREF-OTA-011` | `FUNC` | `OP` | RX671・TSIP・TLS 1.2 で、Wi-Fi（Type 1YN）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | boot loader の印、OTA の判定（共通）と完了の印、更新前後の handshake、更新後の資源の余裕の閾値を満たし、版 0.1.1 で起動する。出た TLS の版の行がすべて TLS 1.2（[O3](#o3-rx671-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態 | `ota_rx671` / `rx671:tsip:tls12:ota` | 正式 |
-| `IREF-OTA-012` | `FUNC` | `OP` | RX671・TSIP・TLS 1.3 で、Wi-Fi（Type 1YN）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | boot loader の印、OTA の判定（共通）と完了の印、更新前後の handshake、更新後の資源の余裕の閾値を満たし、版 0.1.1 で起動する。出た TLS の版の行がすべて TLS 1.3（[O3](#o3-rx671-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態 | `ota_rx671` / `rx671:tsip:tls13:ota` | 正式 |
-| `IREF-FLEET-001` | `FUNC` | `OP` | RX72N・software・TLS 1.2 で、Ethernet から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。出た TLS の版の行がすべて TLS 1.2（[F1](#f1-rx72n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx72n` / `rx72n:sw:tls12:fleet` | 正式 |
-| `IREF-FLEET-002` | `FUNC` | `OP` | RX72N・software・TLS 1.3 で、Ethernet から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。出た TLS の版の行がすべて TLS 1.3（[F1](#f1-rx72n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx72n` / `rx72n:sw:tls13:fleet` | 正式 |
-| `IREF-FLEET-003` | `FUNC` | `OP` | RX72N・TSIP・TLS 1.2 で、Ethernet から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。出た TLS の版の行がすべて TLS 1.2（[F1](#f1-rx72n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx72n` / `rx72n:tsip:tls12:fleet` | 正式 |
-| `IREF-FLEET-004` | `FUNC` | `OP` | RX72N・TSIP・TLS 1.3 で、Ethernet から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。出た TLS の版の行がすべて TLS 1.3（[F1](#f1-rx72n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx72n` / `rx72n:tsip:tls13:fleet` | 正式 |
-| `IREF-FLEET-005` | `FUNC` | `OP` | RX65N・software・TLS 1.2 で、Cellular（BG96）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。出た TLS の版の行がすべて TLS 1.2（[F2](#f2-rx65n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx65n` / `rx65n:sw:tls12:fleet` | 正式 |
-| `IREF-FLEET-006` | `FUNC` | `OP` | RX65N・software・TLS 1.3 で、Cellular（BG96）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。出た TLS の版の行がすべて TLS 1.3（[F2](#f2-rx65n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx65n` / `rx65n:sw:tls13:fleet` | 正式 |
-| `IREF-FLEET-007` | `FUNC` | `OP` | RX65N・TSIP・TLS 1.2 で、Cellular（BG96）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。出た TLS の版の行がすべて TLS 1.2（[F2](#f2-rx65n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx65n` / `rx65n:tsip:tls12:fleet` | 正式 |
-| `IREF-FLEET-008` | `FUNC` | `OP` | RX65N・TSIP・TLS 1.3 で、Cellular（BG96）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。出た TLS の版の行がすべて TLS 1.3（[F2](#f2-rx65n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx65n` / `rx65n:tsip:tls13:fleet` | 正式 |
-| `IREF-FLEET-009` | `FUNC` | `OP` | RX671・software・TLS 1.2 で、Wi-Fi（Type 1YN）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。handshake の行が 2 件以上。出た TLS の版の行がすべて TLS 1.2（[F3](#f3-rx671-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx671` / `rx671:sw:tls12:fleet` | 正式 |
-| `IREF-FLEET-010` | `FUNC` | `OP` | RX671・software・TLS 1.3 で、Wi-Fi（Type 1YN）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。handshake の行が 2 件以上。出た TLS の版の行がすべて TLS 1.3（[F3](#f3-rx671-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx671` / `rx671:sw:tls13:fleet` | 正式 |
-| `IREF-FLEET-011` | `FUNC` | `OP` | RX671・TSIP・TLS 1.2 で、Wi-Fi（Type 1YN）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。handshake の行が 2 件以上。出た TLS の版の行がすべて TLS 1.2（[F3](#f3-rx671-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx671` / `rx671:tsip:tls12:fleet` | 正式 |
-| `IREF-FLEET-012` | `FUNC` | `OP` | RX671・TSIP・TLS 1.3 で、Wi-Fi（Type 1YN）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。handshake の行が 2 件以上。出た TLS の版の行がすべて TLS 1.3（[F3](#f3-rx671-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx671` / `rx671:tsip:tls13:fleet` | 正式 |
+### 構成とテスト番号
 
-「確かめる試験」は [`tools/ci/rxci_board.py`](../tools/ci/rxci_board.py) の流れの関数の名前、「CI の job」は子 pipeline の job の名前です。
+番号は、TLS の実装と TLS の版の組み合わせで決まります。CI の job の名前は `<基板>:<構成>:<種類>` です（例: `rx671:tsip:tls13:mqtt`）。
+
+| 構成 | 名前 | MQTT（`mqtt`） | OTA（`ota`） | Fleet Provisioning（`fleet`） |
+|---|---|---|---|---|
+| software・TLS 1.2 | `sw:tls12` | `IREF-MQTT-001` | `IREF-OTA-001` | `IREF-FLEET-001` |
+| software・TLS 1.3 | `sw:tls13` | `IREF-MQTT-002` | `IREF-OTA-002` | `IREF-FLEET-002` |
+| TSIP・TLS 1.2 | `tsip:tls12` | `IREF-MQTT-003` | `IREF-OTA-003` | `IREF-FLEET-003` |
+| TSIP・TLS 1.3 | `tsip:tls13` | `IREF-MQTT-004` | `IREF-OTA-004` | `IREF-FLEET-004` |
+
+`smoke` では、`IREF-MQTT-001` を 3 基板で実行します。
+
+### 基板ごとの内容と期待値
+
+どの試験でも、出力された TLS の版の行がすべて、その構成の版であることを確認します。期待値の詳しい行の文字列は、[合否の基準](#合否の基準)の各節にあります。「流れ」は [`tools/ci/rxci_board.py`](../tools/ci/rxci_board.py) の関数の名前です。
+
+| テスト番号 | 基板 | 項目 | 期待値 | 対象外 | 流れ |
+|---|---|---|---|---|---|
+| `IREF-MQTT-001`〜`004` | RX72N | Ethernet から AWS IoT Core へ接続し、topic を購読して publish する | 4 つの行（IP Address・購読・publish・$aws/things/ の受信）がそろう。`IREF-MQTT-003` は最後に、証明書を検証できないサーバへの接続を中止することも確認する（[M1](#m1-rx72n-の-mqtt)） | publish が AWS IoT に届いた事。エラーの行 | `mqtt_rx72n` |
+| `IREF-MQTT-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT Core へ接続し、topic を購読して publish する | publish の行と、購読か PubSub の終わりの行がある（[M2](#m2-rx65n-の-mqtt)） | publish が AWS IoT に届いた事 | `mqtt_rx65n` |
+| `IREF-MQTT-001`・`002` | RX671 | Wi-Fi（Type 1YN）から AWS IoT Core へ接続し、publish する | Wi-Fi の join、network、`AWS TLS=0`・`AWS MQTT=0` の行がそろう（[M3](#m3-rx671-software-の-mqtt)） | topic の購読（smoke のアプリは購読しない） | `mqtt_rx671` |
+| `IREF-MQTT-003`・`004` | RX671 | Wi-Fi（Type 1YN）から MQTT agent が AWS IoT Core へ接続し、最初の job の要求まで進む | Wi-Fi の join、network、MQTT の接続、job の要求の行がそろう（[M4](#m4-rx671-tsip-の-mqtt)） | topic の購読と publish（基準のアプリは PubSub を持たない） | `mqtt_rx671_tsip` |
+| `IREF-OTA-001`〜`004` | RX72N | Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する（[O1](#o1-rx72n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx72n` |
+| `IREF-OTA-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | 5 つの印と受理の印があり、更新後の版 0.9.99 で起動し、O2 に挙げた致命のエラー文字列が無い（再試行の対象の `Cellular init failed`・`Cellular Open Failed` は除く）（[O2](#o2-rx65n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx65n` |
+| `IREF-OTA-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | boot loader の印、OTA の判定（共通）と完了の印、更新前後の handshake、更新後の資源の余裕の閾値を満たし、版 0.1.1 で起動する（[O3](#o3-rx671-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態 | `ota_rx671` |
+| `IREF-FLEET-001`〜`004` | RX72N | Ethernet から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない（[F1](#f1-rx72n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx72n` |
+| `IREF-FLEET-001`〜`004` | RX65N | Cellular（BG96）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない（[F2](#f2-rx65n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx65n` |
+| `IREF-FLEET-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。handshake の行が 2 件以上（[F3](#f3-rx671-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx671` |
+
+### 旧番号との対応
+
+2026-12 までは、基板ごとに別の番号でした。1.6.0 までのリリースの記録は旧番号です。試験結果のページは、2026-12 までの定期実行の結果を今の番号に読み替えて表示します。
+
+| 旧番号 | 今の番号 |
+|---|---|
+| `IREF-MQTT-001`〜`004`、`IREF-OTA-001`〜`004`、`IREF-FLEET-001`〜`004` | 同じ番号の RX72N |
+| `IREF-MQTT-005`〜`008`、`IREF-OTA-005`〜`008`、`IREF-FLEET-005`〜`008` | `001`〜`004` の RX65N |
+| `IREF-MQTT-009`〜`012`、`IREF-OTA-009`〜`012`、`IREF-FLEET-009`〜`012` | `001`〜`004` の RX671 |
+| `BENCH-01`〜`12` | 同じ番号の RX72N |
+| `BENCH-13`〜`24` | `BENCH-01`〜`12` の RX65N |
+| `BENCH-25`〜`36` | `BENCH-01`〜`12` の RX671 |
 
 ## 合否の基準
 
@@ -450,7 +452,7 @@ UART の出力行と試験スクリプトの終了コード だけで合否を�
 
 ## 通信性能のベンチマークの条件の一覧
 
-夜の定期実行（`PROFILE=full`）では、次の 36 条件を software と TSIP の両構成で測ります。
+夜の定期実行（`PROFILE=full`）では、次の 12 条件を、3 基板で、software と TSIP の両構成で測ります。
 計 72 通りの測定は、AWS IoT の機能を確かめる 36 試験とは別に数えます。
 
 - 基板は RX72N（Ethernet）、RX65N（Cellular、BG96）、RX671（Wi-Fi、Type 1YN）の 3 種類です。
@@ -460,46 +462,24 @@ UART の出力行と試験スクリプトの終了コード だけで合否を�
 
 ### 条件の一覧
 
-software と TSIP の列は、[`tools/ci/tests.json`](../tools/ci/tests.json) の `benchmarks` に登録したビルド名です。
+番号は 3 基板で同じです。1 基板ごとの値は `BENCH-01@RX65N` のように表します。
 
-| 条件番号 | 回線（基板） | 通信 | 向き | 同時の本数 | software | TSIP |
-|---|---|---|---|---|---|---|
-| `BENCH-01` | RX72N（Ethernet） | TCP | SINK | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
-| `BENCH-02` | RX72N（Ethernet） | TCP | SINK | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
-| `BENCH-03` | RX72N（Ethernet） | TCP | SOURCE | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
-| `BENCH-04` | RX72N（Ethernet） | TCP | SOURCE | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
-| `BENCH-05` | RX72N（Ethernet） | TLS 1.2 | SINK | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
-| `BENCH-06` | RX72N（Ethernet） | TLS 1.2 | SINK | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
-| `BENCH-07` | RX72N（Ethernet） | TLS 1.2 | SOURCE | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
-| `BENCH-08` | RX72N（Ethernet） | TLS 1.2 | SOURCE | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls12:speed` |
-| `BENCH-09` | RX72N（Ethernet） | TLS 1.3 | SINK | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls13:tsip` |
-| `BENCH-10` | RX72N（Ethernet） | TLS 1.3 | SINK | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls13:tsip` |
-| `BENCH-11` | RX72N（Ethernet） | TLS 1.3 | SOURCE | 1 本 | `rx72n:sw:speed` | `rx72n:tsip:tls13:tsip` |
-| `BENCH-12` | RX72N（Ethernet） | TLS 1.3 | SOURCE | 2 本 | `rx72n:sw:speed` | `rx72n:tsip:tls13:tsip` |
-| `BENCH-13` | RX65N（Cellular） | TCP | SINK | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
-| `BENCH-14` | RX65N（Cellular） | TCP | SINK | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
-| `BENCH-15` | RX65N（Cellular） | TCP | SOURCE | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
-| `BENCH-16` | RX65N（Cellular） | TCP | SOURCE | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
-| `BENCH-17` | RX65N（Cellular） | TLS 1.2 | SINK | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
-| `BENCH-18` | RX65N（Cellular） | TLS 1.2 | SINK | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
-| `BENCH-19` | RX65N（Cellular） | TLS 1.2 | SOURCE | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
-| `BENCH-20` | RX65N（Cellular） | TLS 1.2 | SOURCE | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls12:speed` |
-| `BENCH-21` | RX65N（Cellular） | TLS 1.3 | SINK | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls13:speed` |
-| `BENCH-22` | RX65N（Cellular） | TLS 1.3 | SINK | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls13:speed` |
-| `BENCH-23` | RX65N（Cellular） | TLS 1.3 | SOURCE | 1 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls13:speed` |
-| `BENCH-24` | RX65N（Cellular） | TLS 1.3 | SOURCE | 2 本 | `rx65n:sw:tls12:speed` | `rx65n:tsip:tls13:speed` |
-| `BENCH-25` | RX671（Wi-Fi） | TCP | SINK | 1 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
-| `BENCH-26` | RX671（Wi-Fi） | TCP | SINK | 2 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
-| `BENCH-27` | RX671（Wi-Fi） | TCP | SOURCE | 1 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
-| `BENCH-28` | RX671（Wi-Fi） | TCP | SOURCE | 2 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
-| `BENCH-29` | RX671（Wi-Fi） | TLS 1.2 | SINK | 1 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
-| `BENCH-30` | RX671（Wi-Fi） | TLS 1.2 | SINK | 2 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
-| `BENCH-31` | RX671（Wi-Fi） | TLS 1.2 | SOURCE | 1 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
-| `BENCH-32` | RX671（Wi-Fi） | TLS 1.2 | SOURCE | 2 本 | `rx671:sw:tls12:software-all` | `rx671:tsip:tls12:lanbench-tls12` |
-| `BENCH-33` | RX671（Wi-Fi） | TLS 1.3 | SINK | 1 本 | `rx671:sw:tls13:software-tls13` | `rx671:tsip:tls13:lanbench-tls13` |
-| `BENCH-34` | RX671（Wi-Fi） | TLS 1.3 | SINK | 2 本 | `rx671:sw:tls13:software-tls13` | `rx671:tsip:tls13:lanbench-tls13` |
-| `BENCH-35` | RX671（Wi-Fi） | TLS 1.3 | SOURCE | 1 本 | `rx671:sw:tls13:software-tls13` | `rx671:tsip:tls13:lanbench-tls13` |
-| `BENCH-36` | RX671（Wi-Fi） | TLS 1.3 | SOURCE | 2 本 | `rx671:sw:tls13:software-tls13` | `rx671:tsip:tls13:lanbench-tls13` |
+| 条件番号 | 通信 | 向き | 同時の本数 |
+|---|---|---|---|
+| `BENCH-01` | TCP | SINK | 1 本 |
+| `BENCH-02` | TCP | SINK | 2 本 |
+| `BENCH-03` | TCP | SOURCE | 1 本 |
+| `BENCH-04` | TCP | SOURCE | 2 本 |
+| `BENCH-05` | TLS 1.2 | SINK | 1 本 |
+| `BENCH-06` | TLS 1.2 | SINK | 2 本 |
+| `BENCH-07` | TLS 1.2 | SOURCE | 1 本 |
+| `BENCH-08` | TLS 1.2 | SOURCE | 2 本 |
+| `BENCH-09` | TLS 1.3 | SINK | 1 本 |
+| `BENCH-10` | TLS 1.3 | SINK | 2 本 |
+| `BENCH-11` | TLS 1.3 | SOURCE | 1 本 |
+| `BENCH-12` | TLS 1.3 | SOURCE | 2 本 |
+
+測定用の project のログと [`tools/ci/tests.json`](../tools/ci/tests.json) の `benchmarks` は、3 基板の通し番号（`BENCH-01`〜`36`）を使います。この repo が、結果を保存する時に上の番号へ読み替えます。
 
 ### 条件の数
 
@@ -522,13 +502,13 @@ TLS の版ごとに分けます。TCP は TLS 1.2 を含むビルドで測りま
 | RX72N | software | 01〜12 | [178][bench-178] | `rx72n:sw:speed` |
 | RX72N | TSIP | 01〜08 | [142][bench-142] | `rx72n:tsip:tls12:speed` |
 | RX72N | TSIP | 09〜12 | [190][bench-190] | `rx72n:tsip:tls13:tsip` |
-| RX65N | software | 13〜24 | [146][bench-146] | `rx65n:sw:tls12:speed` |
-| RX65N | TSIP | 13〜20 | [146][bench-146] | `rx65n:tsip:tls12:speed` |
-| RX65N | TSIP | 21〜24 | [146][bench-146] | `rx65n:tsip:tls13:speed` |
-| RX671 | software | 25〜32 | [212][bench-212] | `rx671:sw:tls12:software-all` |
-| RX671 | software | 33〜36 | [212][bench-212] | `rx671:sw:tls13:software-tls13` |
-| RX671 | TSIP | 25〜32 | [221][bench-221] | `rx671:tsip:tls12:lanbench-tls12` |
-| RX671 | TSIP | 33〜36 | [221][bench-221] | `rx671:tsip:tls13:lanbench-tls13` |
+| RX65N | software | 01〜12 | [146][bench-146] | `rx65n:sw:tls12:speed` |
+| RX65N | TSIP | 01〜08 | [146][bench-146] | `rx65n:tsip:tls12:speed` |
+| RX65N | TSIP | 09〜12 | [146][bench-146] | `rx65n:tsip:tls13:speed` |
+| RX671 | software | 01〜08 | [212][bench-212] | `rx671:sw:tls12:software-all` |
+| RX671 | software | 09〜12 | [212][bench-212] | `rx671:sw:tls13:software-tls13` |
+| RX671 | TSIP | 01〜08 | [221][bench-221] | `rx671:tsip:tls12:lanbench-tls12` |
+| RX671 | TSIP | 09〜12 | [221][bench-221] | `rx671:tsip:tls13:lanbench-tls13` |
 
 [CI/CD 運用](details/ci-pipeline.md#夜の定期実行)に従い、比較用の測定は夜の定期実行から除きます。
 

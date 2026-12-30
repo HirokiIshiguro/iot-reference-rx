@@ -168,10 +168,11 @@ def load_registry(path: Path | None = None) -> dict:
     for board, backend, tls, feature in itertools.product(
             axes["board"], axes["backend"], axes["tls"], axes["feature"]):
         name = f"{board}:{backend}:{tls}:{feature}"
-        if name not in ids:
-            raise SystemExit(f"tests.json has no test number (ids) for {name}.")
+        number = ids.get(f"{backend}:{tls}:{feature}")
+        if number is None:
+            raise SystemExit(f"tests.json has no test number (ids) for {backend}:{tls}:{feature}.")
         tests.append({
-            "id": ids[name],
+            "id": f"{number}@{board.upper()}",
             "name": name,
             "board": board,
             "backend": backend,
@@ -792,7 +793,7 @@ def command_finish(args: argparse.Namespace) -> int:
 
 
 def command_collect(args: argparse.Namespace) -> int:
-    return rxci_results.store(test_catalog(load_registry()))
+    return rxci_results.store(test_catalog(load_registry()), measurement_id)
 
 
 def command_page(args: argparse.Namespace) -> int:
@@ -820,19 +821,36 @@ FEATURES = {"mqtt": "MQTT で AWS IoT Core に接続し、送受信する", "ota
             "fleet": "Fleet Provisioning で証明書を受け取り、接続し直す"}
 
 
+MEASUREMENTS = tuple(itertools.product(("TCP", "TLS 1.2", "TLS 1.3"), ("送信", "受信"), ("1", "2")))
+
+
+def measurement_id(condition: str) -> str:
+    """The benchmark projects count BENCH-01 to 36 over the three boards: BENCH-13 -> BENCH-01@RX65N."""
+    board, number = divmod(int(condition.removeprefix("BENCH-")) - 1, len(MEASUREMENTS))
+    return f"BENCH-{number + 1:02d}@{('RX72N', 'RX65N', 'RX671')[board]}"
+
+
+def previous_ids() -> dict[str, str]:
+    """Number in the results stored until 2026-12 -> number of today. Each board had numbers of its own."""
+    boards = ("RX72N", "RX65N", "RX671")
+    found = {f"IREF-{key}-{board * 4 + number:03d}": f"IREF-{key}-{number:03d}@{name}"
+             for key in ("MQTT", "OTA", "FLEET") for board, name in enumerate(boards) for number in range(1, 5)}
+    return {**found, **{f"BENCH-{number:02d}": measurement_id(f"BENCH-{number:02d}") for number in range(1, 37)}}
+
+
 def test_catalog(registry: dict) -> dict:
     """Every test and measurement, in the form that qc_evidence reads (docs/test-coverage.json maps the requirements)."""
     tests = [{"id": test["id"], "name": test["name"], "title": FEATURES[test["feature"]], "column": test["board"],
               "configuration": f"{test['backend']}:{test['tls']}"} for test in registry["tests"]]
     tests.append({"id": "CHECK", "name": "check", "title": "CI のスクリプトの単体試験"})
     items = []
-    for index, board in enumerate(registry["axes"]["board"]):
-        combinations = itertools.product(("TCP", "TLS 1.2", "TLS 1.3"), ("送信", "受信"), ("1", "2"))
-        items += [{"id": f"BENCH-{index * 12 + number:02d}", "column": board, "values": list(values)}
-                  for number, values in enumerate(combinations, 1)]
+    for board in registry["axes"]["board"]:
+        items += [{"id": f"BENCH-{number:02d}@{board.upper()}", "column": board, "values": list(values)}
+                  for number, values in enumerate(MEASUREMENTS, 1)]
     return {"tests": sorted(tests, key=lambda test: (list(FEATURES.values()) + [test["title"]]).index(test["title"])),
             "measurements": {"title": "通信速度", "labels": ["通信", "向き", "接続数"], "items": items,
-                             "series": [{"id": "sw", "title": "software"}, {"id": "tsip", "title": "TSIP"}]}}
+                             "series": [{"id": "sw", "title": "software"}, {"id": "tsip", "title": "TSIP"}]},
+            "previous_ids": previous_ids()}
 
 
 def command_coverage(args: argparse.Namespace) -> int:

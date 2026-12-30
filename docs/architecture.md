@@ -10,7 +10,7 @@
 |---|---|
 | [README.md](../README.md) | repo の入口。対応ターゲット、代表性能、検証状態 |
 | [docs/details/mqtt.md](details/mqtt.md)、[ota.md](details/ota.md)、[fleet-provisioning.md](details/fleet-provisioning.md) | 機能ごとの実装仕様書（2 節） |
-| [docs/test-specification.md](test-specification.md) | 36 試験のテスト番号、期待値、合否の基準 |
+| [docs/test-specification.md](test-specification.md) | 12 項目（3 基板で 36 件）のテスト番号、期待値、合否の基準 |
 | [docs/details/ci-pipeline.md](details/ci-pipeline.md) | CI の流れ、pipeline を起動する時に指定する変数、基板ごとの試験の流れ |
 | [docs/details/cellular/rx65n-cellular.md](details/cellular/rx65n-cellular.md) | RX65N の Cellular 通信の実装 |
 | [Changelog.md](../Changelog.md) | リリースごとの変更 |
@@ -85,7 +85,7 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 - 基板 3 種: RX72N Envision Kit（Ethernet）、CK-RX65N V1（BG96 の Cellular）、EK-RX671（Type 1YN の Wi-Fi）
 - TLS の実装 2 種（software の Mbed TLS、TSIP）× TLS の版 2 種（1.2、1.3）
 
-機能 1 つ × 軸の組み合わせ 12 通りが、試験の 1 項目です。機能 3 つで 36 項目です。
+機能 1 つ × TLS の実装と版の組み合わせ 1 通りが、試験の 1 項目です。機能 3 つ × 4 通りの 12 項目を 3 基板で実行し、合わせて 36 件です。
 
 ### 2.2 機能に共通の決まり
 
@@ -100,14 +100,15 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 ### 2.3 テスト番号の体系
 
 - コンポーネントコードは `IREF`（この repo）です。テスト番号は `IREF-<仕様書キー>-<連番 3 桁>` です。
-- 連番は、仕様書キーの中で、基板（RX72N → RX65N → RX671）、TLS の実装（software → TSIP）、TLS の版（1.2 → 1.3）の順に 001 から振ります。
-- 番号は [`tools/ci/tests.json`](../tools/ci/tests.json) の `ids` に書いて固定します。軸の並びを変えても番号は変わりません。正式にした番号は変えず、再利用しません。
+- 番号は基板に依存しません。同じ試験を 3 基板で実行し、1 基板ごとの結果は `IREF-MQTT-001@RX671` のように、後ろに基板の名前を付けて表します。
+- 連番は、仕様書キーの中で、TLS の実装（software → TSIP）、TLS の版（1.2 → 1.3）の順に 001 から振ります。
+- 番号は [`tools/ci/tests.json`](../tools/ci/tests.json) の `ids` に書いて固定します。軸の並びを変えても番号は変わりません。正式にした番号は変えず、廃止した番号は再利用しません。2026-12 に、基板ごとに分けていた `005`〜`012` を廃止しました（[旧番号との対応](test-specification.md#旧番号との対応)）。
 - 番号ごとの期待値と状態は、[試験仕様](test-specification.md)の一覧表にあります。
 
 - `IREF` iot-reference-rx: [docs/test-specification.md](test-specification.md)
-  - `IREF-MQTT-001`〜`012`: [docs/details/mqtt.md](details/mqtt.md)
-  - `IREF-OTA-001`〜`012`: [docs/details/ota.md](details/ota.md)
-  - `IREF-FLEET-001`〜`012`: [docs/details/fleet-provisioning.md](details/fleet-provisioning.md)
+  - `IREF-MQTT-001`〜`004`: [docs/details/mqtt.md](details/mqtt.md)
+  - `IREF-OTA-001`〜`004`: [docs/details/ota.md](details/ota.md)
+  - `IREF-FLEET-001`〜`004`: [docs/details/fleet-provisioning.md](details/fleet-provisioning.md)
 
 ### 2.4 要求と試験の対応
 

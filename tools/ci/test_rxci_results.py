@@ -42,16 +42,16 @@ class ResultTests(unittest.TestCase):
     def test_the_cleanup_of_a_board_comes_before_its_result(self):
         finish, result = self.jobs("full", "", 1)["rx671:tsip:tls13:mqtt"]["after_script"]
         self.assertIn("rxci.py finish rx671:tsip:tls13:mqtt", finish)
-        self.assertIn("--test IREF-MQTT-012 --junit out/logs/junit.xml", result)
+        self.assertIn("--test IREF-MQTT-004@RX671 --junit out/logs/junit.xml", result)
 
     def test_measurements_of_the_comparison_builds_are_left_out(self):
-        records = [{"condition": "BENCH-01", "backend": "sw", "value": 5, "unit": "kbps", "job_url": "https://example.com/j"},
-                   {"condition": "BENCH-01", "backend": "tsip", "value": 9, "unit": "kbps", "comparison_only": True}]
+        records = [{"condition": "BENCH-13", "backend": "sw", "value": 5, "unit": "kbps", "job_url": "https://example.com/j"},
+                   {"condition": "BENCH-13", "backend": "tsip", "value": 9, "unit": "kbps", "comparison_only": True}]
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "one").mkdir()
             (Path(folder) / "one" / "records.json").write_text(json.dumps(records), encoding="utf-8")
-            self.assertEqual({"BENCH-01": {"sw": {"value": 5, "unit": "kbps", "url": "https://example.com/j"}}},
-                             rxci_results.measurements(Path(folder)))
+            self.assertEqual({"BENCH-01@RX65N": {"sw": {"value": 5, "unit": "kbps", "url": "https://example.com/j"}}},
+                             rxci_results.measurements(Path(folder), rxci.measurement_id))
 
 
 if __name__ == "__main__":
