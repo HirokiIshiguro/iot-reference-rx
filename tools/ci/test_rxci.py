@@ -60,7 +60,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual("BENCH-01@RX65N", previous["BENCH-13"])
         self.assertEqual("BENCH-12@RX671", previous["BENCH-36"])
         catalog = rxci.test_catalog(rxci.load_registry())
-        today = {item["id"] for item in catalog["tests"] + catalog["measurements"]["items"]}
+        today = {item["id"] for item in catalog["tests"] + catalog["measurements"][0]["items"]}
         self.assertLessEqual(set(previous.values()), today)
         self.assertFalse(today & set(previous))
 

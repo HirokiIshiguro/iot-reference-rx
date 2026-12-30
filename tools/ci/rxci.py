@@ -26,6 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import rxci_ota_times  # noqa: E402
 import rxci_results  # noqa: E402
 
 PROFILES = ("check", "build", "smoke", "full", "benchmark", "doctor")
@@ -555,7 +556,8 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
                 "script": [f"python3 {TOOL} test {test['name']} --out out --log-dir out/logs"],
                 # Runs also after a cancelled or timed-out script: parks the board and deletes AWS resources.
                 "after_script": [f"python3 {TOOL} finish {test['name']} --log-dir out/logs",
-                                 rxci_results.write_command(test["id"], "out/logs/junit.xml")],
+                                 rxci_results.write_command(test["id"], "out/logs/junit.xml",
+                                                            f"out/logs/{rxci_ota_times.FILE}" if test["feature"] == "ota" else "")],
                 "artifacts": {"when": "always", "paths": ["out/logs/", f"{rxci_results.FOLDER}/"],
                               "reports": {"junit": "out/logs/junit.xml"}, "expire_in": "14 days"},
                 "timeout": f"{(LOCK_WAIT_SECONDS + TEST_SECONDS) // 60} minutes",
@@ -852,8 +854,9 @@ def test_catalog(registry: dict) -> dict:
         items += [{"id": f"BENCH-{number:02d}@{board.upper()}", "column": board, "values": list(values)}
                   for number, values in enumerate(MEASUREMENTS, 1)]
     return {"tests": sorted(tests, key=lambda test: (list(FEATURES.values()) + [test["title"]]).index(test["title"])),
-            "measurements": {"title": "通信速度", "labels": ["通信", "向き", "接続数"], "items": items,
-                             "series": [{"id": "sw", "title": "software"}, {"id": "tsip", "title": "TSIP"}]},
+            "measurements": [{"title": "通信速度", "labels": ["通信", "向き", "接続数"], "items": items,
+                              "series": [{"id": "sw", "title": "software"}, {"id": "tsip", "title": "TSIP"}]},
+                             rxci_ota_times.table(registry["axes"]["board"])],
             "previous_ids": previous_ids()}
 
 

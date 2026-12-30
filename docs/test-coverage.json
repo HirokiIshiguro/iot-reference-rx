@@ -389,7 +389,7 @@
    "class": "NFUNC/PERF",
    "title": "OTA の時間を測定できる",
    "basis": ["readme"],
-   "checks": [{"id": "REQ-19-1", "title": "受信と更新の確定までの時間を記録する", "issue": "315", "note": "過去に、ソフトウェアの TLS 1.2 で 1 回ずつ測定した"}]
+   "checks": [{"id": "REQ-19-1", "title": "受信と更新の確定までの時間を記録する", "tests": ["OTA-TIME-*"], "configurations": [], "note": "合格の基準は無い"}]
   },
   {
    "id": "REQ-20",

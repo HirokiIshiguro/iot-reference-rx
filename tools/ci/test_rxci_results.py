@@ -43,6 +43,9 @@ class ResultTests(unittest.TestCase):
         finish, result = self.jobs("full", "", 1)["rx671:tsip:tls13:mqtt"]["after_script"]
         self.assertIn("rxci.py finish rx671:tsip:tls13:mqtt", finish)
         self.assertIn("--test IREF-MQTT-004@RX671 --junit out/logs/junit.xml", result)
+        self.assertNotIn("--measured", result)
+        result = self.jobs("full", "", 1)["rx671:tsip:tls13:ota"]["after_script"][1]
+        self.assertTrue(result.endswith("--measured out/logs/measured.json"))
 
     def test_measurements_of_the_comparison_builds_are_left_out(self):
         records = [{"condition": "BENCH-13", "backend": "sw", "value": 5, "unit": "kbps", "job_url": "https://example.com/j"},
