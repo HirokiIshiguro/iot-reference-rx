@@ -24,6 +24,7 @@ from xml.sax.saxutils import escape, quoteattr
 import rxci
 from rxci_benchmark_diagnostics import redact_text
 from rxci_process import logs_in_ram
+from rxci_secrets import check_logs, job_secrets
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
@@ -90,6 +91,7 @@ class Board:
         self.uart = self.target["uart"]
         self.baud = self.target["baud"]
         self._lock = None
+        self.secrets = job_secrets()     # The logs of the test must not hold these (check_logs).
         sys.path.insert(0, str(TOOLS))
         import rx671_ota_host as host  # shared RFP and UART helpers of this repository
 
@@ -99,6 +101,10 @@ class Board:
             executable="rfp-cli", device=self.target["rfp_device"], tool="e2l:" + self.target["e2lite"],
             speed=self.target["rfp_speed"],
             install_ranges=((start - size, APPLICATION_END - size), (start, APPLICATION_END)))
+
+    def watch(self, name: str, value: str) -> None:
+        """A secret that the test made. The logs must not hold it."""
+        self.secrets[name] = value
 
     # -- exclusive use ---------------------------------------------------
     def check_rx72n_lease(self) -> None:
@@ -589,6 +595,7 @@ def ota_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path
                 certificate, key = Path(temporary) / "certificate.pem", Path(temporary) / "private_key.pem"
                 certificate.write_text(credentials["certificate"], encoding="utf-8")
                 key.write_text(credentials["private_key"], encoding="utf-8")
+                board.watch("the private key made for this run", credentials["private_key"])
                 board.run(provision, timeout=BG96_PROVISION_STEP_SECONDS, label="provision the device credentials",
                           env={**env, "AWS_IOT_CERT": str(certificate), "AWS_IOT_PRIVKEY": str(key)})
         board.run([sys.executable, TOOLS / "bg96_ota_prepare.py", *serial, *programmer,
@@ -665,6 +672,7 @@ def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
                 certificate, key = Path(folder) / "certificate.pem", Path(folder) / "private_key.pem"
                 certificate.write_text(credentials["certificate"], encoding="utf-8")
                 key.write_text(credentials["private_key"], encoding="utf-8")
+                board.watch("the private key made for this run", credentials["private_key"])
                 board.run(provision, timeout=BG96_PROVISION_STEP_SECONDS, label="provision the device credentials",
                           env={**env, "RX65N_BG96_AWS_IOT_THING_NAME": name, "AWS_IOT_CERT": str(certificate),
                                "AWS_IOT_PRIVKEY": str(key)})
@@ -802,6 +810,7 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
                 certificate, key = Path(temporary) / "certificate.pem", Path(temporary) / "private_key.pem"
                 certificate.write_text(credentials["certificate"], encoding="utf-8")
                 key.write_text(credentials["private_key"], encoding="utf-8")
+                board.watch("the private key made for this run", credentials["private_key"])
                 board.run([sys.executable, TOOLS / "provision_rx671_ota.py", "--provisioner-mot", bundle / "provisioner.mot",
                            "--bootloader-mot", bundle / "bootloader.mot", "--endpoint", endpoint(registry, test["tls"]),
                            "--thing-name", name, "--certificate", certificate, "--private-key", key,
@@ -937,6 +946,9 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
                 board.rest()
         except (subprocess.SubprocessError, OSError) as error:
             failure = failure or f"could not park the board: {error}"
+    leak = check_logs(logs, board.secrets)
+    if leak:
+        failure = f"credentials in the logs: {leak}" + (f" ({failure})" if failure else "")
     seconds = time.monotonic() - started
     left = ota_cleanup_left(logs)
     if left:
