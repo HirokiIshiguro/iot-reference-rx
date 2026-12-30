@@ -385,13 +385,7 @@
    "title": "OTA の後も、メモリに余裕がある",
    "basis": ["readme"],
    "checks": [
-    {
-     "id": "REQ-20-1",
-     "title": "heap と通信用のバッファの余裕が、基準の値以上である",
-     "tests": ["rx671:*:ota"],
-     "issue": "315",
-     "note": "基準の値の根拠が、文書に無い"
-    }
+    {"id": "REQ-20-1", "title": "heap と通信用のバッファの余裕が、基準の値以上である", "tests": ["*:ota"], "note": "RX65N は FreeRTOS+TCP を使わないので、heap だけを見る"}
    ]
   },
   {

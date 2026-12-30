@@ -2032,6 +2032,7 @@ static OtaPalJobDocProcessingResult_t verifyVersion(char *updaterVersion)
             /* Set the demo event bit to let the demo to run */
             xEventGroupSetBits(xStartDemoEventGroup, (EventBits_t)SELF_TEST_PASSED);
 
+            LogInfo(("Smallest free heap since the start: %u bytes", (unsigned int)xPortGetMinimumEverFreeHeapSize()));
             LogInfo(("New image has higher version than current image, accepted!\n"));
             return OtaPalNewImageBooted;
         }

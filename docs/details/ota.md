@@ -17,7 +17,8 @@
 | 7 | 新しい版が今の版より高い事を確かめて受け入れ、更新を確定する | 全基板 |
 | 8 | どこかで失敗した時は、決まった失敗の行を出す。新しい版を確定しない | 全基板 |
 | 9 | main 面にアプリが無い時、boot loader は UART でファームウェア（`userprog.rsu`）を受け取り、署名を確かめて書く | RX671 |
-| 10 | 更新後のアプリは、資源の余裕（heap の最小の空き、network buffer の最小の空き、Wi-Fi の buffer の最大の使用、失敗の回数）を UART に出す | RX671 |
+| 10 | 更新後のアプリは、更新を受け入れる直前に、起動してからの heap の最小の空きを UART に出す | 全基板 |
+| 11 | FreeRTOS+TCP の network buffer の最小の空きを UART に出す。RX671 は、Wi-Fi の buffer の最大の使用と、失敗の回数も出す | RX72N・RX671 |
 
 ## 2. 流れ
 
@@ -57,7 +58,8 @@
 | 7 | `New image has higher version than current image, accepted!`、`Accepted and committed final image.`、`OTA Completed successfully!` |
 | 8 | `signature verification failed`、`Failed to decode the image signature`、`Failed to parse the job document`、`Unable to create the OTA file`、`OTA job failed`、`OTA is failed`、`Rejected image.`、`Aborted image.`、`The new image cannot be booted, rollback to old image`、boot loader の `error occurred. please reset your board.` など。全部の一覧は [`tools/test_ota.py`](../../tools/test_ota.py) の `ERROR_PATTERNS` と [`tools/bg96_ota_monitor.py`](../../tools/bg96_ota_monitor.py) |
 | 9 | `Loading user code signer public key from LittleFS:`、`start installing user program.`、`send "userprog.rsu" via UART.`、`completed installing firmware.`、`update LIFECYCLE_STATE` |
-| 10 | `[RX671_OTA_CAPACITY] minheap=<B> minnbuf=<個> whdmax=<個> tempfail=<回> permfail=<回> waitloop=<回>` |
+| 10 | `Smallest free heap since the start: <B> bytes` |
+| 11 | RX72N: `Network buffers: <今の空き> lowest <最小の空き>`（FreeRTOS+TCP が、数が変わった時に出す）。RX671: `[RX671_OTA_CAPACITY] minheap=<B> minnbuf=<個> whdmax=<個> tempfail=<回> permfail=<回> waitloop=<回>` |
 
 ## 4. 決まりと試験の対応
 
@@ -72,10 +74,10 @@
 | 7 | `IREF-OTA-001`〜`004` | 同じ版・古い版を拒む事は見ない |
 | 8 | `IREF-OTA-001`〜`004`・`013`・`014` | `001`〜`004` は、失敗の行が出ない事だけを見る。`013`・`014` は、署名の失敗の行が出る事を見る。ほかの失敗を起こす試験は無い。RX65N では、再試行の対象の `Cellular init failed`・`Cellular Open Failed` は不合格に数えない（[O2](../test-specification.md#o2-rx65n-の-ota)） |
 | 9 | `IREF-OTA-001`〜`004` の RX671 | — |
-| 10 | `IREF-OTA-001`〜`004` の RX671 | 合否の閾値は試験仕様にある |
+| 10 | `IREF-OTA-001`〜`004` | 更新を受け入れた後の heap |
+| 11 | `IREF-OTA-001`〜`004` の RX72N・RX671 | 合否の閾値は試験仕様にある |
 
 ## 5. 確かめていない事
 
 - 異常系（署名が合わない image、古い版、job の文書の異常）を起こして、決まり 3・5・7・8 の拒否処理を確かめる試験はありません（[試験仕様の非対象](../test-specification.md#非対象)）。
-- 決まり 10 の閾値（`minheap` 16,384 B 以上など）の根拠は、この repo の文書にありません。
-- RX72N・RX65N の更新後の資源の余裕は、出していません。
+- 決まり 11 の RX671 の閾値（`minnbuf` 4 以上、`whdmax` 8 未満など）の根拠は、この repo の文書にありません。

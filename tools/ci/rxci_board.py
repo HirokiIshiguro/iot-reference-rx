@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from xml.sax.saxutils import escape, quoteattr
 
 import rxci
+import rxci_ota_memory
 import rxci_ota_times
 from rxci_benchmark_diagnostics import redact_text
 from rxci_process import logs_in_ram
@@ -957,6 +958,7 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
     try:
         recipe(registry, board, test, builds, logs)
         rxci_ota_times.write(test, logs)
+        rxci_ota_memory.check(test, logs)
     except subprocess.CalledProcessError as error:
         failure = f"step failed with exit code {error.returncode}: {step_name(error)}"
     except subprocess.TimeoutExpired as error:
