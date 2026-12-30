@@ -6,6 +6,7 @@
 
 - 試験は、機能 3 種（MQTT・OTA・Fleet Provisioning）× 基板 3 種 × TLS の実装 2 種（software・TSIP）× TLS の版 2 種（1.2・1.3）の 36 項目です。機能の決め方は[機能仕様書](architecture.md#2-機能と実装仕様書)にあります。
 - テスト番号は `IREF-MQTT-001` の形です。一覧は[テスト項目の一覧](#テスト項目の一覧)にあります。
+- どの要求をどの試験で確認しているか、試験の無い項目はどれかは、[要求と確認項目](#要求と確認項目)にあります。
 - 合否は、基板の UART に出るログの行で決めます。AWS 側の状態（OTA の job の状態、thing の登録内容）は、合否に使いません。AWS 側では試験用の資源を作成し、試験終了時に削除するだけです。
 - 36 項目を各 3 回実行して、すべてに合格した記録は [pipeline 17303](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/pipelines/17303) です。結果は[全体の試験結果](details/validation/all-test-results.md)にあります。
 
@@ -72,7 +73,122 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 | `OTA` | `FUNC` | `OP` | 12 | [details/ota.md](details/ota.md) |
 | `FLEET` | `FUNC` | `OP` | 12 | [details/fleet-provisioning.md](details/fleet-provisioning.md) |
 
-分類は、36 項目すべてが大分類 `FUNC`・中分類 `OP`（AWS IoT Core を相手にした操作とその結果）です。
+上の分類は、試験の流れの分類です。どの試験も、AWS IoT Core を相手にした操作（`FUNC`・`OP`）です。1 つの試験は、安全の制約や非機能要件の確認も一緒に行います。確認することごとの分類は、次の節にあります。
+
+## 要求と確認項目
+
+[機能仕様書の要求](architecture.md#1-要求の一覧)ごとに、確認項目を決めています。確認項目の番号は `REQ-10-2` の形です。
+
+表の基板の列は「試験がある構成 / 必要な構成」です。構成は、TLS の実装 2 種（software・TSIP）× 版 2 種（1.2・1.3）の 4 つです。
+
+<!-- coverage:summary:begin -->
+
+| 分類 | 全構成で確認 | 一部の構成だけ | 部品の試験 | 試験なし | 対象外 |
+|---|---:|---:|---:|---:|---:|
+| 機能: 操作と結果 | 12 | 3 | 0 | 0 | 0 |
+| 機能: 表示 | 1 | 0 | 0 | 1 | 0 |
+| 機能: 安全の制約 | 4 | 2 | 1 | 6 | 0 |
+| 非機能: 内部処理 | 5 | 0 | 0 | 2 | 1 |
+| 非機能: 診断 | 3 | 0 | 0 | 0 | 2 |
+| 非機能: 性能と信頼性 | 1 | 1 | 1 | 5 | 0 |
+| 合計 | 26 | 6 | 2 | 14 | 3 |
+
+<!-- coverage:summary:end -->
+
+<!-- coverage:checks:begin -->
+
+| 番号 | 確認項目 | RX72N | RX65N | RX671 | 状況 | 補足 |
+|---|---|---|---|---|---|---|
+| `REQ-01-1` | Ethernet で通信できる状態にする | 4 / 4 | – | – | ✓ 全構成で確認 |  |
+| `REQ-02-1` | 携帯網で通信できる状態にする | – | 4 / 4 | – | ✓ 全構成で確認 | 通信路の行は見ず、MQTT の行で判定する |
+| `REQ-03-1` | Wi-Fi で通信できる状態にする | – | – | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-04-1` | MQTT で接続する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-04-2` | topic を購読する | 4 / 4 | 4 / 4 | 0 / 4 | △ 一部の構成だけ | RX671 の試験用のアプリは購読しない。試験の追加: [#315](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/315) |
+| `REQ-04-3` | publish する | 4 / 4 | 4 / 4 | 2 / 4 | △ 一部の構成だけ | AWS に届いたことは見ない。試験の追加: [#315](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/315) |
+| `REQ-04-4` | 届いた publish を受け取る | 4 / 4 | 0 / 4 | 0 / 4 | △ 一部の構成だけ | 受け取った内容は見ない。試験の追加: [#315](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/315) |
+| `REQ-05-1` | 更新の指示を受け取る | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-05-2` | ファームウェアを受信して書き込む | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-05-3` | 新しい版で起動する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-05-4` | 更新を確定する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-06-1` | 申請用の証明書で接続する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-06-2` | 新しい証明書と thing の名前を受け取る | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 | AWS に登録された内容は見ない |
+| `REQ-06-3` | 受け取った証明書で接続し直す | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-12-1` | 設定した値で AWS IoT Core に接続する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-34-1` | ファームウェアの版を UART に出力する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-34-2` | 起動の状況を液晶に表示する | 0 / 1 | – | – | ✕ 試験なし | 液晶があるのは RX72N だけ。試験の追加: [#315](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/315) |
+| `REQ-09-1` | 要求した版で接続する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-09-2` | ほかの版での接続を拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#312](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/312) |
+| `REQ-10-1` | 正しい署名のファームウェアを起動する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 | RX72N と RX65N は、新しい版で起動したことで確認する |
+| `REQ-10-2` | OTA で受信した、不正な署名のファームウェアを拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | RX72N だけ、過去に IDT で確認した。試験の追加: [#310](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/310) |
+| `REQ-10-3` | 不正な署名のファームウェアを、ブートローダが起動しない | – | – | – | ◇ 部品の試験 | 部品の試験: `RXBL-RSU-002`、`RXBL-HIL-002` |
+| `REQ-27-1` | 同じ版を拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | RX72N だけ、過去に IDT で確認した。試験の追加: [#311](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/311) |
+| `REQ-27-2` | 古い版を拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#311](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/311) |
+| `REQ-28-1` | 接続できない版と、異常終了する版から、元の版に戻る | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#311](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/311) |
+| `REQ-29-1` | ホスト名が違うサーバへの接続を中止する | 1 / 4 | 0 / 4 | 0 / 4 | △ 一部の構成だけ | 試験の追加: [#312](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/312) |
+| `REQ-29-2` | ルート CA が違うサーバへの接続を中止する | 1 / 4 | 0 / 4 | 0 / 4 | △ 一部の構成だけ | 試験の追加: [#312](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/312) |
+| `REQ-13-1` | Fleet Provisioning のログに出さない | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 | 試験スクリプトが検出できる形式だけを見る |
+| `REQ-13-2` | MQTT と OTA のログに出さない | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#315](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/315) |
+| `REQ-14-1` | TSIP 用に包んだ鍵だけを基板に送り、その鍵で接続する | 2 / 2 | 2 / 2 | 2 / 2 | ✓ 全構成で確認 | 試験スクリプトが平文の鍵を送らないことで確認する |
+| `REQ-07-1` | ソフトウェアの TLS で接続する | 2 / 2 | 2 / 2 | 2 / 2 | ✓ 全構成で確認 |  |
+| `REQ-08-1` | TSIP の TLS で接続する | 2 / 2 | 2 / 2 | 2 / 2 | ✓ 全構成で確認 |  |
+| `REQ-11-1` | 使っていない面に書き込み、切り替えて起動する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-15-1` | `r_cellular` で通信する | – | 4 / 4 | – | ✓ 全構成で確認 | ドライバ単体の試験は、参照する部品の試験で行う |
+| `REQ-16-1` | 固定した版の部品で動作する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
+| `REQ-25-1` | 無効にして接続する | 0 / 2 | 0 / 2 | 0 / 2 | ✕ 試験なし | 試験の追加: [#315](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/315) |
+| `REQ-17-1` | 再開した接続と、0-RTT のデータの受理を確認する | – | – | – | – 対象外 | AWS IoT Core はセッションチケットを発行しないので、この repo の CI では確認できない |
+| `REQ-30-1` | チェックサムが違うパケットを破棄する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | RX72N は検査していない。試験の追加: [#315](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/315) |
+| `REQ-21-1` | ログを判定するスクリプトが、合格と不合格を正しく分ける | – | – | – | ✓ 全構成で確認 |  |
+| `REQ-22-1` | 試験の選択と pipeline の作成が正しい | – | – | – | ✓ 全構成で確認 |  |
+| `REQ-23-1` | 排他制御と削除の処理が正しい | – | – | – | ✓ 全構成で確認 |  |
+| `REQ-24-1` | IDT の試験に合格する | – | – | – | – 対象外 | IDT の最新版が、使っている FreeRTOS の版に対応していない。同じ観点の試験を、この表の項目として CI に追加する |
+| `REQ-26-1` | 負荷を記録できる | – | – | – | – 対象外 | 開発者が手元で使う測定の機能で、製品の動作に関わらない |
+| `REQ-18-1` | TCP・TLS 1.2・TLS 1.3 の送信と受信の速度を測定する | 1 / 1 | 1 / 1 | 1 / 1 | ✓ 全構成で確認 | 合格の下限値は、RX671 の TSIP の 1 接続だけにある |
+| `REQ-19-1` | 受信と更新の確定までの時間を記録する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 過去に、ソフトウェアの TLS 1.2 で 1 回ずつ測定した。試験の追加: [#315](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/315) |
+| `REQ-20-1` | heap と通信用のバッファの余裕が、基準の値以上である | 0 / 4 | 0 / 4 | 4 / 4 | △ 一部の構成だけ | 基準の値の根拠が、文書に無い。試験の追加: [#315](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/315) |
+| `REQ-31-1` | 通信路の切断から回復する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 既知の不具合が RX72N と RX671 にある。試験の追加: [#313](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/313) |
+| `REQ-31-2` | サーバからの切断の後に、間隔を延ばしながら接続し直す | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#313](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/313) |
+| `REQ-32-1` | 設定の保存中の電源断から起動する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#314](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/314) |
+| `REQ-32-2` | ファームウェアの更新中の電源断から起動する | – | – | – | ◇ 部品の試験 | 部品の試験: `RXBL-HIL-004`。試験の追加: [#314](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/314) |
+| `REQ-33-1` | 接続と送受信を長時間続ける | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 今の試験は最長 25 分。試験の追加: [#314](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/314) |
+
+<!-- coverage:checks:end -->
+
+### 参照する部品の試験
+
+サブモジュールとして使い、自分たちで修正している部品です。
+
+<!-- coverage:parts:begin -->
+
+| 部品 | 役割 | 試験仕様 | 試験結果 |
+|---|---|---|---|
+| [rx_bootloader](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule) | 署名の検証と、面の切り替え | [試験仕様](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule/-/blob/main/docs/test-specification.md) | なし |
+| [r_cellular](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/r_cellular) | RX65N の Cellular のドライバ | [試験仕様](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test/-/blob/main/docs/test-specification.md) | [試験結果](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test/-/blob/main/docs/details/validation/all-test-results.md) |
+| [r_flash_rx](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_flash_rx/r_flash_rx) | フラッシュメモリのドライバ | なし | なし |
+| [rm_littlefs_rx](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/rm_littlefs_rx/rm_littlefs_rx) | 設定を保存するファイルシステム | なし | なし |
+| [rm_rtos_abstraction_rx](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/rm_rtos_abstraction_rx/rm_rtos_abstraction_rx) | FreeRTOS の機能を呼び出す共通の層 | なし | なし |
+| [r_sdio_rx](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_sdio_rx/r_sdio_rx) | RX671 の Wi-Fi モジュールとの通信のドライバ | なし | なし |
+| [wifi-host-driver](https://gitlab.saffti.jp/oss/import/github/infineon/wifi-host-driver) | RX671 の Wi-Fi のドライバ | なし | なし |
+| [FreeRTOS-Plus-TCP](https://gitlab.saffti.jp/oss/import/github/freertos/FreeRTOS-Plus-TCP) | TCP/IP の通信 | なし | なし |
+| [mbedtls](https://gitlab.saffti.jp/oss/import/github/mbed-tls/mbedtls) | TLS と暗号（TSIP に対応した版を含む） | なし | なし |
+| [r_simple_graphic_rx](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_simple_graphic_rx/r_simple_graphic_rx) | RX72N の液晶の描画 | なし | なし |
+| [r_simple_glcdc_config_rx](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_simple_glcdc_config_rx/r_simple_glcdc_config_rx) | RX72N の液晶の設定 | なし | なし |
+
+<!-- coverage:parts:end -->
+
+### 表の直し方
+
+表の正本は [test-coverage.json](test-coverage.json) です。要求・確認項目・試験のどれかを変えたら、このファイルを直し、次のコマンドで 2 つの文書の表を作り直します。
+
+```bash
+git submodule update --init tools/qc-evidence
+python3 tools/ci/rxci.py coverage --write
+```
+
+CI の `check` job は、次のどれかがあると失敗します。
+
+- 試験も、試験を追加する Issue も、対象外の理由も無い確認項目
+- どの確認項目にも使われていない試験
+- `test-coverage.json` と合わない表
 
 ## テスト項目の一覧
 

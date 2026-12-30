@@ -153,3 +153,6 @@
 [submodule "Projects/aws_wifi_rx671_ek_tsip/external/type1yn-blobs/sources/cyw-fmac-nvram"]
 	path = Projects/aws_wifi_rx671_ek_tsip/external/type1yn-blobs/sources/cyw-fmac-nvram
 	url = https://github.com/murata-wireless/cyw-fmac-nvram.git
+[submodule "tools/qc-evidence"]
+	path = tools/qc-evidence
+	url = https://gitlab.saffti.jp/oss/experiment/generic/scripts/python/qc-evidence.git

@@ -17,49 +17,52 @@
 
 ## 1. 要求の一覧
 
-要求は、[README.md](../README.md)、[Changelog.md](../Changelog.md)、[docs/test-specification.md](test-specification.md)、[tools/ci/tests.json](../tools/ci/tests.json) の記述から抽出しました。新しく作った要求はありません。
+要求は、この repo の対象（README）と、公開の基準、AWS と FreeRTOS の公式文書を根拠にして決めます。試験仕様は根拠にしません。試験から要求を決めると、試験の無いことが要求からも抜けるためです。
 
-分類は、大分類が `FUNC`（機能要件）と `NFUNC`（非機能要件）、中分類が次の 6 つです。
+- 要求と、要求ごとの確認項目の正本は [test-coverage.json](test-coverage.json) です。下の表は、このファイルから作ります。直し方は[試験仕様の「要求と確認項目」](test-specification.md#要求と確認項目)にあります。
+- 要求の番号は変えません。使わなくなった番号も、別の要求に使いません。
+- 参照実装なので、製品ごとに決めることは要求にしません。利用者のパスワード、利用者向けの画面、個人情報の扱い、型番の表示、デバッグ用の口の無効化が当たります。
 
-| 大分類 | 中分類 | 対象 |
-|---|---|---|
-| `FUNC` | `OP` | 利用者または外部の機器の操作と、その結果 |
-| `FUNC` | `DISP` | 表示・通知として観測する値 |
-| `FUNC` | `LIMIT` | 禁止条件、安全側の制約 |
-| `NFUNC` | `INTERNAL` | 内部処理、責務の境界、通信の手順 |
-| `NFUNC` | `DIAG` | ログ、観測のしやすさ、保守 |
-| `NFUNC` | `PERF` | 速度、資源の余裕、信頼性 |
+<!-- coverage:requirements:begin -->
 
-| 番号 | 要求 | 大分類 | 中分類 | 出典 |
-|---|---|---|---|---|
-| `REQ-01` | RX72N Envision Kit を、Ethernet で AWS IoT Core につなぐ | `FUNC` | `OP` | README「対応ターゲット」 |
-| `REQ-02` | CK-RX65N V1 を、BG96 の Cellular で AWS IoT Core につなぐ | `FUNC` | `OP` | README「対応ターゲット」 |
-| `REQ-03` | EK-RX671 を、Murata Type 1YN の Wi-Fi で AWS IoT Core につなぐ | `FUNC` | `OP` | README「対応ターゲット」 |
-| `REQ-04` | 3 基板が、MQTT で AWS IoT Core へ接続し、topic を購読し、publish する | `FUNC` | `OP` | test-specification「MQTT」（M1〜M4）、tests.json の `feature` |
-| `REQ-05` | 3 基板が、AWS IoT の OTA で新しい版のファームウェアを受け取り、その版で起動する | `FUNC` | `OP` | test-specification「OTA」（O1〜O3）、README「OTA」 |
-| `REQ-06` | 3 基板が、Fleet Provisioning で証明書と thing の名前を受け取り、その証明書で再接続する | `FUNC` | `OP` | test-specification「Fleet Provisioning」（F1〜F3） |
-| `REQ-07` | TLS を software（Mbed TLS）で行う構成を持つ | `NFUNC` | `INTERNAL` | README 冒頭、tests.json の `backend` |
-| `REQ-08` | TLS を TSIP（MCU 内蔵の暗号）で行う構成を持つ | `NFUNC` | `INTERNAL` | README 冒頭、Changelog「v…-saffti-1.1.0」 |
-| `REQ-09` | TLS 1.2 と TLS 1.3 の両方で接続でき、要求した版で handshake する | `NFUNC` | `INTERNAL` | test-specification「TLS の版の見方」、tests.json の `tls` |
-| `REQ-10` | boot loader が、署名者の公開鍵で ECDSA の署名を検証し、合わないファームウェアを起動しない | `FUNC` | `LIMIT` | test-specification「O3」、「OTA の判定（共通）」 |
-| `REQ-11` | 2 面（dual bank）に更新用のファームウェアを書き、再起動で切り替える | `NFUNC` | `INTERNAL` | Changelog「v…-saffti-1.0.0」、test-specification「O1〜O3」 |
-| `REQ-12` | 証明書・鍵・接続先などの認証情報を、基板に設定できる（UART の CLI、provisioner、build への組み込み、Fleet Provisioning） | `FUNC` | `OP` | test-specification「基板ごとの違い」 |
-| `REQ-13` | 認証情報を、repo・文書・ログに書かない | `FUNC` | `LIMIT` | README「最短の開始方法」、test-specification「試験の前提」 |
-| `REQ-14` | TSIP の構成では、秘密鍵を平文のまま基板へ渡さない（TSIP 用に包んだ鍵を使う） | `FUNC` | `LIMIT` | test-specification「M1」 |
-| `REQ-15` | RX65N の Cellular は、`r_cellular` の BG96 対応 fork を使い、FreeRTOS Cellular Interface へ移行しない | `NFUNC` | `INTERNAL` | README「対応ターゲット」 |
-| `REQ-16` | ベースを FreeRTOS 202604.00-LTS-rx にする | `NFUNC` | `INTERNAL` | README 冒頭、Changelog「v…-saffti-1.0.0」 |
-| `REQ-17` | TLS 1.3 の session resumption と 0-RTT を確かめられる（旧構成の LANBENCH 対向。共通化後の TSIP の 0-RTT は未対応。CI の対象外） | `NFUNC` | `INTERNAL` | README「現在の検証状態」、Changelog「v…-saffti-1.3.0」、test-specification「非対象」 |
-| `REQ-18` | 通信の速度（TCP・software TLS・TSIP TLS の送信と受信）を測れる | `NFUNC` | `PERF` | README「代表性能」 |
-| `REQ-19` | OTA の時間（ダウンロード、更新確定まで）を測れる | `NFUNC` | `PERF` | README「OTA」 |
-| `REQ-20` | RX671 の OTA で、更新後の heap・network buffer・Wi-Fi の buffer の余裕を見る | `NFUNC` | `PERF` | test-specification「O3」、「基板ごとの違い」 |
-| `REQ-21` | 基板の UART のログの行だけで、試験の合否を決められる | `NFUNC` | `DIAG` | test-specification「位置づけ」、「合否の基準」 |
-| `REQ-22` | 基板 3 種 × TLS の実装 2 種 × TLS の版 2 種 × 機能 3 種の 36 試験を、実機を使う CI で自動実行できる | `NFUNC` | `DIAG` | test-specification「位置づけ」、tests.json の `ready` |
-| `REQ-23` | 同じ基板を使う試験は同時に 1 件だけ実行し、試験用に AWS に作成した資源は試験終了時に削除される | `NFUNC` | `INTERNAL` | test-specification「試験の前提」 |
-| `REQ-24` | IoT Device Tester（IDT）を 3 ターゲットで実行できる（CI の対象外。全 IDT は未合格） | `NFUNC` | `DIAG` | README「IoT Device Tester（IDT）」、test-specification「非対象」 |
-| `REQ-25` | TSIP の network transport が、接続ごとに Maximum Fragment Length 拡張を無効にできる | `NFUNC` | `INTERNAL` | Changelog「v…-saffti-1.4.0」 |
-| `REQ-26` | RX671 で、Tracealyzer と J-Link RTT による CPU 負荷の測定ができる | `NFUNC` | `DIAG` | Changelog「v…-saffti-1.4.0」 |
+| 番号 | 要求 | 分類 | 根拠 |
+|---|---|---|---|
+| `REQ-01` | RX72N Envision Kit を、Ethernet で AWS IoT Core につなぐ | 機能: 操作と結果 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-02` | CK-RX65N V1 を、BG96 の Cellular で AWS IoT Core につなぐ | 機能: 操作と結果 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-03` | EK-RX671 を、Type 1YN の Wi-Fi で AWS IoT Core につなぐ | 機能: 操作と結果 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-04` | MQTT で AWS IoT Core に接続し、購読と publish をする | 機能: 操作と結果 | [AWS Device Advisor MQTT Connect・Subscribe・Publish](https://docs.aws.amazon.com/iot/latest/developerguide/device-advisor-tests-mqtt.html) |
+| `REQ-05` | OTA で新しい版のファームウェアを受け取り、その版で起動する | 機能: 操作と結果 | [ETSI EN 303 645 5.3-1](https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf)、[JC-STAR S1.1-06](https://www.ipa.go.jp/security/jc-star/tekigou-kizyun-guide/label1/index.html)、[FreeRTOS の OTA の移植ガイド OTAE2EGreaterVersion](https://docs.aws.amazon.com/freertos/latest/portingguide/afr-porting-ota.html) |
+| `REQ-06` | Fleet Provisioning で証明書と thing の名前を受け取り、その証明書で接続し直す | 機能: 操作と結果 | [AWS IoT の Fleet Provisioning](https://docs.aws.amazon.com/iot/latest/developerguide/provision-wo-cert.html) |
+| `REQ-12` | 証明書・鍵・接続先を、基板に設定できる | 機能: 操作と結果 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md)、[ETSI EN 303 645 5.4-3](https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf) |
+| `REQ-34` | 動作しているファームウェアの版と、起動の状況を表示する | 機能: 表示 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-09` | 要求した TLS の版だけで接続する | 機能: 安全の制約 | [AWS IoT の通信路の保護](https://docs.aws.amazon.com/iot/latest/developerguide/transport-security.html)、[ETSI EN 303 645 5.5-1](https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf) |
+| `REQ-10` | 署名が正しくないファームウェアを使わない | 機能: 安全の制約 | [ETSI EN 303 645 5.3-9・5.3-10・5.7-1](https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf)、[JC-STAR S1.1-08](https://www.ipa.go.jp/security/jc-star/tekigou-kizyun-guide/label1/index.html)、[FreeRTOS の OTA の移植ガイド OTAE2EUnsignedImage・OTAE2EUntrustedCertificate](https://docs.aws.amazon.com/freertos/latest/portingguide/afr-porting-ota.html) |
+| `REQ-27` | 同じ版と古い版への更新を拒否する | 機能: 安全の制約 | [FreeRTOS の OTA の移植ガイド OTAE2ESameVersion・OTAE2EPreviousVersion](https://docs.aws.amazon.com/freertos/latest/portingguide/afr-porting-ota.html)、[ETSI EN 303 645 5.3-2](https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf) |
+| `REQ-28` | 新しい版が正しく動かない時は、元の版に戻る | 機能: 安全の制約 | [FreeRTOS の OTA の移植ガイド OTAE2ERollbackIfUnableToConnectAfterUpdate・OTAE2EImageCrashed](https://docs.aws.amazon.com/freertos/latest/portingguide/afr-porting-ota.html)、[ETSI EN 303 645 5.3-4A](https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf) |
+| `REQ-29` | 本物と確認できないサーバに接続しない | 機能: 安全の制約 | [AWS Device Advisor TLS Unsecure Server Cert・TLS Incorrect Subject Name](https://docs.aws.amazon.com/iot/latest/developerguide/device-advisor-tests-tls.html)、[AWS IoT のサーバ認証](https://docs.aws.amazon.com/iot/latest/developerguide/server-authentication.html) |
+| `REQ-13` | 認証情報をログに出さない | 機能: 安全の制約 | [ETSI EN 303 645 5.4-1](https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf)、[AWS IoT の Fleet Provisioning](https://docs.aws.amazon.com/iot/latest/developerguide/provision-wo-cert.html) |
+| `REQ-14` | TSIP の構成では、秘密鍵を平文で基板に渡さない | 機能: 安全の制約 | [ETSI EN 303 645 5.4-1](https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf)、[FreeRTOS の認定ガイド](https://docs.aws.amazon.com/freertos/latest/qualificationguide/freertos-qualification.html) |
+| `REQ-07` | TLS をソフトウェア（Mbed TLS）で行う構成を持つ | 非機能: 内部処理 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-08` | TLS の暗号を TSIP（MCU 内蔵の暗号回路）で行う構成を持つ | 非機能: 内部処理 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-11` | 2 つの面に分けて書き込み、再起動で切り替える | 非機能: 内部処理 | [FreeRTOS の OTA の移植ガイド ブートローダの要件](https://docs.aws.amazon.com/freertos/latest/portingguide/afr-porting-ota.html) |
+| `REQ-15` | RX65N の Cellular は、`r_cellular` の BG96 対応版を使う | 非機能: 内部処理 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-16` | FreeRTOS 202604.00-LTS-rx を土台にする | 非機能: 内部処理 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-25` | TSIP の構成で、Maximum Fragment Length 拡張を接続ごとに無効にできる | 非機能: 内部処理 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-17` | TLS 1.3 の再開と 0-RTT を使える | 非機能: 内部処理 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-30` | 壊れた受信データを使わない | 非機能: 内部処理 | [ETSI EN 303 645 5.13-1B](https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf) |
+| `REQ-21` | UART のログだけで、試験の合否を決められる | 非機能: 診断 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-22` | 36 の実機試験を CI で自動実行できる | 非機能: 診断 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-23` | 基板を同時に 1 つの試験だけが使い、AWS に作成した資源を試験の後に削除する | 非機能: 診断 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-24` | IoT Device Tester（IDT）を実行できる | 非機能: 診断 | [FreeRTOS の認定ガイド](https://docs.aws.amazon.com/freertos/latest/qualificationguide/freertos-qualification.html) |
+| `REQ-26` | RX671 で、CPU の負荷を Tracealyzer と RTT で測定できる | 非機能: 診断 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-18` | 通信の速度を測定できる | 非機能: 性能と信頼性 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-19` | OTA の時間を測定できる | 非機能: 性能と信頼性 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-20` | OTA の後も、メモリに余裕がある | 非機能: 性能と信頼性 | [この repo の対象](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md) |
+| `REQ-31` | 通信が切れても、自動で接続し直す | 非機能: 性能と信頼性 | [ETSI EN 303 645 5.9-1・5.9-3](https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf)、[AWS Device Advisor MQTT Connect Jitter Retries](https://docs.aws.amazon.com/iot/latest/developerguide/device-advisor-tests-mqtt.html) |
+| `REQ-32` | 電源を切っても、設定と有効なファームウェアが残る | 非機能: 性能と信頼性 | [ETSI EN 303 645 5.9-2](https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf)、[JC-STAR S1.1-14](https://www.ipa.go.jp/security/jc-star/tekigou-kizyun-guide/label1/index.html) |
+| `REQ-33` | 長時間動き続ける | 非機能: 性能と信頼性 | [AWS Device Advisor の長時間試験](https://docs.aws.amazon.com/iot/latest/developerguide/device-advisor-tests-long-duration.html) |
 
-要求は 26 件です。`FUNC` が 10 件、`NFUNC` が 16 件です。
+<!-- coverage:requirements:end -->
 
 ### RX72N Envision Kit のブートローダの版
 
@@ -73,8 +76,8 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 
 | 仕様書キー | 機能 | 働き | 実装仕様書 | 満たす要求 |
 |---|---|---|---|---|
-| `MQTT` | AWS IoT Core への接続 | 通信路を確立し、TLS で AWS IoT Core につなぎ、MQTT で接続し、topic を購読し、publish する | [details/mqtt.md](details/mqtt.md) | `REQ-01`〜`REQ-04`、`REQ-07`〜`REQ-09`、`REQ-12`、`REQ-14` |
-| `OTA` | OTA による更新 | AWS IoT Jobs で更新の指示を受け、MQTT で新しい版を受け取り、署名を確かめ、面を切り替えて新しい版で起動する | [details/ota.md](details/ota.md) | `REQ-05`、`REQ-10`、`REQ-11`、`REQ-20` |
+| `MQTT` | AWS IoT Core への接続 | 通信路を確立し、TLS で AWS IoT Core につなぎ、MQTT で接続し、topic を購読し、publish する | [details/mqtt.md](details/mqtt.md) | `REQ-01`〜`REQ-04`、`REQ-07`〜`REQ-09`、`REQ-12`、`REQ-14`、`REQ-29`、`REQ-31` |
+| `OTA` | OTA による更新 | AWS IoT Jobs で更新の指示を受け、MQTT で新しい版を受け取り、署名を確かめ、面を切り替えて新しい版で起動する | [details/ota.md](details/ota.md) | `REQ-05`、`REQ-10`、`REQ-11`、`REQ-20`、`REQ-27`、`REQ-28`、`REQ-32` |
 | `FLEET` | Fleet Provisioning | claim 証明書で接続し、CSR で新しい証明書と thing の名前を受け取り、その証明書で接続し直す | [details/fleet-provisioning.md](details/fleet-provisioning.md) | `REQ-06`、`REQ-13`（UART に機密の payload を出さない部分） |
 
 どの機能も、次の 2 つの軸のすべての組み合わせで持ちます。
@@ -106,20 +109,9 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
   - `IREF-OTA-001`〜`012`: [docs/details/ota.md](details/ota.md)
   - `IREF-FLEET-001`〜`012`: [docs/details/fleet-provisioning.md](details/fleet-provisioning.md)
 
-### 2.4 試験の番号を持たない要求
+### 2.4 要求と試験の対応
 
-次の要求には、MQTT・OTA・Fleet Provisioning の 36 試験のテスト番号を割り当てません。
-
-| 要求 | 確認方法と、テスト番号を割り当てない理由 |
-|---|---|
-| `REQ-13`（repo・文書・ログに認証情報を書かない） | 運用の決まり。CI の側で、認証情報を CI 変数から渡し、image を暗号化して受け渡す（[CI/CD 運用](details/ci-pipeline.md)）。UART の部分だけ `FLEET` で確かめる |
-| `REQ-15`（`r_cellular` の BG96 対応 fork を使う）、`REQ-16`（ベースの版） | 構成の決まり。submodule の参照で決まり、`MQTT`・`OTA`・`FLEET` の RX65N の試験が、その構成で動く事を確かめる |
-| `REQ-17`（TLS 1.3 の再開と 0-RTT） | CI の対象外（[試験仕様](test-specification.md#非対象)） |
-| `REQ-18`（通信の速度） | 36 試験とは別に、CI で [BENCH-01〜36](test-specification.md#条件の一覧) を software と TSIP の両構成で測定する。測定値は [記録ジョブの成果物](test-specification.md#試験結果の置き場) に残す |
-| `REQ-19`（OTA の時間） | 合否の判定には使わない。測定値は [OTA 性能](details/validation/ota-performance.md) |
-| `REQ-22`（36 試験を CI で実行できる）、`REQ-23`（基板の排他と AWS の資源の削除） | CI 自身の決まり。CI のスクリプトの単体試験（`tools/ci/test_rxci*.py`、`rxci.py check`）で確かめる |
-| `REQ-24`（IDT） | CI の対象外（[IDT 検証](details/idt/idt-validation.md)） |
-| `REQ-25`（Maximum Fragment Length の無効化）、`REQ-26`（Tracealyzer と RTT） | 個別の機能で、CI の試験が無い |
+要求ごとの確認項目と、対応する試験、試験の無い項目は、[試験仕様の「要求と確認項目」](test-specification.md#要求と確認項目)にあります。
 
 ## 3. コンテナ（C4 の 2 段目）
 
@@ -364,8 +356,16 @@ OTA で面を切り替えたあとは、手順 1 から同じ流れで、新し�
 | `REQ-24` | `CI-05`、`CP-17` | `CP-17` の `ENABLE_IDT_*` の移植層 |
 | `REQ-25` | `CP-07` | |
 | `REQ-26` | `CP-16` | `Middleware/3rdparty/TraceRecorderSource`。測定用ソフトウェアは別の repo |
+| `REQ-27` | `CP-12`、`BL-02` | 版の比較はアプリ側が行う |
+| `REQ-28` | `CP-12`、`BL-04` | |
+| `REQ-29` | `CP-06`、`CP-07` | |
+| `REQ-30` | `CP-03`、`CP-04`、`CP-05` | |
+| `REQ-31` | `CP-03`、`CP-04`、`CP-05`、`CP-10` | |
+| `REQ-32` | `CP-09`、`BL-01`〜`BL-04` | |
+| `REQ-33` | `CP-01`、`CP-10` | |
+| `REQ-34` | `CP-12`、`CP-16`、`CP-18` | 液晶は RX72N だけ |
 
-「無し」を含む要求は、`REQ-17`（TSIP の 0-RTT の部分）と `REQ-18`（測定用ソフトウェアの部分）です。`REQ-13` のうち、文書に認証情報を書かない部分には、対応する構成要素がありません。26 件のすべてに、1 つ以上の構成要素があります。
+「無し」を含む要求は、`REQ-17`（TSIP の 0-RTT の部分）と `REQ-18`（測定用ソフトウェアの部分）です。`REQ-13` のうち、文書に認証情報を書かない部分には、対応する構成要素がありません。どの要求にも、1 つ以上の構成要素があります。
 
 ## 7. 資源の配分
 

@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -486,8 +487,9 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         "check": {
             "stage": "check",
             "tags": registry["runners"]["check"],
-            "variables": {"GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"},
-            "script": ["python3 -B -m unittest discover -s tools/ci -p 'test_rxci*.py' -v", f"python3 -B {TOOL} check"],
+            "variables": {"GIT_SUBMODULE_STRATEGY": "normal", "GIT_SUBMODULE_PATHS": "tools/qc-evidence", "GIT_DEPTH": "1"},
+            "script": ["python3 -B -m unittest discover -s tools/ci -p 'test_rxci*.py' -v", f"python3 -B {TOOL} check",
+                       f"python3 -B {TOOL} coverage"],
         },
     }
     lanes = int(registry.get("build_lanes", 1))
@@ -786,7 +788,44 @@ def command_check(args: argparse.Namespace) -> int:
                            *(f"tools.ci.tests.{name}" for name in CHECK_TESTS)], cwd=HERE.parents[1]).returncode
 
 
+FEATURES = {"mqtt": "MQTT で AWS IoT Core に接続し、送受信する", "ota": "OTA で新しい版に更新する",
+            "fleet": "Fleet Provisioning で証明書を受け取り、接続し直す"}
+
+
+def test_catalog(registry: dict) -> dict:
+    """Every test and measurement, in the form that qc_evidence reads (docs/test-coverage.json maps the requirements)."""
+    tests = [{"id": test["id"], "name": test["name"], "title": FEATURES[test["feature"]], "column": test["board"],
+              "configuration": f"{test['backend']}:{test['tls']}"} for test in registry["tests"]]
+    tests.append({"id": "CHECK", "name": "check", "title": "CI のスクリプトの単体試験"})
+    items = []
+    for index, board in enumerate(registry["axes"]["board"]):
+        combinations = itertools.product(("TCP", "TLS 1.2", "TLS 1.3"), ("送信", "受信"), ("1", "2"))
+        items += [{"id": f"BENCH-{index * 12 + number:02d}", "column": board, "values": list(values)}
+                  for number, values in enumerate(combinations, 1)]
+    return {"tests": sorted(tests, key=lambda test: (list(FEATURES.values()) + [test["title"]]).index(test["title"])),
+            "measurements": {"title": "通信速度", "labels": ["通信", "向き", "接続数"], "items": items,
+                             "series": [{"id": "sw", "title": "software"}, {"id": "tsip", "title": "TSIP"}]}}
+
+
+def command_coverage(args: argparse.Namespace) -> int:
+    """Check that every requirement has a test, an issue or a reason, and that the documents show the same."""
+    tool, documents = HERE.parent / "qc-evidence" / "src", HERE.parents[1] / "docs"
+    if not tool.is_dir():
+        raise SystemExit("Run first: git submodule update --init tools/qc-evidence")
+    with tempfile.TemporaryDirectory() as folder:
+        catalog = Path(folder) / "catalog.json"
+        catalog.write_text(json.dumps(test_catalog(load_registry()), ensure_ascii=False), encoding="utf-8")
+        return subprocess.run([sys.executable, "-B", "-m", "qc_evidence", "coverage", "markdown" if args.write else "check",
+                               "--spec", documents / "test-coverage.json", "--catalog", catalog,
+                               "--document", documents / "architecture.md",
+                               "--document", documents / "test-specification.md"],
+                              env={**os.environ, "PYTHONPATH": str(tool), "PYTHONUTF8": "1"}).returncode
+
+
 def command_list(args: argparse.Namespace) -> int:
+    if args.json:
+        print(json.dumps(test_catalog(load_registry()), ensure_ascii=False, indent=1))
+        return 0
     for test in load_registry()["tests"]:
         state = "ready" if test["ready"] else "todo "
         smoke = " smoke" if test["smoke"] else ""
@@ -819,7 +858,12 @@ def main(argv: list[str] | None = None) -> int:
     plan.set_defaults(run=command_plan)
 
     listing = commands.add_parser("list", help="print every test name")
+    listing.add_argument("--json", action="store_true", help="tests and measurements as JSON, for the test result page")
     listing.set_defaults(run=command_list)
+
+    coverage = commands.add_parser("coverage", help="check the requirements and their tests (docs/test-coverage.json)")
+    coverage.add_argument("--write", action="store_true", help="rewrite the tables of the documents")
+    coverage.set_defaults(run=command_coverage)
 
     check = commands.add_parser("check", help="run the unit tests of the scripts that the CI calls")
     check.set_defaults(run=command_check)
