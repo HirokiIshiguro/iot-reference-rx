@@ -21,7 +21,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -457,7 +456,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
     """Build the child pipeline (a dict that is dumped as JSON, which GitLab reads as YAML).
 
     benchmarks: boards selected for benchmark measurements (benchmark_boards).
-    run_info: this pipeline, as the page of the results shows it (rxci_results.run_of_this_pipeline).
+    run_info: this pipeline, for the page of the results (rxci_results.RUN_VARIABLES).
     """
     run, pending = select(registry, profile, pattern)
     if pattern and pending and not run:
@@ -492,10 +491,10 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         "check": {
             "stage": "check",
             "tags": registry["runners"]["check"],
-            "variables": {"GIT_SUBMODULE_STRATEGY": "normal", "GIT_SUBMODULE_PATHS": "tools/qc-evidence", "GIT_DEPTH": "1"},
+            "variables": rxci_results.CHECKOUT,
             "script": ["python3 -B -m unittest discover -s tools/ci -p 'test_rxci*.py' -v", f"python3 -B {TOOL} check",
-                       f"python3 -B {TOOL} coverage", f"python3 -B {TOOL} checked"],
-            "artifacts": {"paths": [f"{rxci_results.RESULTS}/"], "expire_in": "14 days"},
+                       f"python3 -B {TOOL} coverage", rxci_results.write_command("CHECK")],
+            "artifacts": {"paths": [f"{rxci_results.FOLDER}/"], "expire_in": "14 days"},
         },
     }
     lanes = int(registry.get("build_lanes", 1))
@@ -547,11 +546,12 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
                 "tags": board["runner_tags"],
                 "resource_group": board["resource_group"],
                 "needs": [{"job": f"build {variant}", "artifacts": True} for variant in build_variants(test, registry)],
-                "variables": {"GIT_STRATEGY": "fetch", "GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1"},
+                "variables": {"GIT_STRATEGY": "fetch", **rxci_results.CHECKOUT},
                 "script": [f"python3 {TOOL} test {test['name']} --out out --log-dir out/logs"],
                 # Runs also after a cancelled or timed-out script: parks the board and deletes AWS resources.
-                "after_script": [f"python3 {TOOL} finish {test['name']} --log-dir out/logs"],
-                "artifacts": {"when": "always", "paths": ["out/logs/", f"{rxci_results.RESULTS}/"],
+                "after_script": [f"python3 {TOOL} finish {test['name']} --log-dir out/logs",
+                                 rxci_results.write_command(test["id"], "out/logs/junit.xml")],
+                "artifacts": {"when": "always", "paths": ["out/logs/", f"{rxci_results.FOLDER}/"],
                               "reports": {"junit": "out/logs/junit.xml"}, "expire_in": "14 days"},
                 "timeout": f"{(LOCK_WAIT_SECONDS + TEST_SECONDS) // 60} minutes",
                 "interruptible": False,     # never stop a job that is writing to a board
@@ -584,7 +584,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
     if profile == "full" and not pattern and repeat == 1:
         jobs["collect results"] = {
             "stage": "report", "tags": registry["runners"]["check"], "when": "always", "interruptible": False,
-            "variables": {"GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1", "RXCI_RUN": json.dumps(run_info or {})},
+            "variables": {**rxci_results.CHECKOUT, "RXCI_RUN": json.dumps(run_info or {})},
             # Without "needs": it must also run after a failure, and "needs" allows only 50 jobs.
             "dependencies": ["check", *(test["name"] for test in run), *(name.replace("measure ", "record ", 1) for name in bench)],
             "script": [f"python3 {TOOL} collect"],
@@ -698,7 +698,7 @@ def command_plan(args: argparse.Namespace) -> int:
                          f"Choose one of {', '.join(with_benchmarks) or '(none)'}, or all.")
     jobs, summary = child_pipeline(registry, args.profile, pattern, args.repeat, keep=args.keep == "true",
                                    rebuild=args.rebuild == "true", benchmarks=boards,
-                                   run_info=rxci_results.run_of_this_pipeline(os.environ) if "CI" in os.environ else None)
+                                   run_info={name: os.environ.get(name, "") for name in rxci_results.RUN_VARIABLES})
     Path(args.output).write_text(json.dumps(jobs, indent=2) + "\n", encoding="utf-8")
     Path(args.summary).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"profile={summary['profile']} test={summary['test'] or '(all in profile)'} repeat={summary['repeat']}")
@@ -787,24 +787,16 @@ def command_finish(args: argparse.Namespace) -> int:
     registry = load_registry()
     test = next(test for test in [*registry["tests"], *registry["experimental_tests"]]
                 if test["name"] == args.name)
-    logs = Path(args.log_dir).resolve()
-    rxci_results.write(HERE.parents[1] / rxci_results.RESULTS, test["id"], logs / "junit.xml")
-    return rxci_board.finish_test(registry, test, logs, aws_session)
+    return rxci_board.finish_test(registry, test, Path(args.log_dir).resolve(), aws_session)
 
 
 def command_collect(args: argparse.Namespace) -> int:
-    root = HERE.parents[1]
-    result = rxci_results.collect(root / rxci_results.RESULTS, root / "out" / "benchmarks", json.loads(os.environ["RXCI_RUN"]))
-    Path(rxci_results.FILE).write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    rxci_results.store(result)
-    passed = sum(test["result"] == "pass" for test in result["tests"].values())
-    print(f"{passed} of {len(result['tests'])} tests passed, {len(result['measurements'])} conditions measured")
-    return 0
+    return rxci_results.store()
 
 
 def command_page(args: argparse.Namespace) -> int:
-    rxci_results.build_page(Path(args.out).resolve(), test_catalog(load_registry()))
-    return 0
+    return rxci_results.coverage("publish", test_catalog(load_registry()), "--release-tags", rxci_results.RELEASE_TAGS,
+                                 "--out", args.out)
 
 
 def command_sweep(args: argparse.Namespace) -> int:
@@ -842,24 +834,12 @@ def test_catalog(registry: dict) -> dict:
                              "series": [{"id": "sw", "title": "software"}, {"id": "tsip", "title": "TSIP"}]}}
 
 
-def command_checked(args: argparse.Namespace) -> int:
-    rxci_results.write(HERE.parents[1] / rxci_results.RESULTS, "CHECK")
-    return 0
-
-
 def command_coverage(args: argparse.Namespace) -> int:
     """Check that every requirement has a test, an issue or a reason, and that the documents show the same."""
-    tool, documents = HERE.parent / "qc-evidence" / "src", HERE.parents[1] / "docs"
-    if not tool.is_dir():
-        raise SystemExit("Run first: git submodule update --init tools/qc-evidence")
-    with tempfile.TemporaryDirectory() as folder:
-        catalog = Path(folder) / "catalog.json"
-        catalog.write_text(json.dumps(test_catalog(load_registry()), ensure_ascii=False), encoding="utf-8")
-        return subprocess.run([sys.executable, "-B", "-m", "qc_evidence", "coverage", "markdown" if args.write else "check",
-                               "--spec", documents / "test-coverage.json", "--catalog", catalog,
-                               "--document", documents / "architecture.md",
-                               "--document", documents / "test-specification.md"],
-                              env={**os.environ, "PYTHONPATH": str(tool), "PYTHONUTF8": "1"}).returncode
+    documents = HERE.parents[1] / "docs"
+    return rxci_results.coverage("markdown" if args.write else "check", test_catalog(load_registry()),
+                                 "--document", documents / "architecture.md",
+                                 "--document", documents / "test-specification.md")
 
 
 def command_list(args: argparse.Namespace) -> int:
@@ -901,7 +881,6 @@ def main(argv: list[str] | None = None) -> int:
     listing.add_argument("--json", action="store_true", help="tests and measurements as JSON, for the test result page")
     listing.set_defaults(run=command_list)
 
-    commands.add_parser("checked", help="last step of the check job: record that it passed").set_defaults(run=command_checked)
     commands.add_parser("collect", help="last job: store the results of the pipeline").set_defaults(run=command_collect)
     page = commands.add_parser("page", help="build the public page from the stored results")
     page.add_argument("--out", default="public")

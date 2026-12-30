@@ -343,7 +343,7 @@ RX671 で認証情報を含むアプリを書き込んだ場合は、試験終�
 
 - 結果のファイルが無い試験は「未実施」と表示します。ビルドの失敗などで試験が始まらなかった場合です。
 - リリースのタグの結果は、タグの commit の結果からパッケージ `test-results-release` に保存し、`releases/<タグ>/` のページに残します。
-- 処理は [`tools/ci/rxci_results.py`](../../tools/ci/rxci_results.py)、ページの形は共用の [`tools/qc-evidence`](https://gitlab.saffti.jp/oss/experiment/generic/scripts/python/qc-evidence) にあります。
+- 保存とページの作成は、共用の [`tools/qc-evidence`](https://gitlab.saffti.jp/oss/experiment/generic/scripts/python/qc-evidence) が行います。この repo の job とのつなぎは [`tools/ci/rxci_results.py`](../../tools/ci/rxci_results.py) にあります。
 
 ## 試験のあとの基板
 

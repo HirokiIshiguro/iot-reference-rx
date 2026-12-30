@@ -14,7 +14,8 @@ class CheckJobTests(unittest.TestCase):
         self.assertEqual(["python3 -B -m unittest discover -s tools/ci -p 'test_rxci*.py' -v",
                           "python3 -B tools/ci/rxci.py check",
                           "python3 -B tools/ci/rxci.py coverage",
-                          "python3 -B tools/ci/rxci.py checked"], jobs["check"]["script"])
+                          "PYTHONPATH=tools/qc-evidence/src python3 -B -m qc_evidence results write "
+                          "--folder out/results --test CHECK"], jobs["check"]["script"])
         self.assertEqual("tools/qc-evidence", jobs["check"]["variables"]["GIT_SUBMODULE_PATHS"])
 
     def test_the_catalog_has_every_test_and_measurement(self):
