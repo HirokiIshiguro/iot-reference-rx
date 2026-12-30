@@ -180,7 +180,7 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 表の正本は [test-coverage.json](test-coverage.json) です。要求・確認項目・試験のどれかを変えたら、このファイルを直し、次のコマンドで 2 つの文書の表を作り直します。
 
 ```bash
-git submodule update --init tools/qc-evidence
+git submodule update --init --checkout tools/qc-evidence
 python3 tools/ci/rxci.py coverage --write
 ```
 

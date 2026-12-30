@@ -156,3 +156,4 @@
 [submodule "tools/qc-evidence"]
 	path = tools/qc-evidence
 	url = https://gitlab.saffti.jp/oss/experiment/generic/scripts/python/qc-evidence.git
+	update = none

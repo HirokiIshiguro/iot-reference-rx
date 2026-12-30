@@ -487,7 +487,9 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         "check": {
             "stage": "check",
             "tags": registry["runners"]["check"],
-            "variables": {"GIT_SUBMODULE_STRATEGY": "normal", "GIT_SUBMODULE_PATHS": "tools/qc-evidence", "GIT_DEPTH": "1"},
+            # .gitmodules says "update = none" for this tool, so that no build fetches it. --checkout fetches it here.
+            "variables": {"GIT_SUBMODULE_STRATEGY": "normal", "GIT_SUBMODULE_PATHS": "tools/qc-evidence",
+                          "GIT_SUBMODULE_UPDATE_FLAGS": "--checkout", "GIT_DEPTH": "1"},
             "script": ["python3 -B -m unittest discover -s tools/ci -p 'test_rxci*.py' -v", f"python3 -B {TOOL} check",
                        f"python3 -B {TOOL} coverage"],
         },
@@ -811,7 +813,7 @@ def command_coverage(args: argparse.Namespace) -> int:
     """Check that every requirement has a test, an issue or a reason, and that the documents show the same."""
     tool, documents = HERE.parent / "qc-evidence" / "src", HERE.parents[1] / "docs"
     if not tool.is_dir():
-        raise SystemExit("Run first: git submodule update --init tools/qc-evidence")
+        raise SystemExit("Run first: git submodule update --init --checkout tools/qc-evidence")
     with tempfile.TemporaryDirectory() as folder:
         catalog = Path(folder) / "catalog.json"
         catalog.write_text(json.dumps(test_catalog(load_registry()), ensure_ascii=False), encoding="utf-8")

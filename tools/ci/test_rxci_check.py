@@ -15,6 +15,8 @@ class CheckJobTests(unittest.TestCase):
                           "python3 -B tools/ci/rxci.py check",
                           "python3 -B tools/ci/rxci.py coverage"], jobs["check"]["script"])
         self.assertEqual("tools/qc-evidence", jobs["check"]["variables"]["GIT_SUBMODULE_PATHS"])
+        # Without it, Git obeys "update = none" of .gitmodules and the job has no tool.
+        self.assertEqual("--checkout", jobs["check"]["variables"]["GIT_SUBMODULE_UPDATE_FLAGS"])
 
     def test_the_catalog_has_every_test_and_measurement(self):
         registry = rxci.load_registry()

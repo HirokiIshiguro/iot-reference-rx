@@ -13,6 +13,7 @@ import rxci_build  # noqa: E402
 
 UNUSED = "Middleware/Renesas/rx-driver-package"
 USED = "Middleware/Renesas/r_flash_rx"
+TOOL = "tools/qc-evidence"
 
 
 def git(folder, *arguments):
@@ -32,9 +33,12 @@ class FetchTests(unittest.TestCase):
         (library / "source.c").write_text("int value;\n")
         git(library, "add", ".")
         git(library, "commit", "-qm", "library")
-        for path in (UNUSED, USED):
+        for path in (UNUSED, USED, TOOL):
             git(project, "submodule", "add", "-q", library.as_uri(), path)
-        git(project, "commit", "-qm", "project")
+        # Only the check job needs the tool. No build may ask its server, which does not answer here.
+        git(project, "config", "--file", ".gitmodules", f"submodule.{TOOL}.update", "none")
+        git(project, "config", "--file", ".gitmodules", f"submodule.{TOOL}.url", (base / "missing").as_uri())
+        git(project, "commit", "-qam", "project")
         git(base, "clone", "-q", project.as_uri(), str(self.checkout))
         allow = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow", "GIT_CONFIG_VALUE_0": "always"}
         # On Windows, fetch_dependencies() keeps the submodules there. The jobs of the runner use the real folder.
@@ -47,7 +51,7 @@ class FetchTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def fetched(self):
-        return {path for path in (UNUSED, USED) if (self.checkout / path / "source.c").is_file()}
+        return {path for path in (UNUSED, USED, TOOL) if (self.checkout / path / "source.c").is_file()}
 
     def test_a_parent_build_leaves_out_the_unused_driver_package(self):
         with mock.patch.dict(os.environ, {"CI": "true"}):
@@ -65,6 +69,11 @@ class RegistrationTests(unittest.TestCase):
         modules = (rxci_build.ROOT / ".gitmodules").read_text(encoding="utf-8")
         for name in rxci_build.UNUSED_DEPENDENCIES:
             self.assertIn(f'[submodule "{name}"]', modules)
+
+    def test_no_build_fetches_the_result_tool(self):
+        update = subprocess.run(["git", "config", "--file", str(rxci_build.ROOT / ".gitmodules"), "--get",
+                                 f"submodule.{TOOL}.update"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual("none", update)
 
 
 if __name__ == "__main__":
