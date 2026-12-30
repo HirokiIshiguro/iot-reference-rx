@@ -163,8 +163,8 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 
 | 部品 | 役割 | 試験仕様 | 試験結果 |
 |---|---|---|---|
-| [rx_bootloader](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule) | 署名の検証と、面の切り替え | [試験仕様](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule/-/blob/main/docs/test-specification.md) | なし |
-| [r_cellular](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/r_cellular) | RX65N の Cellular のドライバ | [試験仕様](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test/-/blob/main/docs/test-specification.md) | [試験結果](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test/-/blob/main/docs/details/validation/all-test-results.md) |
+| [rx_bootloader](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule) | 署名の検証と、面の切り替え | [試験仕様](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule/-/blob/main/docs/test-specification.md) | [試験結果](https://submodule-396a72.pages.gitlab.saffti.jp/) |
+| [r_cellular](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/r_cellular) | RX65N の Cellular のドライバ | [試験仕様](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test/-/blob/main/docs/test-specification.md) | [試験結果](https://test-946fbf.pages.gitlab.saffti.jp/) |
 | [r_flash_rx](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_flash_rx/r_flash_rx) | フラッシュメモリのドライバ | なし | なし |
 | [rm_littlefs_rx](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/rm_littlefs_rx/rm_littlefs_rx) | 設定を保存するファイルシステム | なし | なし |
 | [rm_rtos_abstraction_rx](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/rm_rtos_abstraction_rx/rm_rtos_abstraction_rx) | FreeRTOS の機能を呼び出す共通の層 | なし | なし |
