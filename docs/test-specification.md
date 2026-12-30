@@ -420,6 +420,7 @@ CI の `check` job は、次のどれかがあると失敗します。
   5. `RX secure boot program`・`integrity check...NG`（再起動と、ブートローダによる拒否。この後の `integrity check...OK` は、元の版を検証した結果）
   6. 元の版の `Application version` と `No pending jobs.`（元の版での再接続）
 - 合格: `signature verification passed`・`Activate Image event Received`、更新用の版の起動が無い。
+- 合格: `Failed to parse the job document!` から 2 回目の `OTA is failed!` までの間に、再起動を示す `RX secure boot program` と `Application version` が無い。
 - 合格: AWS IoT で、2 つの job の実行状態がどちらも `FAILED` である。
 - 合格: TLS の接続が 2 回以上あり、どれも要求した版である。
 

@@ -43,6 +43,9 @@ FORBIDDEN = {
     "the device accepted the signature": r"signature verification passed",
     "the device activated the image": r"Activate Image event Received",
 }
+# Between these two steps the device must take the next job without a restart. Either line shows a restart.
+NO_RESTART_FROM, NO_RESTART_UNTIL = "job without a signature rejected", "second failure reported"
+RESTART = rf"^RX secure boot program\s*$|{VERSION_RE.pattern}"
 # The application asks for a reset when the communication module does not start.
 STARTUP_FAILURES = r"Cellular init failed|Cellular Open Failed"
 
@@ -74,6 +77,9 @@ class RejectionObserver:
         for reason, pattern in FORBIDDEN.items():
             if re.search(pattern, line):
                 self.fail(f"{reason}: {line}")
+        names = [step["name"] for step in self.reached]
+        if NO_RESTART_FROM in names and NO_RESTART_UNTIL not in names and re.search(RESTART, line):
+            self.fail(f"the device restarted before it rejected the second update: {line}")
         self.startup_failure = self.startup_failure or bool(re.search(STARTUP_FAILURES, line))
         tls = TLS_VERSION_RE.search(line)
         if tls:

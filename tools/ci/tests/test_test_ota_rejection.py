@@ -71,6 +71,14 @@ class JudgementTests(unittest.TestCase):
         lines = GOOD[:14] + ["Application version 0.9.1"] + GOOD[15:]
         self.assertIn("0.9.1 started instead of 0.9.2", judge(lines)["failure"])
 
+    def test_a_restart_before_the_second_rejection_fails(self):
+        restart = ["RX secure boot program", "bank0(main area) on code flash integrity check...OK",
+                   "Application version 0.9.2", "TLS handshake successful: version TLSv1.3"]
+        for index in range(3, 9):       # After each line from the first rejection to the one before the second failure.
+            for lines in (restart, restart[2:]):
+                with self.subTest(after=GOOD[index - 1], first=lines[0]):
+                    self.assertIn("restarted before", judge(GOOD[:index] + lines + GOOD[index:])["failure"])
+
     def test_the_tls_version_is_checked_on_both_connections(self):
         self.assertIn("TLSv1.2 instead of TLSv1.3", judge(self.replaced("TLSv1.3", "TLSv1.2"))["failure"])
         self.assertIn("fewer than two", judge(GOOD[:15] + GOOD[16:])["failure"])
