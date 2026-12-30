@@ -165,9 +165,10 @@ pages:
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       when: always
-    # After a merge the page shows the new requirements at once, with the results of the last nights.
+    # After a merge the page shows the new requirements at once, with the results of the last nights. It waits only for
+    # the plan: with an empty list it would wait for all tests, and one failure would skip it.
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      needs: []
+      needs: [plan]
   artifacts:
     paths:
       - public
