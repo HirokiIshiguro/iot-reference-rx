@@ -2,7 +2,7 @@ SPDXVersion: SPDX-2.3
 DataLicense: CC0-1.0
 SPDXID: SPDXRef-DOCUMENT
 DocumentName: iot-reference-rx-submodules
-DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/3b6ebd570ea85410bc500822606e23e48c33139679ff95200a4d2462fb4c700d
+DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/e74c7e4fc228afe134c1c02f2c6d914d1b6f31b61393d402513e700c550b42bf
 Creator: Tool: tools/ci/generate_sbom.py
 Created: 2026-12-27T03:57:58Z
 DocumentComment: <text>Git submodule inventory for the source checkout, including nested test and example repositories. CONTAINS follows Git links. Vendored files and dependencies selected by individual firmware builds are outside this inventory.</text>
@@ -1452,9 +1452,9 @@ PackageLicenseDeclared: NOASSERTION
 PackageCopyrightText: NOASSERTION
 
 PackageName: qc-evidence
-SPDXID: SPDXRef-fd6699dc64e818c079750f2a16c52b1ef5f68ef2cf63f9e559a19609ec2e062d
-PackageVersion: 6b8e7cf9576e4bc1ff703caee0ff1b7894a4deee
-PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/experiment/generic/scripts/python/qc-evidence.git@6b8e7cf9576e4bc1ff703caee0ff1b7894a4deee
+SPDXID: SPDXRef-8a8e2115d01fadd4f73e5cbd467a957217ea3544d9c82e18ec53554b3d58ecee
+PackageVersion: 1676aa078c64fbc325ed6e8e1f35bd1776fc6af8
+PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/experiment/generic/scripts/python/qc-evidence.git@1676aa078c64fbc325ed6e8e1f35bd1776fc6af8
 FilesAnalyzed: false
 PackageLicenseConcluded: NOASSERTION
 PackageLicenseDeclared: NOASSERTION
@@ -2099,6 +2099,9 @@ RelationshipComment: <text>Middleware/3rdparty/TraceRecorderSource</text>
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-89b3ffb9f9e580f2bf6e53d16458b27648255f22fa443391dd4572fe8236118f
 RelationshipComment: <text>Projects/aws_wifi_rx671_ek/external/type1yn-blobs/sources/wifi-resources, Projects/aws_wifi_rx671_ek_tsip/external/type1yn-blobs/sources/wifi-resources</text>
 
+Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-8a8e2115d01fadd4f73e5cbd467a957217ea3544d9c82e18ec53554b3d58ecee
+RelationshipComment: <text>tools/qc-evidence</text>
+
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-9319af95123b6377b45b03d58cbc42e25e00a50fb69a7abb724137befe7f7c22
 RelationshipComment: <text>Middleware/AWS/Fleet-Provisioning-for-AWS-IoT-embedded-sdk</text>
 
@@ -2149,9 +2152,6 @@ RelationshipComment: <text>Projects/aws_wifi_rx671_ek/external/wifi-host-driver,
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-fd640019b7ca39c7924fc4b48154f446ab4cb138c0a990221cce86c5dba4c776
 RelationshipComment: <text>Middleware/FreeRTOS/coreMQTT</text>
-
-Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-fd6699dc64e818c079750f2a16c52b1ef5f68ef2cf63f9e559a19609ec2e062d
-RelationshipComment: <text>tools/qc-evidence</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-ffb5824a1c606a14f7e1b308b8a817c796e041cb212b65798ec36075d44de735
 RelationshipComment: <text>Middleware/AWS/aws-iot-core-mqtt-file-streams-embedded-c</text>
