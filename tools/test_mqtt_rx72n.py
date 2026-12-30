@@ -48,7 +48,7 @@ MARKERS = [
     },
     {
         "name": "MQTT Receive",
-        "pattern": "Incoming PUBLISH received on topic $aws/things/",
+        "pattern": "Received incoming publish message Task ",
         "required": True,
     },
     {

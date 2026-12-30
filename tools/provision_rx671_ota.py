@@ -376,6 +376,8 @@ def provision(args: argparse.Namespace, *, signer_only: bool = False, runner=Non
             pem_values.append(("cert", args.certificate))
             if not getattr(args, "tsip", False):
                 pem_values.append(("key", args.private_key))
+            if getattr(args, "root_ca", None):
+                pem_values.append(("rootca", args.root_ca))
         pem_values.extend((
             ("codesigncert", args.codesigner_certificate),
             ("codesignpubkey", args.codesigner_public_key),
@@ -465,6 +467,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     thing.add_argument("--thing-name-env", help="environment variable that holds the Thing name")
     parser.add_argument("--certificate", type=_required_file, required=True)
     parser.add_argument("--private-key", type=_required_file)
+    parser.add_argument("--root-ca", type=_required_file, help="default: the root CA in the firmware (Amazon Root CA 1)")
     parser.add_argument("--tsip", action="store_true",
                         help="TSIP provisioner: no plaintext private key; send the wrapped TLS keys with tsipprov")
     parser.add_argument("--tsip-chunk-size", type=int, default=128)

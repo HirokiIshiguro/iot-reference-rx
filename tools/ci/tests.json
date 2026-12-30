@@ -64,9 +64,11 @@
       "ota_baseline_version": "0.1.0",
       "ota_candidate_version": "0.1.1",
       "ota_is_self_contained": true,
+      "thing_variable": "RX671_EK_AWS_IOT_THING_NAME",
+      "certificate_variable": "RX671_EK_AWS_IOT_CERT_PEM",
+      "private_key_variable": "RX671_EK_AWS_IOT_PRIVATE_KEY_PEM",
       "tsip_thing_variable": "RX671_TSIP_AWS_IOT_THING_NAME",
-      "tsip_certificate_variable": "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM",
-      "tsip_mqtt_from_ota_bundle": true
+      "tsip_certificate_variable": "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM"
     }
   },
   "runners": {

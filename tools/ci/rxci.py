@@ -231,10 +231,10 @@ def mqtt_from_ota_bundle(test: dict, registry: dict | None) -> bool:
     """A board that keeps its device credentials out of the build starts its MQTT test from the OTA bundle.
 
     The bundle holds the provisioner, the boot loader and the baseline application, which connects to AWS IoT
-    and asks for a job. Only the TSIP backend of such a board works this way (tests.json: tsip_mqtt_from_ota_bundle).
+    and publishes (tests.json: ota_is_self_contained).
     """
     board = registry["boards"][test["board"]] if registry else {}
-    return test["backend"] == "tsip" and bool(board.get("tsip_mqtt_from_ota_bundle"))
+    return bool(board.get("ota_is_self_contained"))
 
 
 def build_variants(test: dict, registry: dict | None = None) -> list[str]:

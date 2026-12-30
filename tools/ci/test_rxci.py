@@ -86,8 +86,8 @@ class RegistryTests(unittest.TestCase):
     def test_rx671_software_build_depends_on_the_tls_version(self):
         data = rxci.load_registry()
         tests = {test["name"]: test for test in data["tests"]}
-        self.assertEqual(rxci.build_variant(tests["rx671:sw:tls12:mqtt"], data), "rx671/software-tls12/app")
-        self.assertEqual(rxci.build_variant(tests["rx671:sw:tls13:mqtt"], data), "rx671/software-tls13/app")
+        self.assertEqual(rxci.build_variant(tests["rx671:sw:tls12:mqtt"], data), "rx671/software-tls12/ota")
+        self.assertEqual(rxci.build_variant(tests["rx671:sw:tls13:mqtt"], data), "rx671/software-tls13/ota")
 
 
 class PlanTests(unittest.TestCase):
@@ -120,9 +120,8 @@ class PlanTests(unittest.TestCase):
         name = "rx671:sw:tls12:mqtt"
         jobs, summary = rxci.child_pipeline(registry([name, "rx72n:sw:tls12:mqtt"]), "check", "^rx671:sw:tls12:mqtt$", 1)
         self.assertEqual(summary["tests"], [name])
-        self.assertEqual(summary["builds"], ["rx671/common", "rx671/software-tls12/app"])
-        self.assertEqual(jobs[name]["needs"], [{"job": "build rx671/common", "artifacts": True},
-                                               {"job": "build rx671/software-tls12/app", "artifacts": True}])
+        self.assertEqual(summary["builds"], ["rx671/software-tls12/ota"])
+        self.assertEqual(jobs[name]["needs"], [{"job": "build rx671/software-tls12/ota", "artifacts": True}])
 
     def test_repeat_makes_one_job_per_run_and_one_build(self):
         name = "rx72n:sw:tls12:mqtt"
@@ -242,7 +241,7 @@ class PlanTests(unittest.TestCase):
         key = rxci_build.cache_key(full, "rx72n/software/app")
         self.assertEqual(len(key), 40)
         self.assertNotEqual(key, rxci_build.cache_key(full, "rx72n/software/ota"))
-        self.assertEqual(rxci_build.cache_key(full, "rx671/software-tls12/app"), "")
+        self.assertEqual(rxci_build.cache_key(full, "rx671/software-tls12/fleet"), "")
         self.assertEqual(rxci_build.cache_key(full, "rx671/software-tls12/fleet"), "")
         self.assertNotEqual(rxci_build.cache_key(full, "rx671/software-tls12/ota"), "")
 
@@ -465,16 +464,18 @@ class BoardRfpLimitTests(unittest.TestCase):
         board = module.Board(registry, "rx671")
         test = {"backend": "sw", "tls": "tls13"}
         with tempfile.TemporaryDirectory() as folder, \
-                patch.object(module, "install_rx671"), patch.object(module, "erase_application"), \
+                patch.object(module, "rx671_device", return_value=[]), patch.object(module, "provision_rx671"), \
+                patch.object(module, "refuse_unverified_server_rx671"), patch.object(module.Board, "download"), \
                 patch.object(module.Board, "run") as step:
-            module.mqtt_rx671(registry, board, test, [Path(folder), Path(folder)], Path(folder))
-        command = [str(part) for part in step.call_args.args[0]]
+            module.mqtt_rx671(registry, board, test, [Path(folder)], Path(folder))
+        observer, = [call for call in step.call_args_list if call.kwargs["label"].startswith("observe")]
+        command = [str(part) for part in observer.args[0]]
         reset = float(command[command.index("--reset-timeout") + 1])
         observe = float(command[command.index("--timeout") + 1])
         attempts = int(command[command.index("--startup-retries") + 1]) + 1
         self.assertEqual(rxci.RFP_HOST_LOCK_WAIT_SECONDS + 90, reset)
         self.assertEqual(2, attempts)
-        self.assertGreaterEqual(step.call_args.kwargs["timeout"], attempts * (reset + observe))
+        self.assertGreaterEqual(observer.kwargs["timeout"], attempts * (reset + observe))
 
     def test_rx671_provisioner_allows_the_lock_wait_for_its_four_rfp_calls(self):
         from unittest.mock import patch
@@ -482,13 +483,10 @@ class BoardRfpLimitTests(unittest.TestCase):
         module = self.board_module()
         registry = rxci.load_registry()
         board = module.Board(registry, "rx671")
-        variable = board.config["tsip_thing_variable"]
-        certificate = board.config["tsip_certificate_variable"]
         with tempfile.TemporaryDirectory() as folder, \
-                patch.dict(os.environ, {variable: "fixture-thing", certificate: __file__}), \
                 patch.object(module, "endpoint", return_value="fixture.invalid"), \
                 patch.object(module.Board, "run") as step:
-            module.provision_rx671_tsip(registry, board, {"tls": "tls13"}, Path(folder), Path(folder))
+            module.provision_rx671(registry, board, {"tls": "tls13"}, [], Path(folder), Path(folder))
         command = [str(part) for part in step.call_args.args[0]]
         rfp = float(command[command.index("--rfp-timeout") + 1])
         self.assertEqual(rxci.RFP_HOST_LOCK_WAIT_SECONDS + 120, rfp)
@@ -515,7 +513,7 @@ class ObserverResetLimitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
             stack.enter_context(patch.object(module.Board, "install"))
             step = stack.enter_context(patch.object(module.Board, "run"))
-            for target in ("install_rx671", "erase_application", "cleanup_ota", "provision_rx671_tsip"):
+            for target in ("install_rx671", "erase_application", "cleanup_ota", "provision_rx671"):
                 stack.enter_context(patch.object(module, target))
             stack.enter_context(patch.object(module, "required_file", return_value=__file__))
             stack.enter_context(patch.object(module, "endpoint", return_value="fixture.invalid"))

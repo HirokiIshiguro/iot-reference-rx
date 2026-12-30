@@ -65,7 +65,7 @@ RX72N_PROVISION_ATTEMPTS = 3
 RX72N_PROVISION_STEP_SECONDS = 400 + RX72N_PROVISION_ATTEMPTS * rxci.RFP_HOST_LOCK_WAIT_SECONDS
 # tools/test_tls_rejection.py: at most two cases and the restore, each with two resets (rfp-cli) and at most
 # TLS_REJECTION_SECONDS of watching the UART. The cellular module of CK-RX65N takes longer to connect.
-TLS_REJECTION_SECONDS = {"rx72n": 180, "rx65n": 420}
+TLS_REJECTION_SECONDS = {"rx72n": 180, "rx65n": 420, "rx671": 180}
 # The CK-RX65N BG96 tools (tools/bg96_*.py) call rfp-cli without a limit of their own; the step limits count the calls.
 # provision-mqtt (with --no-reset-after-provision) and provision-fleet start the application once.
 BG96_PROVISION_STEP_SECONDS = 400 + rxci.RFP_HOST_LOCK_WAIT_SECONDS
@@ -755,22 +755,33 @@ def tsip_thing(board: Board) -> tuple[str, str]:
     return variable, thing
 
 
-def provision_rx671_tsip(registry: dict, board: Board, test: dict, bundle: Path, logs: Path) -> None:
-    """Provisioner image, then Wi-Fi, endpoint, thing and certificate through the CLI and the wrapped keys through tsipprov.
+def rx671_device(board: Board, test: dict) -> list:
+    """Options for the fixed thing of the board. The thing name goes through an environment variable, so it is not echoed.
 
-    A plaintext private key never reaches the board: the wrapped client key belongs to the fixed certificate.
-    The thing name goes through an environment variable so that it is not echoed.
+    TSIP: a plaintext private key never reaches the board: the wrapped client key belongs to the fixed certificate.
     """
-    variable, _ = tsip_thing(board)
+    if test["backend"] == "tsip":
+        return ["--thing-name-env", tsip_thing(board)[0],
+                "--certificate", required_file(board.config["tsip_certificate_variable"]), "--tsip"]
+    return ["--thing-name-env", board.config["thing_variable"],
+            "--certificate", required_file(board.config["certificate_variable"]),
+            "--private-key", required_file(board.config["private_key_variable"])]
+
+
+def provision_rx671(registry: dict, board: Board, test: dict, device: list, bundle: Path, logs: Path, *,
+                    server: str = "", root_ca: Path | None = None) -> None:
+    """Provisioner image, then Wi-Fi, endpoint and device credentials through its CLI; TSIP keys through tsipprov.
+
+    server and root_ca replace the endpoint and the root CA for the test with a server that cannot be verified.
+    """
     board.run([sys.executable, TOOLS / "provision_rx671_ota.py", "--provisioner-mot", bundle / "provisioner.mot",
-               "--bootloader-mot", bundle / "bootloader.mot", "--endpoint", endpoint(registry, test["tls"]),
-               "--thing-name-env", variable, "--certificate", required_file(board.config["tsip_certificate_variable"]),
-               "--tsip", "--codesigner-certificate", bundle / "signer.crt.pem",
+               "--bootloader-mot", bundle / "bootloader.mot", "--endpoint", server or endpoint(registry, test["tls"]),
+               *device, *(["--root-ca", root_ca] if root_ca else []),
+               "--codesigner-certificate", bundle / "signer.crt.pem",
                "--codesigner-public-key", bundle / "signer.pub.pem", "--port", board.uart, "--baud", board.baud,
                *rx671_programmer(board), "--rfp-timeout", PROVISIONER_RFP_SECONDS, "--boot-timeout", 180,
-               "--artifact-dir", logs / "provisioner"],
-              timeout=PROVISIONER_STEP_SECONDS,
-              label="provision Wi-Fi, the device certificate, the wrapped TLS keys and the code signing key")
+               "--artifact-dir", logs / "provisioner"], timeout=PROVISIONER_STEP_SECONDS,
+              label="provision Wi-Fi, the device credentials and the code signing key")
 
 
 def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
@@ -796,7 +807,6 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
     folder.mkdir(parents=True, exist_ok=True)
     session = rxci.aws_session()
     name = f"{rxci_aws.owner()}-rx671"
-    programmer = rx671_programmer(board)
     erase_chip = [*board.rfp.common_command(), "-erase-chip", "-reset", "-noquery"]
     try:
         if tsip:
@@ -817,26 +827,21 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
                       label="create the OTA update", env=rxci_aws.environment(session), hide=(name,) if tsip else ())
         board.run(erase_chip, label="erase chip")
         if tsip:
-            provision_rx671_tsip(registry, board, test, bundle, logs)
+            provision_rx671(registry, board, test, rx671_device(board, test), bundle, logs)
         else:
             with tempfile.TemporaryDirectory(prefix="rxci-") as temporary:
                 certificate, key = Path(temporary) / "certificate.pem", Path(temporary) / "private_key.pem"
                 certificate.write_text(credentials["certificate"], encoding="utf-8")
                 key.write_text(credentials["private_key"], encoding="utf-8")
                 board.watch("the private key made for this run", credentials["private_key"])
-                board.run([sys.executable, TOOLS / "provision_rx671_ota.py", "--provisioner-mot", bundle / "provisioner.mot",
-                           "--bootloader-mot", bundle / "bootloader.mot", "--endpoint", endpoint(registry, test["tls"]),
-                           "--thing-name", name, "--certificate", certificate, "--private-key", key,
-                           "--codesigner-certificate", bundle / "signer.crt.pem",
-                           "--codesigner-public-key", bundle / "signer.pub.pem", "--port", board.uart, "--baud", board.baud,
-                           *programmer, "--rfp-timeout", PROVISIONER_RFP_SECONDS, "--boot-timeout", 180,
-                           "--artifact-dir", logs / "provisioner"], timeout=PROVISIONER_STEP_SECONDS,
-                          label="provision Wi-Fi, device credentials and the code signing key")
+                provision_rx671(registry, board, test, ["--thing-name", name, "--certificate", certificate,
+                                                        "--private-key", key], bundle, logs)
         observe = [sys.executable, TOOLS / "test_rx671_ota.py", "--baseline-rsu", bundle / "baseline.rsu",
                    "--baseline-version", config["ota_baseline_version"],
                    "--candidate-version", config["ota_candidate_version"],
                    *require_tls(test),
-                   "--port", board.uart, "--baud", board.baud, *programmer, "--rfp-timeout", RX671_OTA_RFP_SECONDS,
+                   "--port", board.uart, "--baud", board.baud, *rx671_programmer(board),
+                   "--rfp-timeout", RX671_OTA_RFP_SECONDS,
                    "--boot-timeout", 180, "--startup-reset-retries", RX671_OTA_STARTUP_RESETS, "--ota-timeout", 900,
                    "--raw-log", folder / "ota_uart_raw.log",
                    "--summary-json", folder / "ota_summary.json", "--junit-output", folder / "ota-junit.xml"]
@@ -858,42 +863,53 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
                 rxci_aws.sweep(rxci.aws_session(), prefix=rxci_aws.owner())
 
 
-def mqtt_rx671_tsip(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
-    """TSIP: no credentials in the build. The baseline of the OTA bundle connects with the keys sent through tsipprov."""
+def mqtt_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
+    """The baseline application of the OTA bundle: no credentials in the build, they are entered through the provisioner."""
     (bundle,) = builds
+    device = rx671_device(board, test)
     erase_chip = [*board.rfp.common_command(), "-erase-chip", "-reset", "-noquery"]
     try:
         board.run(erase_chip, label="erase chip")
-        provision_rx671_tsip(registry, board, test, bundle, logs)
+        provision_rx671(registry, board, test, device, bundle, logs)
         board.download(bundle / "baseline.rsu", logs)
         observe = [sys.executable, TOOLS / "ci" / "test_rx671_wifi_uart.py", "--port", board.uart, "--baud", board.baud,
-                   "--timeout", WIFI_UART_SECONDS, "--mode", "mqtt-agent", "--reset-cmd", board.reset_command(),
+                   "--timeout", WIFI_UART_SECONDS, "--mode", "mqtt", "--reset-cmd", board.reset_command(),
                    "--reset-timeout", WIFI_UART_RESET_SECONDS, "--startup-retries", WIFI_UART_ATTEMPTS - 1,
                    *require_tls(test),
                    "--output-log", logs / "uart.log", "--junit-output", logs / "uart-junit.xml"]
         board.run(observe, timeout=WIFI_UART_STEP_SECONDS, label="observe Wi-Fi and MQTT on the UART",
                   log=logs / "observe.log")
+        refuse_unverified_server_rx671(registry, board, test, device, bundle, logs)
     finally:
-        # The data flash holds the Wi-Fi passphrase.
+        # The data flash holds the Wi-Fi passphrase and the device credentials.
         board.run(erase_chip, label="erase chip (it holds credentials)")
 
 
-def mqtt_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
-    """The application carries its credentials, so the test starts right after the install."""
-    if test["backend"] == "tsip":
-        return mqtt_rx671_tsip(registry, board, test, builds, logs)
-    common, app = builds
-    install_rx671(registry, board, "app", common, app, logs)
-    observe = [sys.executable, TOOLS / "ci" / "test_rx671_wifi_uart.py", "--port", board.uart, "--baud", board.baud,
-               "--timeout", WIFI_UART_SECONDS, "--mode", "mqtt", "--reset-cmd", board.reset_command(),
-               "--reset-timeout", WIFI_UART_RESET_SECONDS, "--startup-retries", WIFI_UART_ATTEMPTS - 1,
-               "--output-log", logs / "uart.log", "--junit-output", logs / "uart-junit.xml"]
-    observe += require_tls(test)
-    try:
-        board.run(observe, timeout=WIFI_UART_STEP_SECONDS, label="observe Wi-Fi and MQTT on the UART",
-                  log=logs / "observe.log")
-    finally:
-        erase_application(board)
+def refuse_unverified_server_rx671(registry: dict, board: Board, test: dict, device: list, bundle: Path, logs: Path) -> None:
+    """Like refuse_unverified_server. The application has no CLI, so each case installs the board again.
+
+    Nothing is restored: the test erases the chip at the end.
+    """
+    import test_tls_rejection as rejection
+
+    relay = test["tls"] == "tls13"
+    with tempfile.TemporaryDirectory(prefix="rxci-") as folder:
+        root_ca = Path(folder) / "other_root_ca.pem"
+        root_ca.write_text(rejection.other_root_ca(), encoding="ascii")
+        for case, settings in (
+                ("hostname", {"server": rejection.other_name(endpoint(registry, test["tls"]), relay)}),
+                ("root-ca", {"root_ca": root_ca})):
+            case_logs = logs / f"refuse-{case}"
+            case_logs.mkdir(parents=True, exist_ok=True)
+            provision_rx671(registry, board, test, device, bundle, case_logs, **settings)
+            board.download(bundle / "baseline.rsu", case_logs)
+            command = [sys.executable, TOOLS / "test_tls_rejection.py", "--port", board.uart, "--baud", board.baud,
+                       "--reset-cmd", board.reset_command(), "--timeout", TLS_REJECTION_SECONDS[board.name],
+                       "--provisioned", "--case", case]
+            if relay and case == "hostname":
+                command.append("--relay")
+            board.run(command, timeout=120 + TLS_REJECTION_SECONDS[board.name] + rxci.RFP_HOST_LOCK_WAIT_SECONDS,
+                      label=f"refuse a server that cannot be verified ({case})", log=case_logs / "tls_rejection.log")
 
 
 RECIPES = {("rx72n", "mqtt"): mqtt_rx72n, ("rx72n", "fleet"): fleet_rx72n, ("rx72n", "ota"): ota_rx72n,

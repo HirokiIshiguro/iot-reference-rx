@@ -77,7 +77,7 @@ class FakeBoard:
 class TlsRejectionTest(unittest.TestCase):
     def run_case(self, case, log, relay=False):
         board = FakeBoard(log)
-        args = types.SimpleNamespace(reset_cmd="reset", endpoint="broker.example.com", timeout=0.3, relay=relay)
+        args = types.SimpleNamespace(reset_cmd="reset", endpoint="broker.example.com", timeout=0.3, relay=relay, provisioned=False)
         address = [(None, None, None, "", ("192.0.2.1", 8883))]
         with contextlib.redirect_stdout(io.StringIO()), \
                 patch.object(cli, "run_reset_command", board.reset), \

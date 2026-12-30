@@ -11,6 +11,9 @@ Run it on a board that already connects to AWS IoT Core. Only the settings of th
 
 Afterwards, also when a case failed, the endpoint and the root CA of the firmware are written back. The board must
 then connect again, so it is left running with working settings.
+
+--provisioned: the settings of the one --case are already on the board, whose application has no CLI (EK-RX671).
+Only the reset and the UART are used, and nothing is written back.
 """
 import argparse
 import contextlib
@@ -123,11 +126,15 @@ class Relay:
                 pass
 
 
+def other_name(endpoint, relay=False):
+    """The endpoint of the hostname case: an address that the certificate of the server does not name."""
+    return own_address() if relay else socket.getaddrinfo(endpoint, PORT, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+
+
 def configure(ser, case, endpoint, relay=False):
     """Write the settings of one case through the CLI and save them."""
     if case == "hostname":
-        endpoint = own_address() if relay else \
-            socket.getaddrinfo(endpoint, PORT, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+        endpoint = other_name(endpoint, relay)
     if cli.send_command(ser, f"conf set endpoint {endpoint}", cli.DEFAULT_CHAR_DELAY, cli.DEFAULT_LINE_DELAY,
                         required_tokens=("OK",)) is None:
         return False
@@ -162,14 +169,16 @@ def observe(ser, case, timeout):
 
 def run_case(ser, args, case):
     print(f"=== {case} ===")
-    if not cli.run_reset_command(args.reset_cmd, "Reset the board to enter the CLI..."):
-        return False
-    boot, _ = cli.wait_for_boot(ser, cli.DEFAULT_BOOT_WAIT, stop_tokens=cli.CLI_INVITE_MARKERS + cli.CLI_READY_MARKERS)
-    if not cli.enter_cli_mode(ser, cli.DEFAULT_CHAR_DELAY, cli.DEFAULT_LINE_DELAY, cli.DEFAULT_CLI_TIMEOUT,
-                              cli.DEFAULT_CLI_RETRY_INTERVAL, initial_output=boot):
-        return False
-    if not configure(ser, case, args.endpoint, args.relay):
-        return False
+    if not args.provisioned:
+        if not cli.run_reset_command(args.reset_cmd, "Reset the board to enter the CLI..."):
+            return False
+        boot, _ = cli.wait_for_boot(ser, cli.DEFAULT_BOOT_WAIT,
+                                    stop_tokens=cli.CLI_INVITE_MARKERS + cli.CLI_READY_MARKERS)
+        if not cli.enter_cli_mode(ser, cli.DEFAULT_CHAR_DELAY, cli.DEFAULT_LINE_DELAY, cli.DEFAULT_CLI_TIMEOUT,
+                                  cli.DEFAULT_CLI_RETRY_INTERVAL, initial_output=boot):
+            return False
+        if not configure(ser, case, args.endpoint, args.relay):
+            return False
     ser.reset_input_buffer()
     if not cli.run_reset_command(args.reset_cmd, "Reset the board to connect with these settings..."):
         return False
@@ -180,12 +189,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", required=True)
     parser.add_argument("--baud", type=int, default=cli.DEFAULT_BAUD)
-    parser.add_argument("--endpoint", required=True, help="AWS IoT endpoint of the TLS version of the firmware")
+    parser.add_argument("--endpoint", help="AWS IoT endpoint of the TLS version of the firmware")
+    parser.add_argument("--provisioned", action="store_true", help="the board already has the settings of the one --case")
     parser.add_argument("--relay", action="store_true", help="hostname case for TLS 1.3: this host passes port 8883 on to S3")
     parser.add_argument("--reset-cmd", required=True, help="command that resets the board and starts the application")
     parser.add_argument("--timeout", type=float, default=180, help="seconds to wait for the result of a case")
     parser.add_argument("--case", choices=CASES, action="append", help="default: all cases")
     args = parser.parse_args()
+    if args.provisioned and len(args.case or ()) != 1:
+        parser.error("--provisioned needs exactly one --case")
+    if not args.provisioned and not args.endpoint:
+        parser.error("--endpoint is required without --provisioned")
 
     cli.reset_run_stats()
     failed = []
@@ -200,7 +214,8 @@ def main():
             for case in args.case or CASES:
                 run(case)
         finally:
-            run(RESTORE)
+            if not args.provisioned:
+                run(RESTORE)
     return 1 if failed else 0
 
 

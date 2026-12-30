@@ -50,7 +50,7 @@ class FakePort:
 class Rx65nMqttTests(unittest.TestCase):
     def run_tool(self, version, handshakes):
         chunks = ["Start PubSub Demo Task\n"] + [LINE.format(v) + "\n" for v in handshakes] + \
-                 ["Successfully sent QoS\n", "Successfully subscribed to topic\n"]
+                 ["Successfully sent QoS\n", "Successfully subscribed to topic\n", "Received incoming publish message Task 0\n"]
         with mock.patch.object(bg96, "write_serial_text"), mock.patch("sys.stdout", new_callable=io.StringIO):
             bg96.verify_app_mqtt(FakePort(chunks), 5, 5, True, version)
 
@@ -67,24 +67,14 @@ class Rx65nMqttTests(unittest.TestCase):
 
 
 class Rx671WifiTests(unittest.TestCase):
-    def test_software_mqtt_mode(self):
+    def test_mqtt_mode(self):
         base = "\n".join(NETWORK_MARKERS + MQTT_MARKERS)
         for version in VERSIONS:
             with self.subTest(version=version):
-                self.assertEqual(evaluate_log(base + f"\nAWS TLS version={version}", "mqtt", version), ([], []))
-                missing, failures = evaluate_log(base + f"\nAWS TLS version={other(version)}", "mqtt", version)
-                self.assertTrue(missing and failures)
-                self.assertEqual(evaluate_log(base, "mqtt", version)[0], [f"AWS TLS version={version}"])
-
-    def test_agent_mode(self):
-        base = "\n".join(NETWORK_MARKERS + ("Successfully connected to MQTT broker.",
-                                            "Request Job Document event Received"))
-        for version in VERSIONS:
-            with self.subTest(version=version):
-                self.assertEqual(evaluate_log(base + "\n" + LINE.format(version), "mqtt-agent", version), ([], []))
+                self.assertEqual(evaluate_log(base + "\n" + LINE.format(version), "mqtt", version), ([], []))
                 mixed = base + "\n" + LINE.format(version) + "\n" + LINE.format(other(version))
-                self.assertTrue(evaluate_log(mixed, "mqtt-agent", version)[1])
-                self.assertTrue(evaluate_log(base, "mqtt-agent", version)[0])
+                self.assertTrue(evaluate_log(mixed, "mqtt", version)[1])
+                self.assertTrue(evaluate_log(base, "mqtt", version)[0])
 
 
 class FleetTests(unittest.TestCase):
