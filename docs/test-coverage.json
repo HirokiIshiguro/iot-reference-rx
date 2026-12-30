@@ -434,7 +434,8 @@
    "title": "rx_bootloader",
    "role": "署名の検証と、面の切り替え",
    "project_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule",
-   "specification_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule/-/blob/main/docs/test-specification.md"
+   "specification_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule/-/blob/main/docs/test-specification.md",
+   "results_url": "https://submodule-396a72.pages.gitlab.saffti.jp/"
   },
   {
    "id": "r_cellular",
@@ -442,7 +443,7 @@
    "role": "RX65N の Cellular のドライバ",
    "project_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/r_cellular",
    "specification_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test/-/blob/main/docs/test-specification.md",
-   "results_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test/-/blob/main/docs/details/validation/all-test-results.md"
+   "results_url": "https://test-946fbf.pages.gitlab.saffti.jp/"
   },
   {
    "id": "r_flash_rx",

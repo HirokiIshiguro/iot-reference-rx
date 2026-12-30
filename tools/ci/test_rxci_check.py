@@ -13,7 +13,9 @@ class CheckJobTests(unittest.TestCase):
         jobs, _ = rxci.child_pipeline(rxci.load_registry(), "check", "", 1)
         self.assertEqual(["python3 -B -m unittest discover -s tools/ci -p 'test_rxci*.py' -v",
                           "python3 -B tools/ci/rxci.py check",
-                          "python3 -B tools/ci/rxci.py coverage"], jobs["check"]["script"])
+                          "python3 -B tools/ci/rxci.py coverage",
+                          "PYTHONPATH=tools/qc-evidence/src python3 -B -m qc_evidence results write "
+                          "--folder out/results --test CHECK"], jobs["check"]["script"])
         self.assertEqual("tools/qc-evidence", jobs["check"]["variables"]["GIT_SUBMODULE_PATHS"])
         # Without it, Git obeys "update = none" of .gitmodules and the job has no tool.
         self.assertEqual("--checkout", jobs["check"]["variables"]["GIT_SUBMODULE_UPDATE_FLAGS"])

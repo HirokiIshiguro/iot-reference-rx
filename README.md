@@ -1,5 +1,7 @@
 # FreeRTOS LTS IoT Reference for Renesas RX
 
+**▶ 試験結果を見る: https://oss.pages.gitlab.saffti.jp/import/github/renesas/iot-reference-rx/**
+
 [Renesas公式版](https://github.com/renesas/iot-reference-rx)を、RX72N、RX65N、RX671へ
 展開したFreeRTOS / AWS IoT実機検証用フォークです。MQTT、OTA、Fleet Provisioning、
 TSIP（ハードウェア暗号）をGitLab CIで検証します。
@@ -73,7 +75,8 @@ mainの`80ca7d1d`で[夜間の定期実行](https://gitlab.saffti.jp/oss/import/
 試験だけを実行する時は`PROFILE=full`と`BENCHMARK=false`、通信速度だけを測る時は
 `PROFILE=benchmark`と`BOARD`を指定します。詳細は[CI/CD運用](docs/details/ci-pipeline.md)を参照してください。
 
-個別セルは[検証結果](docs/details/validation/validation-evidence.md)を参照してください。AWS IoT Coreは
+要求ごとの試験の有無、毎晩の試験の合否、通信速度は[試験結果のページ](https://oss.pages.gitlab.saffti.jp/import/github/renesas/iot-reference-rx/)で確認できます。
+過去の個別の検証は[検証結果](docs/details/validation/validation-evidence.md)を参照してください。AWS IoT Coreは
 SessionTicketを発行しないため、resumption / 0-RTTはLANBENCHで確認しています。
 
 ## IoT Device Tester（IDT）
