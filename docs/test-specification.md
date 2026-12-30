@@ -315,7 +315,7 @@ CI の `check` job は、次のどれかがあると失敗します。
 
 #### M4 本物と確認できないサーバへの接続の中止
 
-3 基板の MQTT の試験の最後に行います。[`tools/test_tls_rejection.py`](../tools/test_tls_rejection.py) が、設定を 1 つ変えた基板をリセットし、UART を読みます。RX72N と RX65N は、アプリの CLI で設定を変えます。RX671 のアプリには CLI が無いので、確認ごとに provisioner で設定を入れ直し、基準のアプリを書き直します。制限時間は、RX72N と RX671 が最大 180 秒、RX65N が最大 420 秒です。
+3 基板の MQTT の試験の最後に行います。[`tools/test_tls_rejection.py`](../tools/test_tls_rejection.py) が、設定を 1 つ変えた基板をリセットし、UART を読みます。RX72N と RX65N は、アプリの CLI で設定を変えます。RX671 のアプリには CLI が無いので、確認ごとに全消去から始めて、provisioner で設定を入れ直し、基準のアプリを書き直します。制限時間は、RX72N と RX671 が最大 180 秒、RX65N が最大 420 秒です。
 
 | 変える設定 | サーバ | 合格の行 |
 |---|---|---|

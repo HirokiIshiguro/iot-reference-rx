@@ -211,7 +211,10 @@ class BoardTests(unittest.TestCase):
                 self.assertEqual(name, {"server": f"wrong name, relay={relay}"})
                 self.assertEqual(list(root_ca), ["root_ca"])
                 self.assertEqual(board.download.call_count, 2)
-                commands = [[str(part) for part in call.args[0]] for call in board.run.call_args_list]
+                labels = [call.kwargs["label"] for call in board.run.call_args_list]
+                self.assertEqual(labels, ["erase chip", "refuse a server that cannot be verified (hostname)",
+                                          "erase chip", "refuse a server that cannot be verified (root-ca)"])
+                commands = [[str(part) for part in call.args[0]] for call in board.run.call_args_list[1::2]]
                 self.assertEqual([command[command.index("--case") + 1] for command in commands], ["hostname", "root-ca"])
                 self.assertEqual(["--relay" in command for command in commands], [relay, False])
                 self.assertTrue(all("--provisioned" in command for command in commands))

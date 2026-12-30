@@ -864,15 +864,19 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
                 rxci_aws.sweep(rxci.aws_session(), prefix=rxci_aws.owner())
 
 
+def install_rx671_baseline(registry: dict, board: Board, test: dict, device: list, bundle: Path, logs: Path, **settings) -> None:
+    """The provisioner image starts only on an erased chip: the boot loader leaves the code flash in dual-bank mode."""
+    board.run([*board.rfp.common_command(), "-erase-chip", "-reset", "-noquery"], label="erase chip")
+    provision_rx671(registry, board, test, device, bundle, logs, **settings)
+    board.download(bundle / "baseline.rsu", logs)
+
+
 def mqtt_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
     """The baseline application of the OTA bundle: no credentials in the build, they are entered through the provisioner."""
     (bundle,) = builds
     device = rx671_device(board, test)
-    erase_chip = [*board.rfp.common_command(), "-erase-chip", "-reset", "-noquery"]
     try:
-        board.run(erase_chip, label="erase chip")
-        provision_rx671(registry, board, test, device, bundle, logs)
-        board.download(bundle / "baseline.rsu", logs)
+        install_rx671_baseline(registry, board, test, device, bundle, logs)
         observe = [sys.executable, TOOLS / "ci" / "test_rx671_wifi_uart.py", "--port", board.uart, "--baud", board.baud,
                    "--timeout", WIFI_UART_SECONDS, "--mode", "mqtt", "--reset-cmd", board.reset_command(),
                    "--reset-timeout", WIFI_UART_RESET_SECONDS, "--startup-retries", WIFI_UART_ATTEMPTS - 1,
@@ -883,7 +887,7 @@ def mqtt_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Pat
         refuse_unverified_server_rx671(registry, board, test, device, bundle, logs)
     finally:
         # The data flash holds the Wi-Fi passphrase and the device credentials.
-        board.run(erase_chip, label="erase chip (it holds credentials)")
+        board.run([*board.rfp.common_command(), "-erase-chip", "-reset", "-noquery"], label="erase chip (it holds credentials)")
 
 
 def refuse_unverified_server_rx671(registry: dict, board: Board, test: dict, device: list, bundle: Path, logs: Path) -> None:
@@ -902,8 +906,7 @@ def refuse_unverified_server_rx671(registry: dict, board: Board, test: dict, dev
                 ("root-ca", {"root_ca": root_ca})):
             case_logs = logs / f"refuse-{case}"
             case_logs.mkdir(parents=True, exist_ok=True)
-            provision_rx671(registry, board, test, device, bundle, case_logs, **settings)
-            board.download(bundle / "baseline.rsu", case_logs)
+            install_rx671_baseline(registry, board, test, device, bundle, case_logs, **settings)
             command = [sys.executable, TOOLS / "test_tls_rejection.py", "--port", board.uart, "--baud", board.baud,
                        "--reset-cmd", board.reset_command(), "--timeout", TLS_REJECTION_SECONDS[board.name],
                        "--provisioned", "--case", case]
