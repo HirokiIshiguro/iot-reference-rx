@@ -484,7 +484,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
     variants = sorted(set(variants) | shared_builds)
 
     jobs: dict = {
-        "stages": ["check", "build", "test", "benchmark", "cleanup"],
+        "stages": ["check", "build", "test", "benchmark", "report", "cleanup"],
         # GitLab cancels older pipelines of a branch when a newer pipeline is created, child pipelines
         # included. A run that a person or a schedule started (keep) must survive that.
         "workflow": {"auto_cancel": {"on_new_commit": "none" if keep else "interruptible"}},
@@ -583,7 +583,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
     # The page shows only complete runs: a selection would look like tests that did not run.
     if profile == "full" and not pattern and repeat == 1:
         jobs["collect results"] = {
-            "stage": "cleanup", "tags": registry["runners"]["check"], "when": "always", "interruptible": False,
+            "stage": "report", "tags": registry["runners"]["check"], "when": "always", "interruptible": False,
             "variables": {"GIT_SUBMODULE_STRATEGY": "none", "GIT_DEPTH": "1", "RXCI_RUN": json.dumps(run_info or {})},
             # Without "needs": it must also run after a failure, and "needs" allows only 50 jobs.
             "dependencies": ["check", *(test["name"] for test in run), *(name.replace("measure ", "record ", 1) for name in bench)],

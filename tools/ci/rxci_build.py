@@ -53,7 +53,7 @@ NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxc
                     "tools/ci/tests.json", "tools/ci/requirements.txt", "tools/ci/tests/",
                     # Benchmarks, unit tests, and how a job uses its runner.
                     "tools/ci/rxci_benchmark", "tools/ci/rxci_peer_capture.py", "tools/ci/capture_rx671_peer.sh",
-                    "tools/ci/test_rx", "tools/ci/rxci_runner.py", "tools/ci/rxci_process.py", "tools/ci/rxci_sources.py",
+                    "tools/ci/test_rx", "tools/ci/rxci_results.py", "tools/ci/rxci_runner.py", "tools/ci/rxci_process.py", "tools/ci/rxci_sources.py",
                     "sbom.spdx", "tools/ci/generate_sbom.py", "tools/ci/sbom_gitlinks.json",
                     # Tools that no build calls.
                     "tools/ci/check_rx72n_tsip_driver.py", "tools/ci/cleanup_rx671_fleet_runtime.py",
