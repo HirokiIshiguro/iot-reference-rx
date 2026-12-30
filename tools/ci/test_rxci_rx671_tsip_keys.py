@@ -219,6 +219,18 @@ class BoardTests(unittest.TestCase):
                 self.assertEqual(["--relay" in command for command in commands], [relay, False])
                 self.assertTrue(all("--provisioned" in command for command in commands))
 
+    def test_another_root_ca_takes_the_place_of_the_code_signer_certificate(self):
+        rxci_board = board_module()
+        registry = rxci.load_registry()
+        for root_ca in (None, Path("other.pem")):
+            with self.subTest(root_ca=root_ca), mock.patch.object(rxci_board, "endpoint", return_value="fixture.invalid"):
+                board = fake_board(registry)
+                rxci_board.provision_rx671(registry, board, {"tls": "tls12"}, [], Path("bundle"), Path("logs"), root_ca=root_ca)
+                command = [str(part) for part in board.run.call_args.args[0]]
+                self.assertEqual(["--root-ca" in command, "--codesigner-certificate" in command],
+                                 [bool(root_ca), not root_ca])
+                self.assertIn("--codesigner-public-key", command)
+
     def test_mqtt_erases_the_chip_when_the_observation_fails(self):
         rxci_board = board_module()
         registry = rxci.load_registry()

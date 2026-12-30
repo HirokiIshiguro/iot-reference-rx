@@ -378,10 +378,9 @@ def provision(args: argparse.Namespace, *, signer_only: bool = False, runner=Non
                 pem_values.append(("key", args.private_key))
             if getattr(args, "root_ca", None):
                 pem_values.append(("rootca", args.root_ca))
-        pem_values.extend((
-            ("codesigncert", args.codesigner_certificate),
-            ("codesignpubkey", args.codesigner_public_key),
-        ))
+        if args.codesigner_certificate:
+            pem_values.append(("codesigncert", args.codesigner_certificate))
+        pem_values.append(("codesignpubkey", args.codesigner_public_key))
         for name, path in pem_values:
             _set_pem(
                 serial_port,
@@ -471,7 +470,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--tsip", action="store_true",
                         help="TSIP provisioner: no plaintext private key; send the wrapped TLS keys with tsipprov")
     parser.add_argument("--tsip-chunk-size", type=int, default=128)
-    parser.add_argument("--codesigner-certificate", type=_required_file, required=True)
+    parser.add_argument("--codesigner-certificate", type=_required_file,
+                        help="needed for an OTA update; the boot loader uses the public key only")
     parser.add_argument("--codesigner-public-key", type=_required_file, required=True)
     parser.add_argument("--wifi-ssid-env", default="SAFFTI_001_WIFI_SSID")
     parser.add_argument(

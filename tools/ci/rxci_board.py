@@ -773,12 +773,14 @@ def provision_rx671(registry: dict, board: Board, test: dict, device: list, bund
                     server: str = "", root_ca: Path | None = None) -> None:
     """Provisioner image, then Wi-Fi, endpoint and device credentials through its CLI; TSIP keys through tsipprov.
 
-    server and root_ca replace the endpoint and the root CA for the test with a server that cannot be verified.
+    server and root_ca replace the endpoint and the root CA for the test with a server that cannot be verified. The data
+    flash (8 KiB) has no room for the root CA besides the TSIP keys and every certificate, so the one of the code signer,
+    which only an OTA update needs, is then left out.
     """
     board.run([sys.executable, TOOLS / "provision_rx671_ota.py", "--provisioner-mot", bundle / "provisioner.mot",
                "--bootloader-mot", bundle / "bootloader.mot", "--endpoint", server or endpoint(registry, test["tls"]),
-               *device, *(["--root-ca", root_ca] if root_ca else []),
-               "--codesigner-certificate", bundle / "signer.crt.pem",
+               *device,
+               *(["--root-ca", root_ca] if root_ca else ["--codesigner-certificate", bundle / "signer.crt.pem"]),
                "--codesigner-public-key", bundle / "signer.pub.pem", "--port", board.uart, "--baud", board.baud,
                *rx671_programmer(board), "--rfp-timeout", PROVISIONER_RFP_SECONDS, "--boot-timeout", 180,
                "--artifact-dir", logs / "provisioner"], timeout=PROVISIONER_STEP_SECONDS,

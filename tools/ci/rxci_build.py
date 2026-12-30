@@ -64,7 +64,7 @@ NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxc
                     # Tools that run next to the board or talk to AWS; no build script uses them.
                     "tools/bg96_bootloader_integration.py", "tools/bg96_ota_monitor.py", "tools/bg96_ota_prepare.py",
                     "tools/create_bg96_ota_update.py", "tools/create_ota_update.py",
-                    "tools/manage_ephemeral_iot_thing.py", "tools/provision_rx72n.py",
+                    "tools/manage_ephemeral_iot_thing.py", "tools/provision_rx671_ota.py", "tools/provision_rx72n.py",
                     "tools/provision_tsip_over_uart.py", "tools/test_fleet_rx72n.py", "tools/test_mqtt_rx72n.py",
                     "tools/test_ota.py", "tools/test_ota_rejection.py", "tools/test_rx671_ota.py", "tools/test_tls_rejection.py",
                     "tools/verify_ota_aws_state.py")
