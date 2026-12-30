@@ -10,7 +10,7 @@
 |---|---|
 | [README.md](../README.md) | repo の入口。対応ターゲット、代表性能、検証状態 |
 | [docs/details/mqtt.md](details/mqtt.md)、[ota.md](details/ota.md)、[fleet-provisioning.md](details/fleet-provisioning.md) | 機能ごとの実装仕様書（2 節） |
-| [docs/test-specification.md](test-specification.md) | 12 項目（3 基板で 36 件）のテスト番号、期待値、合否の基準 |
+| [docs/test-specification.md](test-specification.md) | 14 項目（3 基板で 42 件）のテスト番号、期待値、合否の基準 |
 | [docs/details/ci-pipeline.md](details/ci-pipeline.md) | CI の流れ、pipeline を起動する時に指定する変数、基板ごとの試験の流れ |
 | [docs/details/cellular/rx65n-cellular.md](details/cellular/rx65n-cellular.md) | RX65N の Cellular 通信の実装 |
 | [Changelog.md](../Changelog.md) | リリースごとの変更 |
@@ -85,7 +85,7 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 - 基板 3 種: RX72N Envision Kit（Ethernet）、CK-RX65N V1（BG96 の Cellular）、EK-RX671（Type 1YN の Wi-Fi）
 - TLS の実装 2 種（software の Mbed TLS、TSIP）× TLS の版 2 種（1.2、1.3）
 
-機能 1 つ × TLS の実装と版の組み合わせ 1 通りが、試験の 1 項目です。機能 3 つ × 4 通りの 12 項目を 3 基板で実行し、合わせて 36 件です。
+機能 1 つ × TLS の実装と版の組み合わせ 1 通りが、試験の 1 項目です。機能 3 つ × 4 通りの 12 項目を 3 基板で実行し、合わせて 36 件です。このほかに、不正な署名の更新を拒否する 2 項目（6 件）があります。
 
 ### 2.2 機能に共通の決まり
 
@@ -107,7 +107,7 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 
 - `IREF` iot-reference-rx: [docs/test-specification.md](test-specification.md)
   - `IREF-MQTT-001`〜`004`: [docs/details/mqtt.md](details/mqtt.md)
-  - `IREF-OTA-001`〜`004`: [docs/details/ota.md](details/ota.md)
+  - `IREF-OTA-001`〜`004`・`013`・`014`: [docs/details/ota.md](details/ota.md)
   - `IREF-FLEET-001`〜`004`: [docs/details/fleet-provisioning.md](details/fleet-provisioning.md)
 
 ### 2.4 要求と試験の対応

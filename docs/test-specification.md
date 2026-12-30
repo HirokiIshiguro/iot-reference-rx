@@ -6,7 +6,7 @@
 
 この repo の CI は、3 種類の基板（RX72N・RX65N・RX671）に実際にファームウェアを書き込み、AWS IoT Core へつないで 36 項目の試験を行います。この文書は、36 項目の 1 つずつのテスト番号、期待値、対象外、確かめる試験と、合否の基準を定めます。運用（pipeline を起動する時に指定する変数、失敗した時に見る file）は [CI/CD 運用](details/ci-pipeline.md)にあります。
 
-- 試験は、機能 3 種（MQTT・OTA・Fleet Provisioning）× TLS の実装 2 種（software・TSIP）× TLS の版 2 種（1.2・1.3）の 12 項目です。3 種の基板で実行し、合わせて 36 件です。機能の決め方は[機能仕様書](architecture.md#2-機能と実装仕様書)にあります。
+- 試験は、機能 3 種（MQTT・OTA・Fleet Provisioning）× TLS の実装 2 種（software・TSIP）× TLS の版 2 種（1.2・1.3）の 12 項目と、OTA で不正な署名の更新を拒否する 2 項目です。3 種の基板で実行し、合わせて 42 件です。機能の決め方は[機能仕様書](architecture.md#2-機能と実装仕様書)にあります。
 - テスト番号は `IREF-MQTT-001` の形です。一覧は[テスト項目の一覧](#テスト項目の一覧)にあります。
 - どの要求をどの試験で確認しているか、試験の無い項目はどれかは、[要求と確認項目](#要求と確認項目)にあります。
 - 合否は、基板の UART に出るログの行で決めます。AWS 側の状態（OTA の job の状態、thing の登録内容）は、合否に使いません。AWS 側では試験用の資源を作成し、試験終了時に削除するだけです。
@@ -29,7 +29,7 @@
 ## 位置づけ
 
 - 試験項目は、[機能仕様書](architecture.md)の要求と、機能ごとの実装仕様書（[MQTT](details/mqtt.md)・[OTA](details/ota.md)・[Fleet Provisioning](details/fleet-provisioning.md)）の決まりから導きます。決まりごとに、どのテスト番号で確かめるか、試験対象外の項目は何かを、各実装仕様書の「決まりと試験の対応」に書きます。
-- 対象は、`tools/ci/tests.json` の `ready` に載る 36 件です。1 件は、`tools/ci/rxci.py` の `test` が行う 1 回の流れ（書き込み・設定・観測・後処理）で、GitLab の pipeline では、名前が同じ 1 つの job です。
+- 対象は、`tools/ci/tests.json` の `ready` に載る 42 件です。1 件は、`tools/ci/rxci.py` の `test` が行う 1 回の流れ（書き込み・設定・観測・後処理）で、GitLab の pipeline では、名前が同じ 1 つの job です。
 - 流れを定めるのは [`tools/ci/rxci_board.py`](../tools/ci/rxci_board.py) の `RECIPES`（基板 × 機能の 9 通り）です。観測して合否を決めるプログラムは、`RECIPES` が起動する別の試験スクリプトです。
 - 子 pipeline の `check` job は、CI のスクリプト自体と、CI が起動するスクリプトの単体試験（`tools/ci/test_rxci*.py` と、`rxci.py` の `CHECK_TESTS` に書いた `tools/ci/tests/` の試験）です。基板も AWS も使わず、この 36 項目には数えません。
 - この repo のコンポーネントコードは `IREF` です。この repo の試験仕様書は、この文書 1 つです。
@@ -52,7 +52,7 @@ flowchart TB
 
 | 色 | 区分 | 部品 | 個別の試験 | 問題が出たときの最初の動き |
 |---|---|---|---|---|
-| 緑 | 自社開発 | この repo のアプリ、移植層、CI のスクリプト | この文書の 12 項目（36 件）。CI のスクリプトは単体試験 | 自分たちで調べる |
+| 緑 | 自社開発 | この repo のアプリ、移植層、CI のスクリプト | この文書の 14 項目（42 件）。CI のスクリプトは単体試験 | 自分たちで調べる |
 | 紫 | OSS・中を確かめた | 修正して OSS の repo に固定した部品 | `r_cellular` には専用の試験リポジトリがある。ほかは、この文書の 36 項目で結合して確かめる | 自分たちで中を調べる |
 | 灰 | ブラックボックス | 上流の OSS をそのまま使う部品、ベンダの部品、MCU と通信モジュール | 持たない。この文書の 36 項目で結合して確かめる | 上流またはベンダに問い合わせる |
 
@@ -72,7 +72,7 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 | 仕様書キー | 大分類 | 中分類 | 件数（構成 × 基板） | 実装仕様書 |
 |---|---|---|---:|---|
 | `MQTT` | `FUNC` | `OP` | 4 × 3 | [details/mqtt.md](details/mqtt.md) |
-| `OTA` | `FUNC` | `OP` | 4 × 3 | [details/ota.md](details/ota.md) |
+| `OTA` | `FUNC` | `OP`・`LIMIT` | 6 × 3 | [details/ota.md](details/ota.md) |
 | `FLEET` | `FUNC` | `OP` | 4 × 3 | [details/fleet-provisioning.md](details/fleet-provisioning.md) |
 
 上の分類は、試験の流れの分類です。どの試験も、AWS IoT Core を相手にした操作（`FUNC`・`OP`）です。1 つの試験は、安全の制約や非機能要件の確認も一緒に行います。確認することごとの分類は、次の節にあります。
@@ -89,11 +89,11 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 |---|---:|---:|---:|---:|---:|
 | 機能: 操作と結果 | 12 | 3 | 0 | 0 | 0 |
 | 機能: 表示 | 1 | 0 | 0 | 1 | 0 |
-| 機能: 安全の制約 | 4 | 2 | 1 | 6 | 0 |
+| 機能: 安全の制約 | 5 | 2 | 1 | 5 | 0 |
 | 非機能: 内部処理 | 5 | 0 | 0 | 2 | 1 |
 | 非機能: 診断 | 3 | 0 | 0 | 0 | 2 |
 | 非機能: 性能と信頼性 | 1 | 1 | 1 | 5 | 0 |
-| 合計 | 26 | 6 | 2 | 14 | 3 |
+| 合計 | 27 | 6 | 2 | 13 | 3 |
 
 <!-- coverage:summary:end -->
 
@@ -121,7 +121,7 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 | `REQ-09-1` | 要求した版で接続する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
 | `REQ-09-2` | ほかの版での接続を拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#312](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/312) |
 | `REQ-10-1` | 正しい署名のファームウェアを起動する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 | RX72N と RX65N は、新しい版で起動したことで確認する |
-| `REQ-10-2` | OTA で受信した、不正な署名のファームウェアを拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | RX72N だけ、過去に IDT で確認した。試験の追加: [#310](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/310) |
+| `REQ-10-2` | OTA で受信した、不正な署名のファームウェアを拒否する | 2 / 2 | 2 / 2 | 2 / 2 | ✓ 全構成で確認 | 署名の検証は TLS の版に関係しないので、software と TSIP の 1 構成ずつで確認する |
 | `REQ-10-3` | 不正な署名のファームウェアを、ブートローダが起動しない | – | – | – | ◇ 部品の試験 | 部品の試験: `RXBL-RSU-002`、`RXBL-HIL-002` |
 | `REQ-27-1` | 同じ版を拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | RX72N だけ、過去に IDT で確認した。試験の追加: [#311](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/311) |
 | `REQ-27-2` | 古い版を拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#311](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/311) |
@@ -194,7 +194,7 @@ CI の `check` job は、次のどれかがあると失敗します。
 
 ## テスト項目の一覧
 
-12 項目を 3 基板で実行し、合わせて 36 件です。すべて実装済み（`ready`）で、状態は「正式」です。大分類は `FUNC`、中分類は `OP` です。
+14 項目を 3 基板で実行し、合わせて 42 件です。すべて実装済み（`ready`）で、状態は「正式」です。大分類は `FUNC` です。中分類は、`IREF-OTA-013`・`014` が `LIMIT`（安全の制約）、ほかは `OP` です。
 
 ### 構成とテスト番号
 
@@ -206,6 +206,8 @@ CI の `check` job は、次のどれかがあると失敗します。
 | software・TLS 1.3 | `sw:tls13` | `IREF-MQTT-002` | `IREF-OTA-002` | `IREF-FLEET-002` |
 | TSIP・TLS 1.2 | `tsip:tls12` | `IREF-MQTT-003` | `IREF-OTA-003` | `IREF-FLEET-003` |
 | TSIP・TLS 1.3 | `tsip:tls13` | `IREF-MQTT-004` | `IREF-OTA-004` | `IREF-FLEET-004` |
+
+不正な署名の更新を拒否する試験（`ota-reject`）は、`sw:tls12` が `IREF-OTA-013`、`tsip:tls13` が `IREF-OTA-014` です。署名の検証は TLS の版に関係しないので、software と TSIP の 1 構成ずつで行います。
 
 `smoke` では、`IREF-MQTT-001` を 3 基板で実行します。
 
@@ -219,9 +221,10 @@ CI の `check` job は、次のどれかがあると失敗します。
 | `IREF-MQTT-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT Core へ接続し、topic を購読して publish する | publish の行と、購読か PubSub の終わりの行がある（[M2](#m2-rx65n-の-mqtt)） | publish が AWS IoT に届いた事 | `mqtt_rx65n` |
 | `IREF-MQTT-001`・`002` | RX671 | Wi-Fi（Type 1YN）から AWS IoT Core へ接続し、publish する | Wi-Fi の join、network、`AWS TLS=0`・`AWS MQTT=0` の行がそろう（[M3](#m3-rx671-software-の-mqtt)） | topic の購読（smoke のアプリは購読しない） | `mqtt_rx671` |
 | `IREF-MQTT-003`・`004` | RX671 | Wi-Fi（Type 1YN）から MQTT agent が AWS IoT Core へ接続し、最初の job の要求まで進む | Wi-Fi の join、network、MQTT の接続、job の要求の行がそろう（[M4](#m4-rx671-tsip-の-mqtt)） | topic の購読と publish（基準のアプリは PubSub を持たない） | `mqtt_rx671_tsip` |
-| `IREF-OTA-001`〜`004` | RX72N | Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する（[O1](#o1-rx72n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx72n` |
-| `IREF-OTA-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | 5 つの印と受理の印があり、更新後の版 0.9.99 で起動し、O2 に挙げた致命のエラー文字列が無い（再試行の対象の `Cellular init failed`・`Cellular Open Failed` は除く）（[O2](#o2-rx65n-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx65n` |
-| `IREF-OTA-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | boot loader の印、OTA の判定（共通）と完了の印、更新前後の handshake、更新後の資源の余裕の閾値を満たし、版 0.1.1 で起動する（[O3](#o3-rx671-の-ota)） | 同じ版・古い版・署名が合わない image を拒む事。AWS 側の job の状態 | `ota_rx671` |
+| `IREF-OTA-001`〜`004` | RX72N | Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する（[O1](#o1-rx72n-の-ota)） | 同じ版・古い版の image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx72n` |
+| `IREF-OTA-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | 5 つの印と受理の印があり、更新後の版 0.9.99 で起動し、O2 に挙げた致命のエラー文字列が無い（再試行の対象の `Cellular init failed`・`Cellular Open Failed` は除く）（[O2](#o2-rx65n-の-ota)） | 同じ版・古い版の image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx65n` |
+| `IREF-OTA-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | boot loader の印、OTA の判定（共通）と完了の印、更新前後の handshake、更新後の資源の余裕の閾値を満たし、版 0.1.1 で起動する（[O3](#o3-rx671-の-ota)） | 同じ版・古い版の image を拒む事。AWS 側の job の状態 | `ota_rx671` |
+| `IREF-OTA-013`・`014` | RX72N・RX65N・RX671 | 署名の無い更新と、登録していない鍵で署名した更新を拒否し、元の版で動き続ける | 2 つの更新の失敗を UART と AWS に出力し、新しい版を起動しない。ブートローダも候補を拒否し、元の版で AWS IoT Core に接続し直す（[O4](#o4-不正な署名の更新の拒否)） | 破損した本体の拒否（ブートローダの試験で確認する） | `ota_rx72n`・`ota_rx65n`・`ota_rx671` |
 | `IREF-FLEET-001`〜`004` | RX72N | Ethernet から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない（[F1](#f1-rx72n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx72n` |
 | `IREF-FLEET-001`〜`004` | RX65N | Cellular（BG96）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない（[F2](#f2-rx65n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx65n` |
 | `IREF-FLEET-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。handshake の行が 2 件以上（[F3](#f3-rx671-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx671` |
@@ -252,7 +255,7 @@ CI の `check` job は、次のどれかがあると失敗します。
 
 ### TLS の版の見方
 
-36 試験の全部が、名前の TLS の版で handshake した事を合否に使います。版は、試験の名前（`tls12`・`tls13`）から `rxci_board.py` の `require_tls` が作り（`TLSv1.2`・`TLSv1.3`）、観測のスクリプトに `--require-tls-version` で渡します。接続先も同じ版から決めます。TLS 1.2 は CI 変数 `AWS_IOT_ENDPOINT`、TLS 1.3 は `tests.json` の `endpoints` の値です。決め方は `rxci.py` の `endpoint` の 1 か所で、build（RX671 の app・Fleet を含む）と試験が同じ関数を使います。
+42 試験の全部が、名前の TLS の版で handshake した事を合否に使います。版は、試験の名前（`tls12`・`tls13`）から `rxci_board.py` の `require_tls` が作り（`TLSv1.2`・`TLSv1.3`）、観測のスクリプトに `--require-tls-version` で渡します。接続先も同じ版から決めます。TLS 1.2 は CI 変数 `AWS_IOT_ENDPOINT`、TLS 1.3 は `tests.json` の `endpoints` の値です。決め方は `rxci.py` の `endpoint` の 1 か所で、build（RX671 の app・Fleet を含む）と試験が同じ関数を使います。
 
 共通の判定は、「UART のログに、handshake の版の行が 1 件以上あり、すべてが要求した版」です。要求した版と違う版の行が 1 件でもあれば不合格で、版の行が 1 件も無い場合も不合格です。版の行は、ファームウェアが出す `TLS handshake successful: version …` で、RX671 software の MQTT だけは、smoke のアプリが出す `AWS TLS version=…` の行も見ます。
 
@@ -392,7 +395,24 @@ CI の `check` job は、次のどれかがあると失敗します。
 - 不合格: 上のどれかを満たさない。boot loader の `fatal error occurred.`・`not found; refusing to boot.`・`integrity check...NG`・`Code flash is completely broken.`・`RX671 OTA fatal:` が出る。
 - 後処理: 全消去（data flash に Wi-Fi のパスフレーズと鍵が残るため）。OTA の更新・job・ファイルを削除し、この job が作った thing（名前が `rxci-p<pipeline>-j<job>` で始まる）も削除する。
 
-#### OTA の判定（共通）
+#### O4. 不正な署名の更新の拒否
+
+3 基板で同じ判定です（`<基板>:sw:tls12:ota-reject`・`<基板>:tsip:tls13:ota-reject`）。書き込みと設定は O1〜O3 と同じで、AWS に置く更新だけが違います。
+
+- 更新: 通常の OTA の試験と同じ更新用のファームウェアで、2 つの更新を作る。1 つ目には署名が無い。2 つ目は、試験のたびに作る鍵で署名する。基板にはその鍵を登録しない。
+- 観測: [`tools/test_ota_rejection.py`](../tools/test_ota_rejection.py) が、最大 900 秒、UART を読みます。RX671 では、基準のアプリを書いた後に [`tools/test_rx671_ota.py`](../tools/test_rx671_ota.py) が同じ判定をします。
+- 合格: 次の行が、この順序で出る。
+  1. 元の版の `Application version`
+  2. `Failed to parse the job document!` と `OTA is failed!`（署名の無い更新の拒否）
+  3. `Received OTA Job.`・`Close file event Received`（リセットせずに、次の更新を受信する）
+  4. `signature verification failed` と `OTA is failed!`（登録していない鍵の拒否）
+  5. `RX secure boot program`・`integrity check...NG`（再起動と、ブートローダによる拒否）
+  6. 元の版の `Application version` と `No pending jobs.`（元の版での再接続）
+- 合格: `signature verification passed`・`Activate Image event Received`、更新用の版の起動、4 の後の `integrity check...OK` が無い。
+- 合格: AWS IoT で、2 つの job の実行状態がどちらも `FAILED` である。
+- 合格: TLS の接続が 2 回以上あり、どれも要求した版である。
+
+### OTA の判定（共通）
 
 [`tools/test_ota.py`](../tools/test_ota.py) の `OtaLogAnalyzer.success_proof` が、RX72N と RX671 の OTA の判定です（RX65N は別の試験スクリプトで、上の O2）。
 
@@ -437,7 +457,7 @@ UART の出力行と試験スクリプトの終了コード だけで合否を�
 | TLS 1.3 の再開（resumption）と 0-RTT | CI は確かめません。確かめる試験スクリプトは、古い CI と一緒に外したので、今はこの repo に有りません。以前の確認の記録は [README](../README.md) と[検証証跡](details/validation/validation-evidence.md) |
 | 複数の TLS 接続の demo の合否 | 上の「試験で判定しない項目」 |
 | OTA で古い版・同じ版を受け取った時の拒否と rollback | 更新用のファームウェアは、基準より高い版だけです。`rollback` の文字列は、失敗の印として扱います |
-| OTA の署名が不正な時の拒否、Fleet の template の異常など、異常系の試験 | 正常に完了する流れだけです。例外は、証明書を検証できないサーバへの接続の中止で、RX72N・TSIP・TLS 1.2 だけで確認します（[M1](#m1-rx72n-の-mqtt)） |
+| Fleet の template の異常など、異常系の試験 | 正常に完了する流れだけです。例外は、不正な署名の更新の拒否（[O4](#o4-不正な署名の更新の拒否)）と、証明書を検証できないサーバへの接続の中止です。後者は、RX72N・TSIP・TLS 1.2 だけで確認します（[M1](#m1-rx72n-の-mqtt)） |
 | TLS の版の指定と食い違う接続の拒否 | 見るのは、要求した版で handshake が成功した事です |
 | RX65N の Cellular のドライバ単体の試験 | この CI では、MQTT・Fleet・OTA と通信速度の測定に Cellular を使います |
 | 電源断 | 基板のリセットは、書き込み器（`rfp-cli`）の操作です。電源の入り切りはしません |
@@ -453,7 +473,7 @@ UART の出力行と試験スクリプトの終了コード だけで合否を�
 ## 通信性能のベンチマークの条件の一覧
 
 夜の定期実行（`PROFILE=full`）では、次の 12 条件を、3 基板で、software と TSIP の両構成で測ります。
-計 72 通りの測定は、AWS IoT の機能を確かめる 36 試験とは別に数えます。
+計 72 通りの測定は、AWS IoT の機能を確かめる 42 試験とは別に数えます。
 
 - 基板は RX72N（Ethernet）、RX65N（Cellular、BG96）、RX671（Wi-Fi、Type 1YN）の 3 種類です。
 - 通信は TCP、TLS 1.2、TLS 1.3 の 3 種類です。TCP でも構成ごとにファームウェアが異なります。

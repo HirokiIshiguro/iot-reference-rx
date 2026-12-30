@@ -1,6 +1,6 @@
 """Every test of tools/ci/tests.json connects to the endpoint of its TLS version and must see that version.
 
-The board side builds one observing command per test. These tests run all 36 flows with a board that only records
+The board side builds one observing command per test. These tests run all 42 flows with a board that only records
 its commands, and check that the command of the observing tool names the TLS version of the test.
 """
 import collections
@@ -52,7 +52,8 @@ def commands_of(test: dict, registry: dict) -> list[list[str]]:
          mock.patch.object(rxci_board, "required_file", return_value="file"), \
          mock.patch.object(rxci_board, "install_rx671") as install, \
          mock.patch.object(rxci_board, "erase_application"), \
-         mock.patch.object(rxci_board, "cleanup_ota"), mock.patch.object(rxci_board, "provision_tsip_keys"), \
+         mock.patch.object(rxci_board, "cleanup_ota"), mock.patch.object(rxci_board, "require_failed_jobs"), \
+         mock.patch.object(rxci_board, "create_rejected_updates"), mock.patch.object(rxci_board, "provision_tsip_keys"), \
          mock.patch.object(rxci_board, "rx671_programmer", return_value=[]), \
          mock.patch.object(rxci, "aws_session", return_value=object()), \
          mock.patch.object(rxci_aws, "create_thing", return_value=thing), \
@@ -67,9 +68,9 @@ def commands_of(test: dict, registry: dict) -> list[list[str]]:
 
 
 class ObservedVersionTests(unittest.TestCase):
-    def test_all_36_tests_ask_their_observing_tool_for_the_version_in_their_name(self):
+    def test_all_42_tests_ask_their_observing_tool_for_the_version_in_their_name(self):
         registry = rxci.load_registry()
-        self.assertEqual(len(registry["tests"]), 36)
+        self.assertEqual(len(registry["tests"]), 42)
         for test in registry["tests"]:
             with self.subTest(test=test["name"]):
                 wanted = {"tls12": "TLSv1.2", "tls13": "TLSv1.3"}[test["tls"]]

@@ -46,6 +46,12 @@ DOWNLOAD_STEP_SECONDS = 700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS
 MQTT_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 180    # tools/test_mqtt_rx72n.py
 FLEET_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 180   # tools/test_fleet_rx72n.py, once per attempt
 OTA_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 300     # tools/test_ota.py
+# tools/test_ota_rejection.py: one reset at the start, and one more each time the communication module does not start.
+OTA_REJECTION_SECONDS = 900
+OTA_REJECTION_RESETS = 2
+OTA_REJECTION_STEP_SECONDS = OTA_REJECTION_SECONDS + 200 + (1 + OTA_REJECTION_RESETS) * rxci.RFP_HOST_LOCK_WAIT_SECONDS
+OTA_FOLDERS = ("ota-unsigned", "ota")   # Records of the OTA updates of one test; a normal OTA test has only the last.
+JOB_STATUS_ATTEMPTS, JOB_STATUS_WAIT_SECONDS = 10, 3
 # One rfp-cli call of tools/test_rx671_ota.py: the lock wait, then its own limit (--rfp-timeout default,
 # tools/rx671_ota_host.py DEFAULT_RFP_TIMEOUT = 120 s). It calls rfp-cli once, plus once per startup reset.
 RX671_OTA_RFP_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 120
@@ -376,14 +382,15 @@ def cleanup_ota(logs: Path, aws_session) -> None:
     import rxci_aws
 
     folder = logs / "ota"
-    update, alias = folder / "ota_job_meta.json", folder / "ephemeral_thing_meta.json"
-    if not update.is_file() and not alias.is_file():
+    updates = [logs / name / "ota_job_meta.json" for name in OTA_FOLDERS if (logs / name / "ota_job_meta.json").is_file()]
+    alias = folder / "ephemeral_thing_meta.json"
+    if not updates and not alias.is_file():
         return
     env = {**os.environ, **rxci_aws.environment(aws_session())}
     steps = []
-    if update.is_file():
+    for update in updates:
         steps.append([sys.executable, TOOLS / "verify_ota_aws_state.py", "cleanup", "--meta-json", update,
-                      "--output-json", folder / "post_cleanup_state.json"])
+                      "--output-json", update.parent / "post_cleanup_state.json"])
     if alias.is_file():
         steps.append([sys.executable, TOOLS / "manage_ephemeral_iot_thing.py", "cleanup", "--meta-json", alias,
                       "--output-json", folder / "ephemeral_thing_cleanup.json"])
@@ -393,14 +400,63 @@ def cleanup_ota(logs: Path, aws_session) -> None:
         failed += subprocess.run([str(part) for part in step], cwd=ROOT, env=env, timeout=600).returncode != 0
     if failed:
         raise RuntimeError("AWS resources of the OTA test could not be deleted; see the job log.")
-    update.unlink(missing_ok=True)
-    alias.unlink(missing_ok=True)
+    for record in (*updates, alias):
+        record.unlink(missing_ok=True)
 
 
 def ota_cleanup_left(logs: Path) -> list[str]:
     """Records of OTA resources not deleted yet. cleanup_ota removes a record only after it deletes the resources."""
+    records = [f"{folder}/ota_job_meta.json" for folder in OTA_FOLDERS] + ["ota/ephemeral_thing_meta.json"]
+    return [record for record in records if (logs / record).is_file()]
+
+
+def create_rejected_updates(board: Board, logs: Path, thing: str, payload: Path, signer: Path, version: str,
+                            bucket: str, role: str, prefix: str, env: dict, hide: tuple = ()) -> None:
+    """Create the two updates that the device must reject: one without a signature, one signed with an unknown key.
+
+    The device takes the older job first. The payload is the one of the normal OTA test, so nothing but the signature
+    can be the reason of the rejection.
+    """
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    unsigned, folder = (logs / name for name in OTA_FOLDERS)
+    folder.mkdir(parents=True, exist_ok=True)
+    signature = folder / "unknown-signer.sig.der"
+    signature.write_bytes(ec.generate_private_key(ec.SECP256R1()).sign(payload.read_bytes(), ec.ECDSA(hashes.SHA256())))
+    create = [sys.executable, TOOLS / "create_bg96_ota_update.py", "--thing-name", thing, "--input-payload", payload,
+              "--file-version", version, "--bucket", bucket, "--role-arn", role, "--region", rxci.REGION]
+    board.run([*create, "--artifact-dir", unsigned, "--ota-id-prefix", f"{prefix}-unsigned", "--unsigned"],
+              timeout=600, label="create the OTA update without a signature", env=env, hide=hide)
+    board.run([*create, "--artifact-dir", folder, "--ota-id-prefix", f"{prefix}-unknown",
+               "--custom-signature-der", signature, "--code-signer-cert", signer],
+              timeout=600, label="create the OTA update of an unknown signer", env=env, hide=hide)
+
+
+def require_failed_jobs(logs: Path, session, thing: str) -> None:
+    """The device reported both updates as failed to AWS IoT."""
+    iot = session.client("iot", region_name=rxci.REGION)
+    for name in OTA_FOLDERS:
+        job = json.loads((logs / name / "ota_job_meta.json").read_text(encoding="utf-8"))["aws_iot_job_id"]
+        for attempt in range(JOB_STATUS_ATTEMPTS):
+            status = iot.describe_job_execution(jobId=job, thingName=thing)["execution"]["status"]
+            if status == "FAILED":
+                break
+            time.sleep(JOB_STATUS_WAIT_SECONDS)
+        print(f"AWS IoT job of {name}: {status}", flush=True)
+        if status != "FAILED":
+            raise RuntimeError(f"AWS IoT shows the rejected job of {name} as {status}, not FAILED")
+
+
+def observe_rejection(board: Board, test: dict, logs: Path) -> None:
     folder = logs / "ota"
-    return [name for name in ("ota_job_meta.json", "ephemeral_thing_meta.json") if (folder / name).is_file()]
+    observe = [sys.executable, TOOLS / "test_ota_rejection.py", "--port", board.uart, "--baud", board.baud,
+               "--candidate-version", board.config["ota_candidate_version"], "--timeout", OTA_REJECTION_SECONDS,
+               "--reset-cmd", board.reset_command(), "--reset-timeout", OTA_RESET_SECONDS,
+               "--startup-reset-retries", OTA_REJECTION_RESETS,
+               "--raw-log", folder / "ota_uart_raw.log", "--summary-json", folder / "ota_summary.json", *require_tls(test)]
+    board.run(observe, timeout=OTA_REJECTION_STEP_SECONDS, label="observe the rejected OTA updates on the UART",
+              log=logs / "observe.log")
 
 
 def ota_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
@@ -409,6 +465,7 @@ def ota_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path
     import rxci_aws
 
     common, app, candidate = builds
+    reject = test["feature"] == "ota-reject"
     config = board.config
     thing = config["thing"]
     alias = f"{thing}-ota-{os.environ.get('CI_PIPELINE_ID', '0')}-{os.environ.get('CI_JOB_ID', '0')}"
@@ -430,11 +487,16 @@ def ota_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path
                    "--owner-job-id", os.environ.get("CI_JOB_ID", "0"),
                    "--meta-json", folder / "ephemeral_thing_meta.json"], timeout=300,
                   label="create the thing of this run", env=env)
-        board.run([sys.executable, TOOLS / "create_ota_update.py", "--artifact-dir", folder, "--thing-name", alias,
-                   "--input-rsu", candidate / "candidate.rsu", "--file-version", config["ota_candidate_version"],
-                   "--bucket", values["ota_bucket_variable"], "--signing-profile", values["ota_signing_profile_variable"],
-                   "--role-arn", role, "--region", rxci.REGION, "--ota-id-prefix", f"{thing}-ota"], timeout=600,
-                  label="create the OTA update", env=env)
+        if reject:
+            create_rejected_updates(board, logs, alias, candidate / "candidate.rsu", candidate / "codesign_cert.pem",
+                                    config["ota_candidate_version"], values["ota_bucket_variable"], role,
+                                    f"{thing}-ota", env)
+        else:
+            board.run([sys.executable, TOOLS / "create_ota_update.py", "--artifact-dir", folder, "--thing-name", alias,
+                       "--input-rsu", candidate / "candidate.rsu", "--file-version", config["ota_candidate_version"],
+                       "--bucket", values["ota_bucket_variable"], "--signing-profile", values["ota_signing_profile_variable"],
+                       "--role-arn", role, "--region", rxci.REGION, "--ota-id-prefix", f"{thing}-ota"], timeout=600,
+                      label="create the OTA update", env=env)
         board.install(common, app, logs)
         provision = [sys.executable, TOOLS / "provision_rx72n.py", "--port", board.uart, "--baud", board.baud,
                      "--thing-name", alias, "--endpoint", endpoint(registry, test["tls"]),
@@ -446,6 +508,9 @@ def ota_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path
                      "--summary-json", logs / "provision_summary.json"]
         board.run(provision, timeout=RX72N_PROVISION_STEP_SECONDS, label="provision the device credentials")
         provision_tsip_keys(board, test)
+        if reject:
+            observe_rejection(board, test, logs)
+            return require_failed_jobs(logs, rxci.aws_session(), alias)
         observe = [sys.executable, TOOLS / "test_ota.py", "--port", board.uart, "--baud", board.baud,
                    "--timeout", 900, "--expected-version", config["ota_candidate_version"],
                    "--reset-cmd", board.reset_command(), "--reset-timeout", OTA_RESET_SECONDS,
@@ -464,6 +529,7 @@ def ota_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path
     import rxci_aws
 
     common, app, candidate = builds
+    reject = test["feature"] == "ota-reject"
     config = board.config
     role = os.environ.get(config["ota_service_role_variable"], "")
     if not role:
@@ -497,13 +563,18 @@ def ota_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path
             credentials = None
         else:
             credentials = rxci_aws.create_thing(session, name, config["iot_policy"])
-        board.run([sys.executable, TOOLS / "create_bg96_ota_update.py", "--artifact-dir", folder, "--thing-name", name,
-                   "--input-payload", candidate / "candidate_payload.bin",
-                   "--file-version", config["ota_candidate_version"], "--bucket", config["ota_bucket"],
-                   "--custom-signature-der", candidate / "candidate_payload.sig.der",
-                   "--code-signer-cert", candidate / "codesign_cert.pem", "--role-arn", role,
-                   "--region", rxci.REGION, "--ota-id-prefix", "rx65n-bg96-ota"], timeout=600,
-                  label="create the OTA update", env=rxci_aws.environment(session))
+        if reject:
+            create_rejected_updates(board, logs, name, candidate / "candidate_payload.bin", candidate / "codesign_cert.pem",
+                                    config["ota_candidate_version"], config["ota_bucket"], role, "rx65n-bg96-ota",
+                                    rxci_aws.environment(session))
+        else:
+            board.run([sys.executable, TOOLS / "create_bg96_ota_update.py", "--artifact-dir", folder, "--thing-name", name,
+                       "--input-payload", candidate / "candidate_payload.bin",
+                       "--file-version", config["ota_candidate_version"], "--bucket", config["ota_bucket"],
+                       "--custom-signature-der", candidate / "candidate_payload.sig.der",
+                       "--code-signer-cert", candidate / "codesign_cert.pem", "--role-arn", role,
+                       "--region", rxci.REGION, "--ota-id-prefix", "rx65n-bg96-ota"], timeout=600,
+                      label="create the OTA update", env=rxci_aws.environment(session))
         provision = [*tool, "--action", "provision-mqtt", *serial, *programmer, "--provision-cli-timeout", 25,
                      "--provision-char-delay", 0.002, "--provision-line-delay", 0.5, "--no-reset-after-provision"]
         env = {"RX65N_BG96_AWS_IOT_THING_NAME": name,
@@ -523,6 +594,9 @@ def ota_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path
         board.run([sys.executable, TOOLS / "bg96_ota_prepare.py", *serial, *programmer,
                    "--code-signer-cert", candidate / "codesign_cert.pem"], timeout=BG96_OTA_PREPARE_STEP_SECONDS,
                   label="provision the code signing certificate")
+        if reject:
+            observe_rejection(board, test, logs)
+            return require_failed_jobs(logs, rxci.aws_session(), name)
         observe = [sys.executable, TOOLS / "bg96_ota_monitor.py", *serial, *programmer,
                    "--expected-version", config["ota_candidate_version"], "--timeout", 900, "--app-reset-retries", BG96_APP_RESET_RETRIES,
                    "--activate-reset-delay", 15, "--raw-log", folder / "ota_uart_raw.log", "--summary-json", folder / "ota_summary.json"]
@@ -688,6 +762,7 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
     import rxci_aws
 
     (bundle,) = builds
+    reject = test["feature"] == "ota-reject"
     config = board.config
     tsip = test["backend"] == "tsip"
     role = os.environ.get(config["ota_service_role_variable"], "")
@@ -708,12 +783,17 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
             credentials = None
         else:
             credentials = rxci_aws.create_thing(session, name, config["iot_policy"])
-        board.run([sys.executable, TOOLS / "create_bg96_ota_update.py", "--artifact-dir", folder, "--thing-name", name,
-                   "--input-payload", bundle / "candidate.ota.bin", "--file-version", config["ota_candidate_version"],
-                   "--bucket", bucket, "--custom-signature-der", bundle / "candidate.ota-signature.der",
-                   "--code-signer-cert", bundle / "signer.crt.pem", "--certificate-name", "rx671-ota-signer.crt.pem",
-                   "--role-arn", role, "--region", rxci.REGION, "--ota-id-prefix", "rx671-ota"], timeout=600,
-                  label="create the OTA update", env=rxci_aws.environment(session), hide=(name,) if tsip else ())
+        if reject:
+            create_rejected_updates(board, logs, name, bundle / "candidate.ota.bin", bundle / "signer.crt.pem",
+                                    config["ota_candidate_version"], bucket, role, "rx671-ota",
+                                    rxci_aws.environment(session), hide=(name,) if tsip else ())
+        else:
+            board.run([sys.executable, TOOLS / "create_bg96_ota_update.py", "--artifact-dir", folder, "--thing-name", name,
+                       "--input-payload", bundle / "candidate.ota.bin", "--file-version", config["ota_candidate_version"],
+                       "--bucket", bucket, "--custom-signature-der", bundle / "candidate.ota-signature.der",
+                       "--code-signer-cert", bundle / "signer.crt.pem", "--certificate-name", "rx671-ota-signer.crt.pem",
+                       "--role-arn", role, "--region", rxci.REGION, "--ota-id-prefix", "rx671-ota"], timeout=600,
+                      label="create the OTA update", env=rxci_aws.environment(session), hide=(name,) if tsip else ())
         board.run(erase_chip, label="erase chip")
         if tsip:
             provision_rx671_tsip(registry, board, test, bundle, logs)
@@ -738,9 +818,13 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
                    "--boot-timeout", 180, "--startup-reset-retries", RX671_OTA_STARTUP_RESETS, "--ota-timeout", 900,
                    "--raw-log", folder / "ota_uart_raw.log",
                    "--summary-json", folder / "ota_summary.json", "--junit-output", folder / "ota-junit.xml"]
+        if reject:
+            observe.append("--expect-rejection")
         # rfp-cli releases the boot loader once and runs once per startup reset.
         board.run(observe, timeout=1500 + (1 + RX671_OTA_STARTUP_RESETS) * rxci.RFP_HOST_LOCK_WAIT_SECONDS,
-                  label="observe the OTA update on the UART", log=logs / "observe.log")
+                  label=f"observe the {'rejected OTA updates' if reject else 'OTA update'} on the UART", log=logs / "observe.log")
+        if reject:
+            require_failed_jobs(logs, rxci.aws_session(), name)
     finally:
         try:
             # The data flash holds the Wi-Fi passphrase and the device key of this run.
@@ -792,7 +876,8 @@ def mqtt_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Pat
 
 RECIPES = {("rx72n", "mqtt"): mqtt_rx72n, ("rx72n", "fleet"): fleet_rx72n, ("rx72n", "ota"): ota_rx72n,
            ("rx65n", "mqtt"): mqtt_rx65n, ("rx65n", "fleet"): fleet_rx65n, ("rx65n", "ota"): ota_rx65n,
-           ("rx671", "mqtt"): mqtt_rx671, ("rx671", "fleet"): fleet_rx671, ("rx671", "ota"): ota_rx671}
+           ("rx671", "mqtt"): mqtt_rx671, ("rx671", "fleet"): fleet_rx671, ("rx671", "ota"): ota_rx671,
+           ("rx72n", "ota-reject"): ota_rx72n, ("rx65n", "ota-reject"): ota_rx65n, ("rx671", "ota-reject"): ota_rx671}
 
 
 def write_junit(path: Path, name: str, seconds: float, failure: str) -> None:

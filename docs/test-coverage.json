@@ -170,7 +170,13 @@
    "basis": ["etsi:5.3-9・5.3-10・5.7-1", "jcstar:S1.1-08", "ota-guide:OTAE2EUnsignedImage・OTAE2EUntrustedCertificate"],
    "checks": [
     {"id": "REQ-10-1", "title": "正しい署名のファームウェアを起動する", "tests": ["*:ota"], "note": "RX72N と RX65N は、新しい版で起動したことで確認する"},
-    {"id": "REQ-10-2", "title": "OTA で受信した、不正な署名のファームウェアを拒否する", "issue": "310", "note": "RX72N だけ、過去に IDT で確認した"},
+    {
+     "id": "REQ-10-2",
+     "title": "OTA で受信した、不正な署名のファームウェアを拒否する",
+     "tests": ["*:ota-reject"],
+     "configurations": ["sw:tls12", "tsip:tls13"],
+     "note": "署名の検証は TLS の版に関係しないので、software と TSIP の 1 構成ずつで確認する"
+    },
     {
      "id": "REQ-10-3",
      "title": "不正な署名のファームウェアを、ブートローダが起動しない",

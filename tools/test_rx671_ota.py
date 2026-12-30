@@ -29,6 +29,7 @@ from rx671_ota_host import (
     write_junit,
 )
 from test_ota import OtaLogAnalyzer
+from test_ota_rejection import LineSplitter, RejectionObserver, print_result
 
 
 RSU_SIZE = 0x000F0000
@@ -36,10 +37,11 @@ BOOTLOADER_FLASH_BLOCK_SIZE = 0x00008000
 READY_MARKER = 'send "userprog.rsu" via UART.'
 KEY_LOAD_MARKER = "Loading user code signer public key from LittleFS:"
 KEY_FOUND_MARKER = "found."
+REJECTED_IMAGE_MARKER = "integrity check...NG"
 BOOT_ERROR_MARKERS = (
     "fatal error occurred.",
     "not found; refusing to boot.",
-    "integrity check...NG",
+    REJECTED_IMAGE_MARKER,
     "Code flash is completely broken.",
     "RX671 OTA fatal:",
 )
@@ -98,6 +100,7 @@ class Rx671OtaTransaction:
         self.capacity_events = []
         self.startup_reset_events = []
         self.uart_capture = None
+        self.boot_errors = BOOT_ERROR_MARKERS
 
     def _consume(self, chunk: bytes) -> None:
         decoded = chunk.decode("ascii", errors="replace")
@@ -107,7 +110,7 @@ class Rx671OtaTransaction:
         for name, marker in self.boot_required.items():
             if marker in self.text:
                 self.boot_hits[name] = 1
-        for marker in BOOT_ERROR_MARKERS:
+        for marker in self.boot_errors:
             if marker in self.text:
                 raise RuntimeError(f"boot loader fail-close marker observed: {marker}")
         combined = self.pending + decoded
@@ -399,13 +402,8 @@ class Rx671OtaTransaction:
             raise IOError(f"RSU transfer size mismatch: {sent}/{expected_size}")
         return sent, digest.hexdigest()
 
-    def run(self) -> dict:
-        if self.args.baseline_rsu.stat().st_size != RSU_SIZE:
-            raise ValueError(
-                f"baseline RSU must be exactly 0x{RSU_SIZE:X} bytes; "
-                f"got 0x{self.args.baseline_rsu.stat().st_size:X}"
-            )
-        rfp = RfpConfig(
+    def rfp_config(self) -> RfpConfig:
+        return RfpConfig(
             executable=self.args.rfp_cli,
             device=self.args.rfp_device,
             tool=self.args.rfp_tool,
@@ -413,6 +411,37 @@ class Rx671OtaTransaction:
             speed=self.args.rfp_speed,
             auth_id=self.args.rfp_auth_id,
         )
+
+    def install_baseline(self, serial_port, rfp: RfpConfig) -> tuple[int, str]:
+        """Release the boot loader, send the baseline over the UART and wait until the application is ready."""
+        run_checked(
+            rfp.run_command(),
+            label="boot-loader release",
+            timeout=getattr(self.args, "rfp_timeout", DEFAULT_RFP_TIMEOUT),
+        )
+        # LittleFS diagnostics can be emitted between the boot loader's
+        # prefix and trailing "found." text.  Require both in order so the
+        # proof remains strict without assuming one atomic UART line.
+        self.wait_for(serial_port, KEY_LOAD_MARKER, self.args.boot_timeout)
+        self.wait_for(serial_port, KEY_FOUND_MARKER, self.args.boot_timeout)
+        self.wait_for(serial_port, READY_MARKER, self.args.boot_timeout)
+        sent, digest = self.stream_baseline_rsu(serial_port)
+        self.wait_for(
+            serial_port,
+            BOOT_REQUIRED["install_completed"],
+            self.args.install_timeout,
+        )
+        self.wait_for(serial_port, BOOT_REQUIRED["jump"], self.args.install_timeout)
+        self.wait_for_application_ready(serial_port, rfp)
+        return sent, digest
+
+    def run(self) -> dict:
+        if self.args.baseline_rsu.stat().st_size != RSU_SIZE:
+            raise ValueError(
+                f"baseline RSU must be exactly 0x{RSU_SIZE:X} bytes; "
+                f"got 0x{self.args.baseline_rsu.stat().st_size:X}"
+            )
+        rfp = self.rfp_config()
         serial_port = BufferedSerialReader(
             open_serial(self.args.port, self.args.baud)
         )
@@ -423,25 +452,7 @@ class Rx671OtaTransaction:
             serial_port.reset_input_buffer()
             serial_port.reset_output_buffer()
             serial_port.start()
-            run_checked(
-                rfp.run_command(),
-                label="boot-loader release",
-                timeout=getattr(self.args, "rfp_timeout", DEFAULT_RFP_TIMEOUT),
-            )
-            # LittleFS diagnostics can be emitted between the boot loader's
-            # prefix and trailing "found." text.  Require both in order so the
-            # proof remains strict without assuming one atomic UART line.
-            self.wait_for(serial_port, KEY_LOAD_MARKER, self.args.boot_timeout)
-            self.wait_for(serial_port, KEY_FOUND_MARKER, self.args.boot_timeout)
-            self.wait_for(serial_port, READY_MARKER, self.args.boot_timeout)
-            sent, digest = self.stream_baseline_rsu(serial_port)
-            self.wait_for(
-                serial_port,
-                BOOT_REQUIRED["install_completed"],
-                self.args.install_timeout,
-            )
-            self.wait_for(serial_port, BOOT_REQUIRED["jump"], self.args.install_timeout)
-            self.wait_for_application_ready(serial_port, rfp)
+            sent, digest = self.install_baseline(serial_port, rfp)
 
             deadline = time.monotonic() + self.args.ota_timeout
             while time.monotonic() < deadline:
@@ -547,11 +558,63 @@ class Rx671OtaTransaction:
         }
 
 
+class Rx671RejectionTransaction(Rx671OtaTransaction):
+    """Install the baseline, then observe that the device rejects the updates (tools/test_ota_rejection.py)."""
+
+    def __init__(self, args: argparse.Namespace):
+        super().__init__(args)
+        self.rejection = RejectionObserver(args.candidate_version, args.require_tls_version)
+        self.splitter = LineSplitter()
+
+    def _consume(self, chunk: bytes) -> None:
+        for line in self.splitter.lines(chunk.decode("ascii", errors="replace")):
+            self.rejection.consume_line(line, time.monotonic() - self.started)
+        super()._consume(chunk)
+
+    def observe_rejection(self, serial_port, rfp: RfpConfig) -> None:
+        # From here on the boot loader must find that the received image is wrong.
+        self.boot_errors = tuple(marker for marker in BOOT_ERROR_MARKERS if marker != REJECTED_IMAGE_MARKER)
+        deadline = time.monotonic() + self.args.ota_timeout
+        while time.monotonic() < deadline and not self.rejection.failure and not self.rejection.finished():
+            self._read(serial_port)
+            retry_reason = self._startup_retry_reason()
+            if retry_reason is not None:
+                self._perform_startup_reset(serial_port, rfp, reason=retry_reason, phase="rejection_observation")
+
+    def run(self) -> dict:
+        rfp = self.rfp_config()
+        serial_port = BufferedSerialReader(open_serial(self.args.port, self.args.baud))
+        try:
+            serial_port.reset_input_buffer()
+            serial_port.reset_output_buffer()
+            serial_port.start()
+            self.install_baseline(serial_port, rfp)
+            self.observe_rejection(serial_port, rfp)
+        except Exception as error:
+            self.rejection.fail(f"{type(error).__name__}: {error}")
+        finally:
+            serial_port.close()
+            self.uart_capture = serial_port.stats()
+        summary = self.rejection.summary()
+        print_result(summary)
+        return {
+            **summary,
+            "classification": "pass" if summary["success"] else "rejection_not_confirmed",
+            "message": summary["failure"],
+            "baseline_version": self.args.baseline_version,
+            "uart_capture": self.uart_capture,
+            "startup_resets": len(self.startup_reset_events),
+            "duration_seconds": round(time.monotonic() - self.started, 3),
+        }
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline-rsu", type=_required_file, required=True)
     parser.add_argument("--baseline-version", default="0.1.0")
     parser.add_argument("--candidate-version", default="0.1.1")
+    parser.add_argument("--expect-rejection", action="store_true",
+                        help="The updates have no valid signature: the device must reject them and keep the baseline")
     parser.add_argument(
         "--require-tls-version",
         choices=("TLSv1.2", "TLSv1.3"),
@@ -606,7 +669,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     transaction = None
     try:
-        transaction = Rx671OtaTransaction(args)
+        transaction = (Rx671RejectionTransaction if args.expect_rejection else Rx671OtaTransaction)(args)
         summary = transaction.run()
         status = 0 if summary["success"] else 1
     except Exception as exc:
