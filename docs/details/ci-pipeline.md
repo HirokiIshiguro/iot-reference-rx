@@ -37,6 +37,7 @@ flowchart LR
 - `check`: CI のスクリプトの単体試験を build と並行して実行します。基板の試験はこのジョブの終了を待たずに開始できます。
 - `build`: Windows の build 用 runner で、試験に必要なファームウェアを作ります。
 - 基板の試験: 基板につないだ Raspberry Pi の runner で、1 試験につき 1 job が動きます。
+- `collect results`: `PROFILE=full` で全試験を実行した時に、結果を 1 つにまとめて保存します（[試験結果のページ](#試験結果のページ)）。
 - `sweep`: 基板の試験が成功しても失敗しても、取り消されても動き、AWS に残った試験用の thing を削除します。
 
 ## 試験の一覧
@@ -328,6 +329,21 @@ RX671 で認証情報を含むアプリを書き込んだ場合は、試験終�
 - Fleet Provisioning で基板が作った thing と証明書は、template の指定に従って命名されます。試験スクリプトは基板から受け取った名前を集計ファイルに記録し、試験の最後に該当する thing と証明書を削除します。
 - OTA の更新・job・S3 のファイル・OTA 用の専用の thing は、試験の最後に削除します。名前が `rxci-p` で始まらない資源があるため、`sweep` の対象ではなく、試験が記録した file を元に削除します。
 - 試験の process が途中で停止した時（取り消し・時間切れ）は、`after_script`（`rxci.py finish`）が、同じ後処理をやり直します。基板が別の job に使われている時は、基板を操作しません。
+
+## 試験結果のページ
+
+夜の定期実行の結果を 1 つのページにまとめ、GitLab Pages で公開します。CI の成果物は 14〜30 日で消えるので、結果はパッケージレジストリに保存します。
+
+| 処理 | job | 内容 |
+|---|---|---|
+| 試験ごとの結果を書く | 基板の試験、`check` | `out/results/<テスト番号>.json`（合否、所要時間、不合格の理由、job の URL） |
+| 1 つにまとめて保存する | 子 pipeline の `collect results` | パッケージ `test-results`（版は親 pipeline の番号）の `results.json`。`PROFILE=full` で全試験を 1 回ずつ実行した時だけ保存する |
+| ページを作って公開する | 親 pipeline の `pages` | 直近 14 回の夜の結果から作る。夜の定期実行の最後と、main へのマージの後に動く。不合格があった日も公開する |
+| MR で確認する | 親 pipeline の `preview` | 要求の表やページの処理を変えた MR で、同じページを成果物「Test results」に出す |
+
+- 結果のファイルが無い試験は「未実施」と表示します。ビルドの失敗などで試験が始まらなかった場合です。
+- リリースのタグの結果は、タグの commit の結果からパッケージ `test-results-release` に保存し、`releases/<タグ>/` のページに残します。
+- 処理は [`tools/ci/rxci_results.py`](../../tools/ci/rxci_results.py)、ページの形は共用の [`tools/qc-evidence`](https://gitlab.saffti.jp/oss/experiment/generic/scripts/python/qc-evidence) にあります。
 
 ## 試験のあとの基板
 

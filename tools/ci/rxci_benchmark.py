@@ -471,7 +471,7 @@ def main():
         _, output = paths(entry)
         summary = read_json(output / "measurement/results.json")
         result = records(entry, summary, check_parent(ROOT), os.environ["CI_PIPELINE_ID"])
-        write_json(output / "records.json", result)
+        write_json(output / "records.json", [{**record, "job_url": os.environ.get("CI_JOB_URL", "")} for record in result])
         if failures := summary.get("floor_failures"):
             raise SystemExit("\n".join(failures))
 

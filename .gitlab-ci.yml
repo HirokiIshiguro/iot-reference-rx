@@ -12,6 +12,7 @@
 stages:
   - plan
   - run
+  - publish
 
 variables:
   PROFILE:
@@ -144,3 +145,45 @@ run:
     forward:
       yaml_variables: false
       pipeline_variables: false
+
+.result-page:
+  tags: [exec-shell, os-linux, ef-saffti-001-rpi-linux-004]
+  variables:
+    GIT_DEPTH: "1"
+    GIT_SUBMODULE_STRATEGY: normal
+    GIT_SUBMODULE_PATHS: tools/qc-evidence
+  script:
+    - python3 tools/ci/rxci.py page --out public
+    - echo "$CI_PAGES_URL"
+
+# The public page of the test results. A night with failures is published as well.
+pages:
+  extends: .result-page
+  stage: publish
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: always
+    # After a merge the page shows the new requirements at once, with the results of the last nights.
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      needs: []
+  artifacts:
+    paths:
+      - public
+
+# The same page for the review of a merge request.
+preview:
+  extends: .result-page
+  stage: plan
+  needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - .gitlab-ci.yml
+        - docs/test-coverage.json
+        - tools/ci/rxci_results.py
+        - tools/qc-evidence
+  artifacts:
+    expose_as: "Test results"
+    paths:
+      - public/index.html
+    expire_in: 14 days
