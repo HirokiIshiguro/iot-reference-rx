@@ -319,21 +319,29 @@
    "class": "NFUNC/DIAG",
    "title": "UART のログだけで、試験の合否を決められる",
    "basis": ["readme"],
-   "checks": [{"id": "REQ-21-1", "title": "ログを判定するスクリプトが、合格と不合格を正しく分ける", "tests": ["CHECK"], "columns": []}]
+   "checks": [
+    {
+     "id": "REQ-21-1",
+     "title": "ログを判定するスクリプトが、合格と不合格を正しく分ける",
+     "tests": ["CHECK"],
+     "columns": [],
+     "configurations": []
+    }
+   ]
   },
   {
    "id": "REQ-22",
    "class": "NFUNC/DIAG",
    "title": "36 の実機試験を CI で自動実行できる",
    "basis": ["readme"],
-   "checks": [{"id": "REQ-22-1", "title": "試験の選択と pipeline の作成が正しい", "tests": ["CHECK"], "columns": []}]
+   "checks": [{"id": "REQ-22-1", "title": "試験の選択と pipeline の作成が正しい", "tests": ["CHECK"], "columns": [], "configurations": []}]
   },
   {
    "id": "REQ-23",
    "class": "NFUNC/DIAG",
    "title": "基板を同時に 1 つの試験だけが使い、AWS に作成した資源を試験の後に削除する",
    "basis": ["readme"],
-   "checks": [{"id": "REQ-23-1", "title": "排他制御と削除の処理が正しい", "tests": ["CHECK"], "columns": []}]
+   "checks": [{"id": "REQ-23-1", "title": "排他制御と削除の処理が正しい", "tests": ["CHECK"], "columns": [], "configurations": []}]
   },
   {
    "id": "REQ-24",
