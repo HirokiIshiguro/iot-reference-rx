@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 from pathlib import Path
+import socket
 import sys
 import types
 import unittest
@@ -29,7 +30,7 @@ security_stub.mask_sensitive_output = lambda text: text
 provisioning_stub.security = security_stub
 cli = load("provision_rx72n", {"serial": serial_stub, "provisioning": provisioning_stub,
                                "provisioning.security": security_stub})
-subject = load("test_tls_rejection_rx72n", {"provision_rx72n": cli})
+subject = load("test_tls_rejection", {"provision_rx72n": cli})
 
 HOST = b"ERROR: Server certificate verify flags=0x00000004:The certificate Common Name (CN) does not match\r\n"
 CHAIN = b"ERROR: Server certificate verify flags=0x00000008:The certificate is not correctly signed\r\n"
@@ -74,9 +75,9 @@ class FakeBoard:
 
 
 class TlsRejectionTest(unittest.TestCase):
-    def run_case(self, case, log):
+    def run_case(self, case, log, relay=False):
         board = FakeBoard(log)
-        args = types.SimpleNamespace(reset_cmd="reset", endpoint="broker.example.com", timeout=0.3)
+        args = types.SimpleNamespace(reset_cmd="reset", endpoint="broker.example.com", timeout=0.3, relay=relay)
         address = [(None, None, None, "", ("192.0.2.1", 8883))]
         with contextlib.redirect_stdout(io.StringIO()), \
                 patch.object(cli, "run_reset_command", board.reset), \
@@ -84,6 +85,7 @@ class TlsRejectionTest(unittest.TestCase):
                 patch.object(cli, "DEFAULT_CHAR_DELAY", 0), \
                 patch.object(cli, "DEFAULT_BOOT_WAIT", 0.1), \
                 patch.object(subject, "other_root_ca", return_value=CA), \
+                patch.object(subject, "own_address", return_value="192.0.2.99"), \
                 patch.object(subject.socket, "getaddrinfo", return_value=address):
             return subject.run_case(board, args, case), board.commands
 
@@ -91,6 +93,24 @@ class TlsRejectionTest(unittest.TestCase):
         passed, commands = self.run_case("hostname", HOST)
         self.assertTrue(passed)
         self.assertEqual(commands, ["conf set endpoint 192.0.2.1", "conf commit"])
+
+    def test_hostname_case_of_tls13_connects_to_this_host(self):
+        passed, commands = self.run_case("hostname", HOST, relay=True)
+        self.assertTrue(passed)
+        self.assertEqual(commands[0], "conf set endpoint 192.0.2.99")
+
+    def test_relay_passes_both_directions_on(self):
+        with socket.create_server(("127.0.0.1", 0)) as server, contextlib.redirect_stdout(io.StringIO()), \
+                subject.Relay(port=0, target=server.getsockname()) as relay, \
+                socket.create_connection(("127.0.0.1", relay.port), timeout=5) as board:
+            board.sendall(b"client hello")
+            peer, _ = server.accept()
+            with peer:
+                peer.settimeout(5)
+                self.assertEqual(b"client hello", peer.recv(64))
+                peer.sendall(b"server hello")
+                self.assertEqual(b"server hello", board.recv(64))
+            self.assertEqual(b"", board.recv(64))       # the end of the connection is passed on as well
 
     def test_root_ca_case_restores_the_endpoint_and_sends_another_ca(self):
         for log in (CHAIN, TSIP_ROOT):

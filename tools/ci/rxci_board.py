@@ -63,9 +63,9 @@ RX671_FLEET_APP_RESET_RETRIES = 2
 # tools/provision_rx72n.py runs its --reset-cmd (rfp-cli) once per attempt, without a limit of its own.
 RX72N_PROVISION_ATTEMPTS = 3
 RX72N_PROVISION_STEP_SECONDS = 400 + RX72N_PROVISION_ATTEMPTS * rxci.RFP_HOST_LOCK_WAIT_SECONDS
-# tools/test_tls_rejection_rx72n.py: two cases and the restore, each with two resets (rfp-cli) and at most 180 s of
-# watching the UART.
-TLS_REJECTION_STEP_SECONDS = 3 * (120 + 180 + 2 * rxci.RFP_HOST_LOCK_WAIT_SECONDS)
+# tools/test_tls_rejection.py: at most two cases and the restore, each with two resets (rfp-cli) and at most
+# TLS_REJECTION_SECONDS of watching the UART. The cellular module of CK-RX65N takes longer to connect.
+TLS_REJECTION_SECONDS = {"rx72n": 180, "rx65n": 420}
 # The CK-RX65N BG96 tools (tools/bg96_*.py) call rfp-cli without a limit of their own; the step limits count the calls.
 # provision-mqtt (with --no-reset-after-provision) and provision-fleet start the application once.
 BG96_PROVISION_STEP_SECONDS = 400 + rxci.RFP_HOST_LOCK_WAIT_SECONDS
@@ -323,6 +323,21 @@ def provision_tsip_keys(board: Board, test: dict, *, reset_after: bool = False) 
               label="provision the wrapped TLS keys (TSIP)")
 
 
+def refuse_unverified_server(registry: dict, board: Board, test: dict, logs: Path, *, same_network: bool = True) -> None:
+    """Last step of an MQTT test: it replaces the endpoint and the root CA of the board, and writes them back at the end.
+
+    same_network: the board can reach this host. Without it the wrong host name cannot be tested with TLS 1.3.
+    """
+    command = [sys.executable, TOOLS / "test_tls_rejection.py", "--port", board.uart, "--baud", board.baud,
+               "--endpoint", endpoint(registry, test["tls"]), "--reset-cmd", board.reset_command(),
+               "--timeout", TLS_REJECTION_SECONDS[board.name]]
+    if test["tls"] == "tls13":
+        command += ["--relay"] if same_network else ["--case", "root-ca"]
+    limit = 3 * (120 + TLS_REJECTION_SECONDS[board.name] + 2 * rxci.RFP_HOST_LOCK_WAIT_SECONDS)
+    board.run(command, timeout=limit, label="refuse a server that cannot be verified",
+              log=logs / "tls_rejection.log")
+
+
 def mqtt_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
     common, app = builds
     board.install(common, app, logs)
@@ -346,12 +361,8 @@ def mqtt_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
     observe += require_tls(test)
     board.run(observe, timeout=700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS, label="observe MQTT on the UART",
               log=logs / "observe.log")
-    if test["backend"] == "tsip" and test["tls"] == "tls12":
-        # Last: it replaces the endpoint and the root CA of the board, and writes them back at the end.
-        board.run([sys.executable, TOOLS / "test_tls_rejection_rx72n.py", "--port", board.uart, "--baud", board.baud,
-                   "--endpoint", endpoint(registry, test["tls"]), "--reset-cmd", board.reset_command()],
-                  timeout=TLS_REJECTION_STEP_SECONDS, label="refuse a server that cannot be verified",
-                  log=logs / "tls_rejection.log")
+    if test["backend"] != "compat":
+        refuse_unverified_server(registry, board, test, logs)
 
 
 def fleet_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
@@ -684,6 +695,7 @@ def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
         observe += require_tls(test)
         board.run(observe, timeout=BG96_VERIFY_MQTT_STEP_SECONDS, label="observe cellular attach and MQTT on the UART",
                   log=logs / "observe.log")
+        refuse_unverified_server(registry, board, test, logs, same_network=False)
     finally:
         rxci_aws.sweep(session, prefix=rxci_aws.owner())
 

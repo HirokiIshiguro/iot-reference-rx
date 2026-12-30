@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""Check on the UART that RX72N refuses a server whose certificate cannot be verified (TLS 1.2).
+"""Check on the UART that a board refuses a server whose certificate cannot be verified.
 
 Run it on a board that already connects to AWS IoT Core. Only the settings of the CLI are changed; the firmware is not.
 
-  hostname  The endpoint becomes an IPv4 address of the same server. The server sends its normal certificate, which
-            does not name that address. With TLS 1.3 the server refuses such a client, so use the TLS 1.2 endpoint.
+  hostname  The endpoint becomes an IPv4 address, which the certificate of the server does not name.
+            TLS 1.2: an address of the same AWS IoT server, which sends its normal certificate.
+            TLS 1.3: AWS IoT closes the connection of a client that does not name the server. This host then passes
+            port 8883 on to Amazon S3 (--relay). S3 speaks TLS 1.3, and its certificate has the same root CA.
   root-ca   The root CA becomes a self-signed certificate made for this run.
 
 Afterwards, also when a case failed, the endpoint and the root CA of the firmware are written back. The board must
 then connect again, so it is left running with working settings.
 """
 import argparse
+import contextlib
 import datetime
 from pathlib import Path
 import re
 import socket
 import sys
+import threading
 import time
 
 import provision_rx72n as cli
@@ -27,6 +31,8 @@ CASES = {
 }
 CONNECTED = "TLS handshake successful"
 RESTORE = "restore"
+PORT = 8883                                                  # the firmware always connects to this port
+RELAY_TARGET = ("s3.ap-northeast-1.amazonaws.com", 443)
 ROOT_CERTIFICATES = Path(__file__).resolve().parents[1] / "Demos/include/iot_default_root_certificates.h"
 
 
@@ -64,10 +70,64 @@ def firmware_root_ca():
     return "".join(re.findall(r'"([^"]*)"', literal)).replace("\\n", "\n")
 
 
-def configure(ser, case, endpoint):
+def own_address():
+    """IPv4 address of this host on the network of the boards. Connecting a UDP socket sends nothing."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect((RELAY_TARGET[0], RELAY_TARGET[1]))
+        return probe.getsockname()[0]
+
+
+class Relay:
+    """Passes every connection to PORT of this host on to RELAY_TARGET, byte by byte."""
+
+    def __init__(self, port=PORT, target=RELAY_TARGET):
+        self.target = target
+        self.listener = socket.create_server(("", port))
+        self.port = self.listener.getsockname()[1]
+
+    def __enter__(self):
+        threading.Thread(target=self._accept, daemon=True).start()
+        return self
+
+    def __exit__(self, *_):
+        self.listener.close()
+
+    def _accept(self):
+        while True:
+            try:
+                board, address = self.listener.accept()
+            except OSError:
+                return
+            print(f"relay: {address[0]} -> {self.target[0]}", flush=True)
+            try:
+                server = socket.create_connection(self.target, timeout=30)
+            except OSError as error:
+                print(f"relay: {error}", flush=True)
+                board.close()
+                continue
+            server.settimeout(None)
+            for source, sink in ((board, server), (server, board)):
+                threading.Thread(target=self._copy, args=(source, sink), daemon=True).start()
+
+    @staticmethod
+    def _copy(source, sink):
+        try:
+            while data := source.recv(4096):
+                sink.sendall(data)
+        except OSError:
+            pass
+        for side in (source, sink):
+            try:
+                side.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+def configure(ser, case, endpoint, relay=False):
     """Write the settings of one case through the CLI and save them."""
     if case == "hostname":
-        endpoint = socket.getaddrinfo(endpoint, 8883, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+        endpoint = own_address() if relay else \
+            socket.getaddrinfo(endpoint, PORT, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
     if cli.send_command(ser, f"conf set endpoint {endpoint}", cli.DEFAULT_CHAR_DELAY, cli.DEFAULT_LINE_DELAY,
                         required_tokens=("OK",)) is None:
         return False
@@ -108,7 +168,7 @@ def run_case(ser, args, case):
     if not cli.enter_cli_mode(ser, cli.DEFAULT_CHAR_DELAY, cli.DEFAULT_LINE_DELAY, cli.DEFAULT_CLI_TIMEOUT,
                               cli.DEFAULT_CLI_RETRY_INTERVAL, initial_output=boot):
         return False
-    if not configure(ser, case, args.endpoint):
+    if not configure(ser, case, args.endpoint, args.relay):
         return False
     ser.reset_input_buffer()
     if not cli.run_reset_command(args.reset_cmd, "Reset the board to connect with these settings..."):
@@ -120,7 +180,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", required=True)
     parser.add_argument("--baud", type=int, default=cli.DEFAULT_BAUD)
-    parser.add_argument("--endpoint", required=True, help="AWS IoT endpoint that negotiates TLS 1.2")
+    parser.add_argument("--endpoint", required=True, help="AWS IoT endpoint of the TLS version of the firmware")
+    parser.add_argument("--relay", action="store_true", help="hostname case for TLS 1.3: this host passes port 8883 on to S3")
     parser.add_argument("--reset-cmd", required=True, help="command that resets the board and starts the application")
     parser.add_argument("--timeout", type=float, default=180, help="seconds to wait for the result of a case")
     parser.add_argument("--case", choices=CASES, action="append", help="default: all cases")
@@ -128,7 +189,7 @@ def main():
 
     cli.reset_run_stats()
     failed = []
-    with cli.serial.Serial(args.port, args.baud, timeout=1.0) as ser:
+    with cli.serial.Serial(args.port, args.baud, timeout=1.0) as ser, Relay() if args.relay else contextlib.nullcontext():
         def run(case):
             passed = run_case(ser, args, case)
             print(f"[{'PASS' if passed else 'FAIL'}] {case}")

@@ -126,8 +126,8 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 | `REQ-27-1` | 同じ版を拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | RX72N だけ、過去に IDT で確認した。試験の追加: [#311](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/311) |
 | `REQ-27-2` | 古い版を拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#311](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/311) |
 | `REQ-28-1` | 接続できない版と、異常終了する版から、元の版に戻る | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#311](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/311) |
-| `REQ-29-1` | ホスト名が違うサーバへの接続を中止する | 1 / 4 | 0 / 4 | 0 / 4 | △ 一部の構成だけ | 試験の追加: [#312](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/312) |
-| `REQ-29-2` | ルート CA が違うサーバへの接続を中止する | 1 / 4 | 0 / 4 | 0 / 4 | △ 一部の構成だけ | 試験の追加: [#312](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/312) |
+| `REQ-29-1` | ホスト名が違うサーバへの接続を中止する | 4 / 4 | 2 / 4 | 0 / 4 | △ 一部の構成だけ | RX65N の TLS 1.3 は、携帯網から試験用のサーバに届かないので確認できない。試験の追加: [#312](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/312) |
+| `REQ-29-2` | ルート CA が違うサーバへの接続を中止する | 4 / 4 | 4 / 4 | 0 / 4 | △ 一部の構成だけ | 試験の追加: [#312](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/312) |
 | `REQ-13-1` | Fleet Provisioning のログに出さない | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 | 試験スクリプトが検出できる形式だけを見る |
 | `REQ-13-2` | MQTT と OTA のログに出さない | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 | 秘密鍵・パスワード・トークンを見る。証明書は見ない |
 | `REQ-14-1` | TSIP 用に包んだ鍵だけを基板に送り、その鍵で接続する | 2 / 2 | 2 / 2 | 2 / 2 | ✓ 全構成で確認 | 試験スクリプトが平文の鍵を送らないことで確認する |
@@ -217,8 +217,8 @@ CI の `check` job は、次のどれかがあると失敗します。
 
 | テスト番号 | 基板 | 項目 | 期待値 | 対象外 | 流れ |
 |---|---|---|---|---|---|
-| `IREF-MQTT-001`〜`004` | RX72N | Ethernet から AWS IoT Core へ接続し、topic を購読して publish する | 4 つの行（IP Address・購読・publish・$aws/things/ の受信）がそろう。`IREF-MQTT-003` は最後に、証明書を検証できないサーバへの接続を中止することも確認する（[M1](#m1-rx72n-の-mqtt)） | publish が AWS IoT に届いた事。エラーの行 | `mqtt_rx72n` |
-| `IREF-MQTT-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT Core へ接続し、topic を購読して publish する | publish の行と、購読か PubSub の終わりの行がある（[M2](#m2-rx65n-の-mqtt)） | publish が AWS IoT に届いた事 | `mqtt_rx65n` |
+| `IREF-MQTT-001`〜`004` | RX72N | Ethernet から AWS IoT Core へ接続し、topic を購読して publish する | 4 つの行（IP Address・購読・publish・$aws/things/ の受信）がそろう。最後に、本物と確認できないサーバへの接続を中止する（[M1](#m1-rx72n-の-mqtt)・[M5](#m5-本物と確認できないサーバへの接続の中止)） | publish が AWS IoT に届いた事。エラーの行 | `mqtt_rx72n` |
+| `IREF-MQTT-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT Core へ接続し、topic を購読して publish する | publish の行と、購読か PubSub の終わりの行がある。最後に、本物と確認できないサーバへの接続を中止する（[M2](#m2-rx65n-の-mqtt)・[M5](#m5-本物と確認できないサーバへの接続の中止)） | publish が AWS IoT に届いた事 | `mqtt_rx65n` |
 | `IREF-MQTT-001`・`002` | RX671 | Wi-Fi（Type 1YN）から AWS IoT Core へ接続し、publish する | Wi-Fi の join、network、`AWS TLS=0`・`AWS MQTT=0` の行がそろう（[M3](#m3-rx671-software-の-mqtt)） | topic の購読（smoke のアプリは購読しない） | `mqtt_rx671` |
 | `IREF-MQTT-003`・`004` | RX671 | Wi-Fi（Type 1YN）から MQTT agent が AWS IoT Core へ接続し、最初の job の要求まで進む | Wi-Fi の join、network、MQTT の接続、job の要求の行がそろう（[M4](#m4-rx671-tsip-の-mqtt)） | topic の購読と publish（基準のアプリは PubSub を持たない） | `mqtt_rx671_tsip` |
 | `IREF-OTA-001`〜`004` | RX72N | Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する（[O1](#o1-rx72n-の-ota)） | 同じ版・古い版の image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx72n` |
@@ -289,10 +289,7 @@ CI の `check` job は、次のどれかがあると失敗します。
   - `Successfully subscribed to topic`
   - `Successfully sent QoS`
 - 不合格: 4 つがそろわないまま制限時間に達する。boot loader が `jump to user program` を出したあと、45 秒たってもアプリの出力が無い。TLS の条件を満たさない（要求した版と違う版の handshake の行がある、または行が無い）。
-- 接続の中止の確認（`rx72n:tsip:tls12:mqtt` だけ）: 上の合格のあと、[`tools/test_tls_rejection_rx72n.py`](../tools/test_tls_rejection_rx72n.py) が CLI で設定を 1 つ変更してリセットし、最大 180 秒、UART を読みます。設定は 2 通りです。どちらも、`TLS handshake successful` が先に出た時と、制限時間に達した時は不合格です。
-  - 接続先を、同じサーバの IP アドレスにする。ホスト名の不一致を示す `Server certificate verify flags=0x00000004:` が出れば合格。
-  - ルート CA を、その場で作成した別の証明書にする。`Failed to RootCA certificate verification` か `Server certificate verify flags=0x00000008:` が出れば合格。
-  - 最後に、接続先とルート CA を元の設定に戻してリセットし、もう一度接続する。最大 180 秒の間に `TLS handshake successful` が出れば合格。上の 2 通りが不合格の時も、設定は元に戻す。
+- 接続の中止の確認: 上の合格のあと、[本物と確認できないサーバへの接続の中止](#m5-本物と確認できないサーバへの接続の中止)を確認します。
 - 見ない: `Failed to connect to MQTT broker`・`TLS connection failed` などのエラーの行は、表示するだけで、合否に使いません。
 
 #### M2 RX65N の MQTT
@@ -301,6 +298,7 @@ CI の `check` job は、次のどれかがあると失敗します。
 - 観測: 同じ試験スクリプトの `verify-mqtt`（`--require-mqtt-pubsub`）が、アプリの起動の印を最大 420 秒、その後 MQTT の印を最大 900 秒待ちます。
 - 合格: `Successfully sent QoS` の行があり、さらに `Successfully subscribed to topic` か `---------Finish PubSub Demo Task` のどちらかの行がある。さらに TLS の条件を満たす（この時点までに見た handshake の行が 1 件以上あり、すべて要求した版）。
 - 不合格: アプリの起動の印が出ない。`Cellular init failed` が出る（アプリを最大 2 回リセットして再試行し、再試行の上限に達しても初期化に失敗すれば不合格）。MQTT の接続失敗（`failed to connect`・`MQTT Agent connect fail`・`MQTT connection failed`）が 3 回。1 回の接続で複数の行が出ても、1 回と数える。`AT+QISEND` の直後の `ERROR` が、回復の印なしに 30 回。時間切れ。この時点までの handshake の行に、要求した版と違う版がある、または行が無い。
+- 接続の中止の確認: 上の合格のあと、[M5](#m5-本物と確認できないサーバへの接続の中止) を確認します。
 
 #### M3 RX671 software の MQTT
 
@@ -327,6 +325,20 @@ CI の `check` job は、次のどれかがあると失敗します。
   - `Request Job Document event Received`
 - 不合格: そろわないまま制限時間に達する。要求した版と違う版の handshake の行が 1 件でもある。`whd_wifi_join`・`whd_wifi_on` の値が 0 以外。
 - 見ない: 基準のアプリは PubSub の demo を持たないので、topic の購読と publish は見ません。MQTT agent の接続と、最初の job の要求（OTA の task が出す）までです。
+
+#### M5 本物と確認できないサーバへの接続の中止
+
+RX72N と RX65N の MQTT の試験の最後に行います。[`tools/test_tls_rejection.py`](../tools/test_tls_rejection.py) が CLI で設定を 1 つ変更してリセットし、UART を読みます。制限時間は、RX72N が最大 180 秒、RX65N が最大 420 秒です。
+
+| 変える設定 | サーバ | 合格の行 |
+|---|---|---|
+| 接続先（TLS 1.2） | 同じ AWS IoT のサーバの IP アドレス。証明書に、その IP アドレスは無い | `Server certificate verify flags=0x00000004:` |
+| 接続先（TLS 1.3） | 基板をつないだ Raspberry Pi の IP アドレス。Raspberry Pi が 8883 番の接続を Amazon S3 に中継する。S3 の証明書は、ルート CA が AWS IoT と同じで、名前が違う | 同上 |
+| ルート CA | 元の AWS IoT のサーバ。ルート CA は、その場で作成した別の証明書 | `Failed to RootCA certificate verification` か `Server certificate verify flags=0x00000008:` |
+
+- 不合格: `TLS handshake successful` が先に出る。制限時間に達する。
+- 最後に、接続先とルート CA を元の設定に戻してリセットし、もう一度接続する。制限時間の間に `TLS handshake successful` が出れば合格。上の確認が不合格の時も、設定は元に戻す。
+- RX65N の TLS 1.3 では、ルート CA だけを確認する。AWS IoT は名前を指定しない TLS 1.3 の接続を切断し、携帯網の RX65N は Raspberry Pi の中継に届かないため。
 
 ### Fleet Provisioning
 
@@ -461,7 +473,7 @@ UART の出力行と試験スクリプトの終了コード だけで合否を�
 | TLS 1.3 の再開（resumption）と 0-RTT | CI は確かめません。確かめる試験スクリプトは、古い CI と一緒に外したので、今はこの repo に有りません。以前の確認の記録は [README](../README.md) と[検証証跡](details/validation/validation-evidence.md) |
 | 複数の TLS 接続の demo の合否 | 上の「試験で判定しない項目」 |
 | OTA で古い版・同じ版を受け取った時の拒否と rollback | 更新用のファームウェアは、基準より高い版だけです。`rollback` の文字列は、失敗の印として扱います |
-| Fleet の template の異常など、異常系の試験 | 正常に完了する流れだけです。例外は、不正な署名の更新の拒否（[O4](#o4-不正な署名の更新の拒否)）と、証明書を検証できないサーバへの接続の中止です。後者は、RX72N・TSIP・TLS 1.2 だけで確認します（[M1](#m1-rx72n-の-mqtt)） |
+| Fleet の template の異常など、異常系の試験 | 正常に完了する流れだけです。例外は、不正な署名の更新の拒否（[O4](#o4-不正な署名の更新の拒否)）と、証明書を検証できないサーバへの接続の中止です。後者は、RX72N と RX65N で確認します（[M5](#m5-本物と確認できないサーバへの接続の中止)） |
 | TLS の版の指定と食い違う接続の拒否 | 見るのは、要求した版で handshake が成功した事です |
 | RX65N の Cellular のドライバ単体の試験 | この CI では、MQTT・Fleet・OTA と通信速度の測定に Cellular を使います |
 | 電源断 | 基板のリセットは、書き込み器（`rfp-cli`）の操作です。電源の入り切りはしません |
