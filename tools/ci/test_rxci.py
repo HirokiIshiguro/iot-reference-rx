@@ -525,7 +525,8 @@ class ObserverResetLimitTests(unittest.TestCase):
             aws.create_thing.return_value = {"certificate": "fixture", "private_key": "fixture"}
             stack.enter_context(patch.dict(sys.modules, {"rxci_aws": aws}))
             stack.enter_context(patch.dict(os.environ, environment))
-            getattr(module, recipe)(registry, board, test, [Path(folder)] * builds, Path(folder))
+            getattr(module, recipe)(registry, board, {"feature": recipe.split("_")[0], **test},
+                                    [Path(folder)] * builds, Path(folder))
             return module, step.call_args_list, module.install_rx671
 
     @staticmethod

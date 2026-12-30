@@ -101,7 +101,7 @@ class BoardTests(unittest.TestCase):
         rxci_board = board_module()
         registry = rxci.load_registry()
         board = fake_board(registry)
-        test = {"backend": backend, "tls": "tls13", "name": f"rx671:{backend}:tls13:ota"}
+        test = {"backend": backend, "tls": "tls13", "feature": "ota", "name": f"rx671:{backend}:tls13:ota"}
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, self.environment(registry)), \
              mock.patch.object(rxci, "aws_session", return_value=object()), \
              mock.patch.object(rxci_aws, "environment", return_value={}), \
