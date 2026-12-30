@@ -72,6 +72,11 @@ def isolated_environment(source: Mapping[str, str]) -> dict[str, str]:
                         "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"})}
 
 
+def time_limit(seconds: int) -> int | None:
+    """A busy PC takes longer for every step. In the CI there is no limit: tools/ci/rxci_process.py watches the build (#305)."""
+    return None if os.environ.get("GITLAB_CI") == "true" else seconds
+
+
 def _ordinary_file(path: Path, repo: Path, required=True) -> None:
     ancestors = [path, *path.parents]
     if any(item.is_symlink() for item in ancestors if item != repo.parent) or not path.resolve().is_relative_to(repo.resolve()):
@@ -302,7 +307,7 @@ def build(repo: Path, target_id: str, output: Path, workspace: Path, python: str
         effective = {path.relative_to(repo).as_posix(): hashlib.sha256(body).hexdigest()
                      for path, body in isolation.effective.items()}
         effective[(project / ".cproject").relative_to(repo).as_posix()] = sha256(project / ".cproject")
-        result = subprocess.run(command, cwd=repo, capture_output=True, timeout=3600, env=environment)
+        result = subprocess.run(command, cwd=repo, capture_output=True, timeout=time_limit(3600), env=environment)
         (output / "launcher-private.log").write_bytes(result.stdout + result.stderr)
         if result.returncode:
             raise RuntimeError("Public signer provisioner build failed; inspect private build logs")

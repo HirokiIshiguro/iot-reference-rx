@@ -161,7 +161,7 @@ CI の定義とスクリプトは、次の file に分かれています。何�
 | [`.gitlab-ci.yml`](../../.gitlab-ci.yml) | 既定の範囲を決め、子 pipeline を 1 本起動する。`plan` と `run` の 2 job だけを持つ |
 | [`tools/ci/rxci.py`](../../tools/ci/rxci.py) | 入口。`plan`（子 pipeline の定義を書く）、`list`、`check`（スクリプトの単体試験）、`doctor`、`build`、`test`、`finish`（試験 job の `after_script`）、`sweep` の各 command を持つ |
 | [`tools/ci/rxci_build.py`](../../tools/ci/rxci_build.py) | Windows の runner でのファームウェアの build と、build の再利用 |
-| [`tools/ci/rxci_process.py`](../../tools/ci/rxci_process.py) | ビルドとベンチマークのコマンドの実行。Windows では、終了時と時間切れの時に、孫のプロセスまで終了する。Linux では、UART のログをメモリに書いてからコピーする |
+| [`tools/ci/rxci_process.py`](../../tools/ci/rxci_process.py) | ビルドとベンチマークのコマンドの実行。Windows では、進まなくなった build を止め、終了時に孫のプロセスまで終了する。Linux では、UART のログをメモリに書いてからコピーする |
 | [`tools/ci/rxci_board.py`](../../tools/ci/rxci_board.py) | 基板につないだ runner での、1 試験の流れ（排他・書き込み・設定・観測・後処理） |
 | [`tools/ci/rxci_aws.py`](../../tools/ci/rxci_aws.py) | AWS の試験用資源の作成と削除 |
 | [`tools/ci/tests.json`](../../tools/ci/tests.json) | 試験の一覧（軸の値・テスト番号・実装済みの試験・smoke の試験）、ベンチマークの project（`benchmarks`）、基板ごとの設定、runner の tag、build の同時数 |
@@ -237,7 +237,12 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - RX671 の TSIP の MQTT は、専用の build を持ちません。OTA の成果物一式（`tsip-<tls>/ota`）に入っている基準のアプリを使います。
 - build の同時数は 5 本です（`tests.json` の `build_lanes`）。build を `resource_group`（`windows-ccrx-build-1`〜`-5`）に振り分けて、pipeline をまたいでも 5 本を超えないようにします。
 - 親のビルドは、使わない submodule（`rx-driver-package`、`coreHTTP`、`coreSNTP`、`Device-Defender`、`Device-Shadow`、`SigV4`、`Test/` の 2 つ）を取得しません（`rxci_build.py` の `UNUSED_DEPENDENCIES`）。ベンチマーク用のソースには含めます。
-- build の時間の上限は、build そのものの時間（50 分）に、[仮想メモリの空きを待つ時間](#windows-runner-の仮想メモリ)（e² studio の起動 1 回につき最長 30 分）を加えた値です。e² studio を 1 回起動する build は 80 分、2 回起動する `rx671/common` は 110 分、4 回起動する RX671 の OTA は 170 分です。build の artifact は `out/<build の名前>/` で、3 日間残ります。
+- 進んでいる build は、時間がかかっても止めません（[#305](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/305)）。PC の負荷が高いと、同じ build に何倍もの時間がかかるためです。
+  - コマンドと、そこから起動した全部のプロセスを合わせて、読み書きが 1 回も無く、CPU 時間もほとんど増えない状態が 45 分続いたら、止まったと判断して終了します（[`rxci_process.py`](../../tools/ci/rxci_process.py)）。45 分は、[仮想メモリの空きを待つ時間](#windows-runner-の仮想メモリ)（最長 30 分）より長くした値です。
+  - job の上限（240 分）は、同じ処理を無限に繰り返す build のためだけにあります。
+  - build のスクリプトの時間の上限（`-E2StudioTimeoutSeconds` など）は、手元で実行する時だけ有効です。
+- build は、Windows の「通常以下」の優先度で動かします。基板への書き込みやシリアルの受信のように待てない処理と、PC の利用者の操作を先に動かすためです。
+- build の artifact は `out/<build の名前>/` で、3 日間残ります。
 
 ### Windows Runner のディスク容量
 
@@ -258,6 +263,7 @@ build は毎回新しく clone するので、前のジョブの submodule は�
 
 - `origin` の URL にジョブの認証情報が入っていても、submodule の URL からは除きます。保存先の名前、ジョブのログ、手順 3 の環境変数には入りません。サーバへの認証には、Runner の設定ファイル（`include.path`）を使います。
 - 取得に失敗したら、Git のエラーをジョブのログに出して失敗します。自動でのやり直しはしません。
+- サーバが応答しなくなり、取得が 45 分進まなければ、build と同じ判定で終了して失敗します。待っていたほかのジョブは、その後で取得を始めます。
 - フォルダが壊れた時は、build が動いていない時に `C:\b\ws\rxci-sources` を削除します。次の build が取得し直します。大きさは約 210 MB です（ベンチマークを実行すると、`rx-driver-package` などが加わります）。
 
 ### Windows Runner の仮想メモリ

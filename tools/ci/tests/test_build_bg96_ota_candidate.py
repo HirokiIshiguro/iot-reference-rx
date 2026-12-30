@@ -38,10 +38,16 @@ class Bg96CandidateTests(unittest.TestCase):
             self.assertEqual(command[-2:], ["-TimeoutSeconds", "7"])
             self.assertNotIn("-application", command)
             self.assertNotIn("all", command)
-            # original IDE budget + metadata cleanup grace + the wait for memory in the CI
-            self.assertEqual(run.call_args.args[4], 37 + builder.START_WAIT_SECONDS)
+            self.assertEqual(run.call_args.args[4], 37)  # original IDE budget + metadata cleanup grace
             self.assertEqual(run.call_args.kwargs["timeout_exit_code"], 124)
             self.assertIn("CLI fixture detail", log_path.read_text())
+
+    def test_only_the_ci_has_no_time_limit(self):
+        for ci, limit in (("true", None), ("", 30)):
+            with self.subTest(ci=ci), mock.patch.dict(os.environ, {"GITLAB_CI": ci}), \
+                    mock.patch.object(builder.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+                builder.run_logged(["fixture"], ROOT, io.StringIO(), {}, 30)
+                self.assertEqual(run.call_args.kwargs["timeout"], limit)
 
     def test_failed_wrapper_reports_its_reason_not_a_timeout(self):
         with tempfile.TemporaryDirectory() as temporary:

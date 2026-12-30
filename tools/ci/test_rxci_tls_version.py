@@ -122,7 +122,7 @@ class EndpointTests(unittest.TestCase):
                            "AWS_IOT_MQTT_BROKER_ENDPOINT_RX671_EK1": "standalone.example.test"}
                     commands = []
 
-                    def run(command, *, timeout, env=None):
+                    def run(command, *, env=None):
                         commands.append((command, env))
                         if "tools/build_rx671_fwup_v2_rsu.py" in command:
                             (root / "rx671_app.rsu").write_bytes(b"test")

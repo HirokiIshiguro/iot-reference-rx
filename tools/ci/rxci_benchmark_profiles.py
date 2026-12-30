@@ -17,7 +17,6 @@ import rxci_build
 from rxci_benchmark_diagnostics import redact_text
 from rxci_peer_capture import capture_peer
 from rxci_process import logs_in_ram, run_tree
-from rxci_runner import START_WAIT_SECONDS
 
 
 CERTIFICATE = "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM"
@@ -115,7 +114,7 @@ def invoke_compile(repo, argv, *, env):
     """Show the headless wrapper and compiler output regardless of the exit status."""
     console = repo / "compile.log"
     try:
-        invoke(repo, argv, env=env, log=console, timeout=1500 + START_WAIT_SECONDS)
+        invoke(repo, argv, env=env, log=console, timeout=None)
     finally:
         # Local generated C headers escape the Wi-Fi passphrase as a string.
         passphrase = env.get(WIFI[1], "")
@@ -166,7 +165,7 @@ def build_firmware(repo, parent, firmware, entry, registry):
             env["MBEDTLS_BUILD_VARIANT"] = profile
             invoke(repo, ["pwsh", "-NoProfile", "-File", "tools/ci/write_benchmark_manifest.ps1",
                           "-ProjectRoot", repo, "-OutputPath", firmware / "upstream.json"],
-                   env=env, log=repo / "manifest.log")
+                   env=env, log=repo / "manifest.log", timeout=None)
         elif project == 146:
             mot = repo / "HardwareDebug/ck_rx65n_v1_bg96.mot"
             tsip_version = {"tsip-tls12": "12", "tsip-tls13": "13"}.get(profile)
@@ -216,7 +215,7 @@ def sign(parent, mot, firmware, entry, registry, work):
              "--format", "legacy-full-rsu"] if board == "rx72n" else []
     invoke(parent, [sys.executable, Path("tools") / script, "--mot", mot,
                     "--key", parent / "sample_keys/secp256r1.privatekey", "--output", rsu, *extra],
-           log=mot.parents[1] / "sign.log")
+           log=mot.parents[1] / "sign.log", timeout=None)
     if board == "rx671":
         # The LAN firmware embeds Wi-Fi settings. Use the parent's existing
         # encrypted-firmware mechanism.

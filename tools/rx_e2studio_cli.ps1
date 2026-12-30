@@ -318,6 +318,9 @@ function Invoke-RxE2StudioBuild {
     if ($PSVersionTable.PSVersion.Major -lt 7) {
         throw 'RX e2studio-cli builds require PowerShell 7.'
     }
+    # A busy PC takes longer for every build. In the CI, tools/ci/rxci_process.py stops a build that stands still (#305).
+    # This is the largest number allowed, about 25 days.
+    if ($env:GITLAB_CI -eq 'true') { $TimeoutSeconds = 2147483 }
     $tool = (Resolve-Path -LiteralPath $Executable -ErrorAction Stop).Path
     if ((Split-Path -Leaf $tool) -ine 'e2studio-cli.exe') {
         throw 'RX builds require the e2studio-cli.exe command launcher.'

@@ -153,7 +153,7 @@ class Rx671TsipFleetTests(unittest.TestCase):
                 env = {"SAFFTI_001_WIFI_SSID": "test", "SAFFTI_001_WIFI_PASSPHRASE": "test",
                        "UNIT_TEMPLATE": "test-template", "UNIT_CERT": "test-certificate", "UNIT_KEY": "test-key"}
                 commands = []
-                def run(command, *, timeout, env=None):
+                def run(command, *, env=None):
                     commands.append((command, env))
                     if "tools/build_rx671_fwup_v2_rsu.py" in command:
                         (root / "rx671_app.rsu").write_bytes(b"test")
