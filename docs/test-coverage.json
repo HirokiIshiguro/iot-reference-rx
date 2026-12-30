@@ -1,0 +1,502 @@
+{
+ "schema": 1,
+ "project": {
+  "name": "iot-reference-rx",
+  "url": "https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx",
+  "specification_url": "https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/docs/test-specification.md"
+ },
+ "columns": [{"id": "rx72n", "title": "RX72N"}, {"id": "rx65n", "title": "RX65N"}, {"id": "rx671", "title": "RX671"}],
+ "configurations": [
+  {"id": "sw:tls12", "title": "software・TLS 1.2"},
+  {"id": "sw:tls13", "title": "software・TLS 1.3"},
+  {"id": "tsip:tls12", "title": "TSIP・TLS 1.2"},
+  {"id": "tsip:tls13", "title": "TSIP・TLS 1.3"}
+ ],
+ "sources": {
+  "readme": {
+   "title": "この repo の対象",
+   "url": "https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/blob/main/README.md"
+  },
+  "etsi": {
+   "title": "ETSI EN 303 645",
+   "url": "https://www.etsi.org/deliver/etsi_en/303600_303699/303645/03.01.03_60/en_303645v030103p.pdf"
+  },
+  "jcstar": {"title": "JC-STAR", "url": "https://www.ipa.go.jp/security/jc-star/tekigou-kizyun-guide/label1/index.html"},
+  "aws-tls": {
+   "title": "AWS Device Advisor",
+   "url": "https://docs.aws.amazon.com/iot/latest/developerguide/device-advisor-tests-tls.html"
+  },
+  "aws-mqtt": {
+   "title": "AWS Device Advisor",
+   "url": "https://docs.aws.amazon.com/iot/latest/developerguide/device-advisor-tests-mqtt.html"
+  },
+  "aws-long": {
+   "title": "AWS Device Advisor の長時間試験",
+   "url": "https://docs.aws.amazon.com/iot/latest/developerguide/device-advisor-tests-long-duration.html"
+  },
+  "aws-fleet": {
+   "title": "AWS IoT の Fleet Provisioning",
+   "url": "https://docs.aws.amazon.com/iot/latest/developerguide/provision-wo-cert.html"
+  },
+  "aws-transport": {"title": "AWS IoT の通信路の保護", "url": "https://docs.aws.amazon.com/iot/latest/developerguide/transport-security.html"},
+  "aws-server": {
+   "title": "AWS IoT のサーバ認証",
+   "url": "https://docs.aws.amazon.com/iot/latest/developerguide/server-authentication.html"
+  },
+  "ota-guide": {
+   "title": "FreeRTOS の OTA の移植ガイド",
+   "url": "https://docs.aws.amazon.com/freertos/latest/portingguide/afr-porting-ota.html"
+  },
+  "qualification": {
+   "title": "FreeRTOS の認定ガイド",
+   "url": "https://docs.aws.amazon.com/freertos/latest/qualificationguide/freertos-qualification.html"
+  }
+ },
+ "requirements": [
+  {
+   "id": "REQ-01",
+   "class": "FUNC/OP",
+   "title": "RX72N Envision Kit を、Ethernet で AWS IoT Core につなぐ",
+   "basis": ["readme"],
+   "checks": [{"id": "REQ-01-1", "title": "Ethernet で通信できる状態にする", "tests": ["rx72n:*:mqtt"], "columns": ["rx72n"]}]
+  },
+  {
+   "id": "REQ-02",
+   "class": "FUNC/OP",
+   "title": "CK-RX65N V1 を、BG96 の Cellular で AWS IoT Core につなぐ",
+   "basis": ["readme"],
+   "checks": [
+    {
+     "id": "REQ-02-1",
+     "title": "携帯網で通信できる状態にする",
+     "tests": ["rx65n:*:mqtt"],
+     "columns": ["rx65n"],
+     "note": "通信路の行は見ず、MQTT の行で判定する"
+    }
+   ]
+  },
+  {
+   "id": "REQ-03",
+   "class": "FUNC/OP",
+   "title": "EK-RX671 を、Type 1YN の Wi-Fi で AWS IoT Core につなぐ",
+   "basis": ["readme"],
+   "checks": [{"id": "REQ-03-1", "title": "Wi-Fi で通信できる状態にする", "tests": ["rx671:*:mqtt"], "columns": ["rx671"]}]
+  },
+  {
+   "id": "REQ-04",
+   "class": "FUNC/OP",
+   "title": "MQTT で AWS IoT Core に接続し、購読と publish をする",
+   "basis": ["aws-mqtt:MQTT Connect・Subscribe・Publish"],
+   "checks": [
+    {"id": "REQ-04-1", "title": "MQTT で接続する", "tests": ["*:mqtt"]},
+    {
+     "id": "REQ-04-2",
+     "title": "topic を購読する",
+     "tests": ["rx72n:*:mqtt", "rx65n:*:mqtt"],
+     "issue": "315",
+     "note": "RX671 の試験用のアプリは購読しない"
+    },
+    {
+     "id": "REQ-04-3",
+     "title": "publish する",
+     "tests": ["rx72n:*:mqtt", "rx65n:*:mqtt", "rx671:sw:*:mqtt"],
+     "issue": "315",
+     "note": "AWS に届いたことは見ない"
+    },
+    {"id": "REQ-04-4", "title": "届いた publish を受け取る", "tests": ["rx72n:*:mqtt"], "issue": "315", "note": "受け取った内容は見ない"}
+   ]
+  },
+  {
+   "id": "REQ-05",
+   "class": "FUNC/OP",
+   "title": "OTA で新しい版のファームウェアを受け取り、その版で起動する",
+   "basis": ["etsi:5.3-1", "jcstar:S1.1-06", "ota-guide:OTAE2EGreaterVersion"],
+   "checks": [
+    {"id": "REQ-05-1", "title": "更新の指示を受け取る", "tests": ["*:ota"]},
+    {"id": "REQ-05-2", "title": "ファームウェアを受信して書き込む", "tests": ["*:ota"]},
+    {"id": "REQ-05-3", "title": "新しい版で起動する", "tests": ["*:ota"]},
+    {"id": "REQ-05-4", "title": "更新を確定する", "tests": ["*:ota"]}
+   ]
+  },
+  {
+   "id": "REQ-06",
+   "class": "FUNC/OP",
+   "title": "Fleet Provisioning で証明書と thing の名前を受け取り、その証明書で接続し直す",
+   "basis": ["aws-fleet"],
+   "checks": [
+    {"id": "REQ-06-1", "title": "申請用の証明書で接続する", "tests": ["*:fleet"]},
+    {"id": "REQ-06-2", "title": "新しい証明書と thing の名前を受け取る", "tests": ["*:fleet"], "note": "AWS に登録された内容は見ない"},
+    {"id": "REQ-06-3", "title": "受け取った証明書で接続し直す", "tests": ["*:fleet"]}
+   ]
+  },
+  {
+   "id": "REQ-12",
+   "class": "FUNC/OP",
+   "title": "証明書・鍵・接続先を、基板に設定できる",
+   "basis": ["readme", "etsi:5.4-3"],
+   "checks": [{"id": "REQ-12-1", "title": "設定した値で AWS IoT Core に接続する", "tests": ["*:mqtt"]}]
+  },
+  {
+   "id": "REQ-34",
+   "class": "FUNC/DISP",
+   "title": "動作しているファームウェアの版と、起動の状況を表示する",
+   "basis": ["readme"],
+   "checks": [
+    {"id": "REQ-34-1", "title": "ファームウェアの版を UART に出力する", "tests": ["*:ota"]},
+    {
+     "id": "REQ-34-2",
+     "title": "起動の状況を液晶に表示する",
+     "columns": ["rx72n"],
+     "configurations": [],
+     "issue": "315",
+     "note": "液晶があるのは RX72N だけ"
+    }
+   ]
+  },
+  {
+   "id": "REQ-09",
+   "class": "FUNC/LIMIT",
+   "title": "要求した TLS の版だけで接続する",
+   "basis": ["aws-transport", "etsi:5.5-1"],
+   "checks": [
+    {"id": "REQ-09-1", "title": "要求した版で接続する", "tests": ["*"]},
+    {"id": "REQ-09-2", "title": "ほかの版での接続を拒否する", "issue": "312"}
+   ]
+  },
+  {
+   "id": "REQ-10",
+   "class": "FUNC/LIMIT",
+   "title": "署名が正しくないファームウェアを使わない",
+   "basis": ["etsi:5.3-9・5.3-10・5.7-1", "jcstar:S1.1-08", "ota-guide:OTAE2EUnsignedImage・OTAE2EUntrustedCertificate"],
+   "checks": [
+    {"id": "REQ-10-1", "title": "正しい署名のファームウェアを起動する", "tests": ["*:ota"], "note": "RX72N と RX65N は、新しい版で起動したことで確認する"},
+    {"id": "REQ-10-2", "title": "OTA で受信した、不正な署名のファームウェアを拒否する", "issue": "310", "note": "RX72N だけ、過去に IDT で確認した"},
+    {
+     "id": "REQ-10-3",
+     "title": "不正な署名のファームウェアを、ブートローダが起動しない",
+     "parts": ["rx_bootloader:RXBL-RSU-002", "rx_bootloader:RXBL-HIL-002"]
+    }
+   ]
+  },
+  {
+   "id": "REQ-27",
+   "class": "FUNC/LIMIT",
+   "title": "同じ版と古い版への更新を拒否する",
+   "basis": ["ota-guide:OTAE2ESameVersion・OTAE2EPreviousVersion", "etsi:5.3-2"],
+   "checks": [
+    {"id": "REQ-27-1", "title": "同じ版を拒否する", "issue": "311", "note": "RX72N だけ、過去に IDT で確認した"},
+    {"id": "REQ-27-2", "title": "古い版を拒否する", "issue": "311"}
+   ]
+  },
+  {
+   "id": "REQ-28",
+   "class": "FUNC/LIMIT",
+   "title": "新しい版が正しく動かない時は、元の版に戻る",
+   "basis": ["ota-guide:OTAE2ERollbackIfUnableToConnectAfterUpdate・OTAE2EImageCrashed", "etsi:5.3-4A"],
+   "checks": [{"id": "REQ-28-1", "title": "接続できない版と、異常終了する版から、元の版に戻る", "issue": "311"}]
+  },
+  {
+   "id": "REQ-29",
+   "class": "FUNC/LIMIT",
+   "title": "本物と確認できないサーバに接続しない",
+   "basis": ["aws-tls:TLS Unsecure Server Cert・TLS Incorrect Subject Name", "aws-server"],
+   "checks": [
+    {"id": "REQ-29-1", "title": "ホスト名が違うサーバへの接続を中止する", "tests": ["rx72n:tsip:tls12:mqtt"], "issue": "312"},
+    {"id": "REQ-29-2", "title": "ルート CA が違うサーバへの接続を中止する", "tests": ["rx72n:tsip:tls12:mqtt"], "issue": "312"}
+   ]
+  },
+  {
+   "id": "REQ-13",
+   "class": "FUNC/LIMIT",
+   "title": "認証情報をログに出さない",
+   "basis": ["etsi:5.4-1", "aws-fleet"],
+   "checks": [
+    {"id": "REQ-13-1", "title": "Fleet Provisioning のログに出さない", "tests": ["*:fleet"], "note": "試験スクリプトが検出できる形式だけを見る"},
+    {"id": "REQ-13-2", "title": "MQTT と OTA のログに出さない", "issue": "315"}
+   ]
+  },
+  {
+   "id": "REQ-14",
+   "class": "FUNC/LIMIT",
+   "title": "TSIP の構成では、秘密鍵を平文で基板に渡さない",
+   "basis": ["etsi:5.4-1", "qualification"],
+   "checks": [
+    {
+     "id": "REQ-14-1",
+     "title": "TSIP 用に包んだ鍵だけを基板に送り、その鍵で接続する",
+     "tests": ["*:tsip:*:mqtt"],
+     "configurations": ["tsip:tls12", "tsip:tls13"],
+     "note": "試験スクリプトが平文の鍵を送らないことで確認する"
+    }
+   ]
+  },
+  {
+   "id": "REQ-07",
+   "class": "NFUNC/INTERNAL",
+   "title": "TLS をソフトウェア（Mbed TLS）で行う構成を持つ",
+   "basis": ["readme"],
+   "checks": [
+    {
+     "id": "REQ-07-1",
+     "title": "ソフトウェアの TLS で接続する",
+     "tests": ["*:sw:*:mqtt"],
+     "configurations": ["sw:tls12", "sw:tls13"]
+    }
+   ]
+  },
+  {
+   "id": "REQ-08",
+   "class": "NFUNC/INTERNAL",
+   "title": "TLS の暗号を TSIP（MCU 内蔵の暗号回路）で行う構成を持つ",
+   "basis": ["readme"],
+   "checks": [
+    {
+     "id": "REQ-08-1",
+     "title": "TSIP の TLS で接続する",
+     "tests": ["*:tsip:*:mqtt"],
+     "configurations": ["tsip:tls12", "tsip:tls13"]
+    }
+   ]
+  },
+  {
+   "id": "REQ-11",
+   "class": "NFUNC/INTERNAL",
+   "title": "2 つの面に分けて書き込み、再起動で切り替える",
+   "basis": ["ota-guide:ブートローダの要件"],
+   "checks": [{"id": "REQ-11-1", "title": "使っていない面に書き込み、切り替えて起動する", "tests": ["*:ota"]}]
+  },
+  {
+   "id": "REQ-15",
+   "class": "NFUNC/INTERNAL",
+   "title": "RX65N の Cellular は、`r_cellular` の BG96 対応版を使う",
+   "basis": ["readme"],
+   "checks": [
+    {
+     "id": "REQ-15-1",
+     "title": "`r_cellular` で通信する",
+     "tests": ["rx65n:*"],
+     "columns": ["rx65n"],
+     "note": "ドライバ単体の試験は、参照する部品の試験で行う"
+    }
+   ]
+  },
+  {
+   "id": "REQ-16",
+   "class": "NFUNC/INTERNAL",
+   "title": "FreeRTOS 202604.00-LTS-rx を土台にする",
+   "basis": ["readme"],
+   "checks": [{"id": "REQ-16-1", "title": "固定した版の部品で動作する", "tests": ["*"]}]
+  },
+  {
+   "id": "REQ-25",
+   "class": "NFUNC/INTERNAL",
+   "title": "TSIP の構成で、Maximum Fragment Length 拡張を接続ごとに無効にできる",
+   "basis": ["readme"],
+   "checks": [{"id": "REQ-25-1", "title": "無効にして接続する", "configurations": ["tsip:tls12", "tsip:tls13"], "issue": "315"}]
+  },
+  {
+   "id": "REQ-17",
+   "class": "NFUNC/INTERNAL",
+   "title": "TLS 1.3 の再開と 0-RTT を使える",
+   "basis": ["readme"],
+   "checks": [
+    {
+     "id": "REQ-17-1",
+     "title": "再開した接続と、0-RTT のデータの受理を確認する",
+     "out_of_scope": {"reason": "AWS IoT Core はセッションチケットを発行しないので、この repo の CI では確認できない"}
+    }
+   ]
+  },
+  {
+   "id": "REQ-30",
+   "class": "NFUNC/INTERNAL",
+   "title": "壊れた受信データを使わない",
+   "basis": ["etsi:5.13-1B"],
+   "checks": [{"id": "REQ-30-1", "title": "チェックサムが違うパケットを破棄する", "issue": "315", "note": "RX72N は検査していない"}]
+  },
+  {
+   "id": "REQ-21",
+   "class": "NFUNC/DIAG",
+   "title": "UART のログだけで、試験の合否を決められる",
+   "basis": ["readme"],
+   "checks": [
+    {
+     "id": "REQ-21-1",
+     "title": "ログを判定するスクリプトが、合格と不合格を正しく分ける",
+     "tests": ["CHECK"],
+     "columns": [],
+     "configurations": []
+    }
+   ]
+  },
+  {
+   "id": "REQ-22",
+   "class": "NFUNC/DIAG",
+   "title": "36 の実機試験を CI で自動実行できる",
+   "basis": ["readme"],
+   "checks": [{"id": "REQ-22-1", "title": "試験の選択と pipeline の作成が正しい", "tests": ["CHECK"], "columns": [], "configurations": []}]
+  },
+  {
+   "id": "REQ-23",
+   "class": "NFUNC/DIAG",
+   "title": "基板を同時に 1 つの試験だけが使い、AWS に作成した資源を試験の後に削除する",
+   "basis": ["readme"],
+   "checks": [{"id": "REQ-23-1", "title": "排他制御と削除の処理が正しい", "tests": ["CHECK"], "columns": [], "configurations": []}]
+  },
+  {
+   "id": "REQ-24",
+   "class": "NFUNC/DIAG",
+   "title": "IoT Device Tester（IDT）を実行できる",
+   "basis": ["qualification"],
+   "checks": [
+    {
+     "id": "REQ-24-1",
+     "title": "IDT の試験に合格する",
+     "out_of_scope": {"reason": "IDT の最新版が、使っている FreeRTOS の版に対応していない。同じ観点の試験を、この表の項目として CI に追加する"}
+    }
+   ]
+  },
+  {
+   "id": "REQ-26",
+   "class": "NFUNC/DIAG",
+   "title": "RX671 で、CPU の負荷を Tracealyzer と RTT で測定できる",
+   "basis": ["readme"],
+   "checks": [{"id": "REQ-26-1", "title": "負荷を記録できる", "out_of_scope": {"reason": "開発者が手元で使う測定の機能で、製品の動作に関わらない"}}]
+  },
+  {
+   "id": "REQ-18",
+   "class": "NFUNC/PERF",
+   "title": "通信の速度を測定できる",
+   "basis": ["readme"],
+   "checks": [
+    {
+     "id": "REQ-18-1",
+     "title": "TCP・TLS 1.2・TLS 1.3 の送信と受信の速度を測定する",
+     "tests": ["BENCH-*"],
+     "configurations": [],
+     "note": "合格の下限値は、RX671 の TSIP の 1 接続だけにある"
+    }
+   ]
+  },
+  {
+   "id": "REQ-19",
+   "class": "NFUNC/PERF",
+   "title": "OTA の時間を測定できる",
+   "basis": ["readme"],
+   "checks": [{"id": "REQ-19-1", "title": "受信と更新の確定までの時間を記録する", "issue": "315", "note": "過去に、ソフトウェアの TLS 1.2 で 1 回ずつ測定した"}]
+  },
+  {
+   "id": "REQ-20",
+   "class": "NFUNC/PERF",
+   "title": "OTA の後も、メモリに余裕がある",
+   "basis": ["readme"],
+   "checks": [
+    {
+     "id": "REQ-20-1",
+     "title": "heap と通信用のバッファの余裕が、基準の値以上である",
+     "tests": ["rx671:*:ota"],
+     "issue": "315",
+     "note": "基準の値の根拠が、文書に無い"
+    }
+   ]
+  },
+  {
+   "id": "REQ-31",
+   "class": "NFUNC/PERF",
+   "title": "通信が切れても、自動で接続し直す",
+   "basis": ["etsi:5.9-1・5.9-3", "aws-mqtt:MQTT Connect Jitter Retries"],
+   "checks": [
+    {"id": "REQ-31-1", "title": "通信路の切断から回復する", "issue": "313", "note": "既知の不具合が RX72N と RX671 にある"},
+    {"id": "REQ-31-2", "title": "サーバからの切断の後に、間隔を延ばしながら接続し直す", "issue": "313"}
+   ]
+  },
+  {
+   "id": "REQ-32",
+   "class": "NFUNC/PERF",
+   "title": "電源を切っても、設定と有効なファームウェアが残る",
+   "basis": ["etsi:5.9-2", "jcstar:S1.1-14"],
+   "checks": [
+    {"id": "REQ-32-1", "title": "設定の保存中の電源断から起動する", "issue": "314"},
+    {"id": "REQ-32-2", "title": "ファームウェアの更新中の電源断から起動する", "parts": ["rx_bootloader:RXBL-HIL-004"], "issue": "314"}
+   ]
+  },
+  {
+   "id": "REQ-33",
+   "class": "NFUNC/PERF",
+   "title": "長時間動き続ける",
+   "basis": ["aws-long"],
+   "checks": [{"id": "REQ-33-1", "title": "接続と送受信を長時間続ける", "issue": "314", "note": "今の試験は最長 25 分"}]
+  }
+ ],
+ "parts": [
+  {
+   "id": "rx_bootloader",
+   "title": "rx_bootloader",
+   "role": "署名の検証と、面の切り替え",
+   "project_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule",
+   "specification_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule/-/blob/main/docs/test-specification.md"
+  },
+  {
+   "id": "r_cellular",
+   "title": "r_cellular",
+   "role": "RX65N の Cellular のドライバ",
+   "project_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/r_cellular",
+   "specification_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test/-/blob/main/docs/test-specification.md",
+   "results_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/test/-/blob/main/docs/details/validation/all-test-results.md"
+  },
+  {
+   "id": "r_flash_rx",
+   "title": "r_flash_rx",
+   "role": "フラッシュメモリのドライバ",
+   "project_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_flash_rx/r_flash_rx"
+  },
+  {
+   "id": "rm_littlefs_rx",
+   "title": "rm_littlefs_rx",
+   "role": "設定を保存するファイルシステム",
+   "project_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/rm_littlefs_rx/rm_littlefs_rx"
+  },
+  {
+   "id": "rm_rtos_abstraction_rx",
+   "title": "rm_rtos_abstraction_rx",
+   "role": "FreeRTOS の機能を呼び出す共通の層",
+   "project_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/rm_rtos_abstraction_rx/rm_rtos_abstraction_rx"
+  },
+  {
+   "id": "r_sdio_rx",
+   "title": "r_sdio_rx",
+   "role": "RX671 の Wi-Fi モジュールとの通信のドライバ",
+   "project_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_sdio_rx/r_sdio_rx"
+  },
+  {
+   "id": "wifi-host-driver",
+   "title": "wifi-host-driver",
+   "role": "RX671 の Wi-Fi のドライバ",
+   "project_url": "https://gitlab.saffti.jp/oss/import/github/infineon/wifi-host-driver"
+  },
+  {
+   "id": "freertos-plus-tcp",
+   "title": "FreeRTOS-Plus-TCP",
+   "role": "TCP/IP の通信",
+   "project_url": "https://gitlab.saffti.jp/oss/import/github/freertos/FreeRTOS-Plus-TCP"
+  },
+  {
+   "id": "mbedtls",
+   "title": "mbedtls",
+   "role": "TLS と暗号（TSIP に対応した版を含む）",
+   "project_url": "https://gitlab.saffti.jp/oss/import/github/mbed-tls/mbedtls"
+  },
+  {
+   "id": "r_simple_graphic_rx",
+   "title": "r_simple_graphic_rx",
+   "role": "RX72N の液晶の描画",
+   "project_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_simple_graphic_rx/r_simple_graphic_rx"
+  },
+  {
+   "id": "r_simple_glcdc_config_rx",
+   "title": "r_simple_glcdc_config_rx",
+   "role": "RX72N の液晶の設定",
+   "project_url": "https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_simple_glcdc_config_rx/r_simple_glcdc_config_rx"
+  }
+ ]
+}

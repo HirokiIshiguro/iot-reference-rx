@@ -784,7 +784,7 @@ class BenchmarkTests(unittest.TestCase):
                 nested.assert_called_with(seed, verify=True)
                 self.assertEqual(commit, ready.read_text(encoding="ascii"))
 
-    def test_recursive_git_status_logs_missing_required_submodule(self):
+    def test_git_status_logs_missing_required_submodule(self):
         import os
         import shutil
         import subprocess
@@ -808,13 +808,17 @@ class BenchmarkTests(unittest.TestCase):
             env = {**os.environ, "RXCI_TEST_REPO": directory, "RXCI_TEST_HELPER": str(helper)}
             command = [pwsh, "-NoProfile", "-Command",
                        ". $env:RXCI_TEST_HELPER; Assert-RxSubmodulePins "
-                       "-Repository $env:RXCI_TEST_REPO -Recursive"]
-            missing = subprocess.run(command, env=env, text=True, capture_output=True)
-            self.assertNotEqual(0, missing.returncode)
-            self.assertIn(f"-{'a' * 40} expected", missing.stderr)
+                       "-Repository $env:RXCI_TEST_REPO"]
+            # The checkout itself is verified without -Recursive, its dependencies with it.
+            commands = (command, [*command[:-1], command[-1] + " -Recursive"])
+            for command in commands:
+                missing = subprocess.run(command, env=env, text=True, capture_output=True)
+                self.assertNotEqual(0, missing.returncode)
+                self.assertIn(f"-{'a' * 40} expected", missing.stderr)
             git("config", "submodule.checked.update", "none")
-            allowed = subprocess.run(command, env=env, text=True, capture_output=True)
-            self.assertEqual(0, allowed.returncode, allowed.stderr)
+            for command in commands:
+                allowed = subprocess.run(command, env=env, text=True, capture_output=True)
+                self.assertEqual(0, allowed.returncode, allowed.stderr)
 
     def test_221_observer_uses_the_pinned_yaml_timeout(self):
         import tempfile

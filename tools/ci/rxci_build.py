@@ -56,6 +56,7 @@ NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxc
                     "tools/ci/test_rx", "tools/ci/rxci_runner.py", "tools/ci/rxci_process.py", "tools/ci/rxci_sources.py",
                     "sbom.spdx", "tools/ci/generate_sbom.py", "tools/ci/sbom_gitlinks.json",
                     # Tools that no build calls.
+                    "tools/qc-evidence",
                     "tools/ci/check_rx72n_tsip_driver.py", "tools/ci/cleanup_rx671_fleet_runtime.py",
                     "tools/ci/compare_rx72n_e2studio_builds.py", "tools/ci/monitor_multi_tls.py",
                     "tools/ci/protect_secret_artifact.py", "tools/ci/protected_normal_bundle.py",

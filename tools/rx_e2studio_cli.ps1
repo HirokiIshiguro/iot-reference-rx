@@ -646,7 +646,7 @@ function Assert-RxSubmodulePins {
     $invalid = @(
         foreach ($row in $rows) {
             if ($row.StartsWith(' ')) { continue }
-            if ($Recursive -and $row -match '^-([0-9a-f]+) (.+)$') {
+            if ($row -match '^-([0-9a-f]+) (.+)$') {
                 # A missing gitlink has no ref description. Find the checkout
                 # that owns it and check the update mode that Git itself used.
                 $path = Join-Path $Repository $Matches[2]
