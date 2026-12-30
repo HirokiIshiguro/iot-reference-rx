@@ -37,25 +37,36 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(sum(test["board"] == board for test in tests), 12)
 
     def test_test_numbers_are_fixed_in_tests_json(self):
-        """Test numbers are IREF-<key>-<3 digits>, one per test, and never derived from the axes."""
+        """A number is IREF-<key>-<3 digits>, the same on every board, and never derived from the axes."""
         data = rxci.load_registry()
-        names = {test["name"] for test in data["tests"]}
-        self.assertEqual(set(data["ids"]), names)
+        self.assertEqual(set(data["ids"]), {test["name"].split(":", 1)[1] for test in data["tests"]})
         for test in data["tests"]:
             key = {"mqtt": "MQTT", "ota": "OTA", "fleet": "FLEET"}[test["feature"]]
-            self.assertRegex(test["id"], rf"^IREF-{key}-\d{{3}}$")
-        for feature in ("mqtt", "ota", "fleet"):
-            numbers = sorted(int(test["id"][-3:]) for test in data["tests"] if test["feature"] == feature)
-            self.assertEqual(numbers, list(range(1, 13)))
+            self.assertRegex(test["id"], rf"^IREF-{key}-\d{{3}}@{test['board'].upper()}$")
+        self.assertEqual(sorted(data["ids"].values()),
+                         sorted(f"IREF-{key}-{number:03d}" for key in ("MQTT", "OTA", "FLEET") for number in range(1, 5)))
         fixed = {test["name"]: test["id"] for test in data["tests"]}
-        self.assertEqual(fixed["rx72n:sw:tls12:mqtt"], "IREF-MQTT-001")
-        self.assertEqual(fixed["rx65n:sw:tls12:ota"], "IREF-OTA-005")
-        self.assertEqual(fixed["rx671:tsip:tls13:fleet"], "IREF-FLEET-012")
+        self.assertEqual(fixed["rx72n:sw:tls12:mqtt"], "IREF-MQTT-001@RX72N")
+        self.assertEqual(fixed["rx65n:sw:tls12:ota"], "IREF-OTA-001@RX65N")
+        self.assertEqual(fixed["rx671:tsip:tls13:fleet"], "IREF-FLEET-004@RX671")
+
+    def test_results_from_before_the_common_numbers_keep_their_place(self):
+        previous = rxci.previous_ids()
+        self.assertEqual("IREF-MQTT-001@RX72N", previous["IREF-MQTT-001"])
+        self.assertEqual("IREF-OTA-001@RX65N", previous["IREF-OTA-005"])
+        self.assertEqual("IREF-FLEET-004@RX671", previous["IREF-FLEET-012"])
+        self.assertEqual("BENCH-12@RX72N", previous["BENCH-12"])
+        self.assertEqual("BENCH-01@RX65N", previous["BENCH-13"])
+        self.assertEqual("BENCH-12@RX671", previous["BENCH-36"])
+        catalog = rxci.test_catalog(rxci.load_registry())
+        today = {item["id"] for item in catalog["tests"] + catalog["measurements"]["items"]}
+        self.assertEqual(today - {"CHECK"}, set(previous.values()))
+        self.assertFalse(today & set(previous))
 
     def test_a_test_without_a_number_stops_the_plan(self):
         path = Path(rxci.HERE / "tests.json")
         data = json.loads(path.read_text(encoding="utf-8"))
-        del data["ids"]["rx72n:sw:tls12:mqtt"]
+        del data["ids"]["sw:tls12:mqtt"]
         import tempfile
         with tempfile.TemporaryDirectory() as folder:
             copy = Path(folder) / "tests.json"

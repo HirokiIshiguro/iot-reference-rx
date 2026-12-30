@@ -2,7 +2,7 @@
 
 [[_TOC_]]
 
-この文書は、[機能仕様書](../architecture.md#2-機能と実装仕様書)の機能「Fleet Provisioning」の実装仕様書です。仕様書キーは `FLEET` で、試験は `IREF-FLEET-001`〜`IREF-FLEET-012` です（[試験仕様](../test-specification.md)）。
+この文書は、[機能仕様書](../architecture.md#2-機能と実装仕様書)の機能「Fleet Provisioning」の実装仕様書です。仕様書キーは `FLEET` で、試験は `IREF-FLEET-001`〜`IREF-FLEET-004` です（[試験仕様](../test-specification.md)）。
 
 ## 1. 決まり
 
@@ -49,9 +49,9 @@
 
 | 決まり | 確かめるテスト番号 | 試験対象外の項目 |
 |---|---|---|
-| 1〜5 | `IREF-FLEET-001`〜`012` | AWS 側に作られた thing と証明書の中身 |
-| 6 | `IREF-FLEET-001`〜`012` | 観測スクリプトが検出できる形式（JSON の key の名前など）以外は検査しない |
-| 7 | `IREF-FLEET-001`〜`012` | 観測したすべての handshake の行が要求した版である事と、行の数（RX72N・RX65N は 1 件以上、RX671 は 2 件以上）を見る。行を claim の接続と接続し直しに対応づける事は見ない |
+| 1〜5 | `IREF-FLEET-001`〜`004` | AWS 側に作られた thing と証明書の中身 |
+| 6 | `IREF-FLEET-001`〜`004` | 観測スクリプトが検出できる形式（JSON の key の名前など）以外は検査しない |
+| 7 | `IREF-FLEET-001`〜`004` | 観測したすべての handshake の行が要求した版である事と、行の数（RX72N・RX65N は 1 件以上、RX671 は 2 件以上）を見る。行を claim の接続と接続し直しに対応づける事は見ない |
 
 ## 5. 確かめていない事
 
