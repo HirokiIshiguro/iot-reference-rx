@@ -306,6 +306,8 @@ RUNNER_PREPARE = [
     "$env:TMP = $rxTemp",
     "$env:TMPDIR = $rxTemp",
 ]
+# Submodules of a board test: writing the result, and hiding secrets in the output of tools/provision_rx72n.py.
+BOARD_SUBMODULES = "tools/qc-evidence tools/provisioning"
 RUNNER_CLEAN_CHECKOUT = {"FF_ENABLE_JOB_CLEANUP": "true", "GIT_STRATEGY": "clone"}
 
 
@@ -552,7 +554,8 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
                 "tags": board["runner_tags"],
                 "resource_group": board["resource_group"],
                 "needs": [{"job": f"build {variant}", "artifacts": True} for variant in build_variants(test, registry)],
-                "variables": {"GIT_STRATEGY": "fetch", **rxci_results.CHECKOUT},
+                "variables": {"GIT_STRATEGY": "fetch", **rxci_results.CHECKOUT,
+                              "GIT_SUBMODULE_PATHS": BOARD_SUBMODULES},
                 "script": [f"python3 {TOOL} test {test['name']} --out out --log-dir out/logs"],
                 # Runs also after a cancelled or timed-out script: parks the board and deletes AWS resources.
                 "after_script": [f"python3 {TOOL} finish {test['name']} --log-dir out/logs",

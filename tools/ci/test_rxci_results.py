@@ -39,6 +39,11 @@ class ResultTests(unittest.TestCase):
             with self.subTest(selection=selection):
                 self.assertNotIn("collect results", self.jobs(*selection))
 
+    def test_a_board_test_checks_out_the_submodules_its_tools_import(self):
+        for board in ("rx72n", "rx65n", "rx671"):
+            variables = self.jobs("full", "", 1)[f"{board}:sw:tls12:mqtt"]["variables"]
+            self.assertEqual("tools/qc-evidence tools/provisioning", variables["GIT_SUBMODULE_PATHS"])
+
     def test_the_cleanup_of_a_board_comes_before_its_result(self):
         finish, result = self.jobs("full", "", 1)["rx671:tsip:tls13:mqtt"]["after_script"]
         self.assertIn("rxci.py finish rx671:tsip:tls13:mqtt", finish)
