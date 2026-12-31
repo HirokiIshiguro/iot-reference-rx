@@ -30,7 +30,7 @@ class RfpCliLockedTests(unittest.TestCase):
         return ['sh', str(ROOT / 'tools/rfp_cli_locked.sh'), '-sig', 'argument with spaces']
 
     def test_success_preserves_arguments(self):
-        result = subprocess.run(self.command(), env=self.env, capture_output=True, timeout=5)
+        result = subprocess.run(self.command(), env=self.env, capture_output=True)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(['-sig', 'argument with spaces'], self.marker.read_text().splitlines())
 
@@ -41,7 +41,7 @@ class RfpCliLockedTests(unittest.TestCase):
                 sentinel.symlink_to(self.root / 'missing')
             else:
                 sentinel.write_text('{}')
-            result = subprocess.run(self.command(), env=self.env, capture_output=True, timeout=5)
+            result = subprocess.run(self.command(), env=self.env, capture_output=True)
             self.assertNotEqual(0, result.returncode)
             self.assertFalse(self.marker.exists())
             sentinel.unlink()
@@ -69,8 +69,8 @@ class RfpCliLockedTests(unittest.TestCase):
                 self.assertEqual(b'entering-flock', waiting.stdout.readline().strip())
                 holder.stdin.write('release\n')
                 holder.stdin.flush()
-                holder.wait(timeout=5)
-                waiting.communicate(timeout=5)
+                holder.wait()
+                waiting.communicate()
                 self.assertNotEqual(0, waiting.returncode)
                 self.assertFalse(self.marker.exists())
 

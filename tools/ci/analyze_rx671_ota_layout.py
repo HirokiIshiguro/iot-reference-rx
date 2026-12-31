@@ -21,6 +21,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Iterable
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from release_number import release_number  # noqa: E402
+
 
 ADDRESS_SPACE_END = 1 << 32
 RESOURCE_SIZE_MACROS = {
@@ -1310,7 +1313,7 @@ def _rsu_image_gate(
 
     descriptor = image[FWUP_HEADER_SIZE:FWUP_APPLICATION_OFFSET]
     sequence, app_start, app_end, reset_address, hardware_id = struct.unpack_from("<IIIII", descriptor)
-    if (sequence != 1 or app_start != FWUP_APPLICATION_START or
+    if (sequence != release_number(expected_version) or app_start != FWUP_APPLICATION_START or
             app_end != FWUP_AREA_START + FWUP_AREA_SIZE - 1 or
             reset_address != app_end - 3 or hardware_id != 9):
         errors.append("legacy descriptor sequence/start/end/reset/hardware ID不一致")

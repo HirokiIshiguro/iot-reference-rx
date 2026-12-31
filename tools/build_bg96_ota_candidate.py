@@ -10,6 +10,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
+try:
+    from .release_number import release_number
+except ImportError:     # run as a script
+    from release_number import release_number
+
 # What tools/build_rx_e2studio_project.ps1 prints about e2 studio, and which of these lines are only progress.
 WRAPPER_LINES = ("e2studio-cli ", "e2 studio metadata restoration failed: ")
 WRAPPER_PROGRESS = ("e2studio-cli waits: ", "e2studio-cli waited ", "e2studio-cli headless import/build; output: ")
@@ -352,7 +357,9 @@ def main() -> int:
         if not app_abs.exists():
             raise RuntimeError(f"{app_project_name}.abs was not generated: {app_abs}")
 
-        run(["python", str(rsu_tool), "--mot", str(app_mot), "--key", str(signing_key), "--output", str(full_rsu)], repo_root)
+        release = str(release_number(version_text))
+        run(["python", str(rsu_tool), "--mot", str(app_mot), "--key", str(signing_key), "--sequence", release,
+             "--output", str(full_rsu)], repo_root)
         run(
             [
                 "python",
@@ -361,6 +368,8 @@ def main() -> int:
                 str(app_mot),
                 "--key",
                 str(signing_key),
+                "--sequence",
+                release,
                 "--output",
                 str(ota_payload),
                 "--format",

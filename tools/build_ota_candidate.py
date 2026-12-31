@@ -16,6 +16,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+try:
+    from .release_number import release_number
+except ImportError:     # run as a script
+    from release_number import release_number
+
 
 def run(cmd, cwd):
     print(f"+ {' '.join(cmd)}")
@@ -173,6 +178,8 @@ def main():
                 str(output_prefix.with_suffix(".rsu")),
                 "--format",
                 "rtos-ota-payload",
+                "--seq-no",
+                str(release_number(".".join(map(str, args.version)))),
             ],
             repo_root,
         )

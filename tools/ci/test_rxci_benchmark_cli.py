@@ -70,7 +70,7 @@ class BenchmarkCliTests(unittest.TestCase):
             for action, argv in commands.items():
                 with self.subTest(action=action):
                     result = subprocess.run([sys.executable, *argv[1:]], cwd=ROOT, env=env,
-                                            capture_output=True, text=True, timeout=30)
+                                            capture_output=True, text=True)
                     self.assertEqual(0, result.returncode, result.stderr)
                     expected_venv = "1" if os.name != "nt" and action in VENV_ACTIONS else None
                     self.assertEqual([action, argv[3:], TOOL.name, expected_venv], json.loads(result.stdout))

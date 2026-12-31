@@ -23,6 +23,9 @@ try:
 except ImportError:
     from targets import DEFAULT_TARGET, get_target, target_fingerprint
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from release_number import project_version, release_number  # noqa: E402
+
 PAYLOAD = "artifacts/idt/build_transport/rx72n_idt_ota_payload.bin"
 TRUSTED_CERT = "ota-signer-cert.pem"
 SIGNING_KEY = "ota-signer-private.pem"
@@ -298,6 +301,16 @@ def packaging_manifest(source, target, *, allow_legacy=False):
     return output, manifest, mot
 
 
+def image_release(value, target=None):
+    """Release number of the built application. Only OTAE2E selects a version; other groups keep the project's."""
+    target = selected_target(target)
+    source, _ = runtime_source(value)
+    _, manifest, _ = packaging_manifest(source, target)
+    version = manifest.get("application_version")
+    return release_number(".".join(str(version[name]) for name in ("MAJOR", "MINOR", "BUILD")) if version
+                          else project_version(source / target["application_project"]))
+
+
 def validate_packaging(value, target=None):
     target = selected_target(target)
     source, _ = runtime_source(value)
@@ -346,7 +359,7 @@ def rx671_transfer_payload(rsu, key):
     if struct.unpack_from("<III", rsu, 0x12C) != (0, 0xFFFFFFFF, 0xFFFFFFFF):
         raise RuntimeError("RX671 OTA RSU must preserve application-owned Data Flash")
     payload = rsu[0x200:]
-    if struct.unpack_from("<IIIII", payload) != (1, 0xFFF00300, 0xFFFBFFFF, 0xFFFBFFFC, 9):
+    if struct.unpack_from("<IIII", payload, 4) != (0xFFF00300, 0xFFFBFFFF, 0xFFFBFFFC, 9):
         raise RuntimeError("RX671 OTA RSU has an unexpected application descriptor")
     raw_signature = rsu[0x2C:0x6C]
     der_signature = utils.encode_dss_signature(int.from_bytes(raw_signature[:32], "big"),
@@ -379,7 +392,8 @@ def build_payload(value, target=None):
                              signer_header.read_text(encoding="utf-8"), re.MULTILINE)
     if len(identifiers) != 1 or identifiers[0] != manifest.get("image_id"):
         raise RuntimeError("OTA image identity differs from the completed build manifest")
-    command = [sys.executable, str(source / target["packager"]), "--mot", str(mot), "--key", str(key)]
+    command = [sys.executable, str(source / target["packager"]), "--mot", str(mot), "--key", str(key),
+               "--sequence", str(release_number(version))]
     if target["prm"]:
         command += ["--prm", str(source / target["prm"])]
     if target["id"] == "rx671-wifi":
@@ -411,12 +425,16 @@ def build_payload(value, target=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "payload", "validate-packaging", "record-packaging", "stack-metadata"))
+    parser.add_argument("action", choices=("prepare", "payload", "validate-packaging", "record-packaging", "stack-metadata",
+                                           "release"))
     parser.add_argument("source")
     parser.add_argument("--target")
     args = parser.parse_args()
     if args.action == "stack-metadata":
         print(json.dumps(source_stack_metadata(args.source, args.target), sort_keys=True))
+        return
+    if args.action == "release":
+        print(image_release(args.source, args.target))
         return
     {"prepare": prepare_source, "payload": build_payload, "validate-packaging": validate_packaging,
      "record-packaging": record_packaging}[args.action](args.source, target=args.target)

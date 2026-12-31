@@ -827,7 +827,7 @@ def command_check(args: argparse.Namespace) -> int:
 
 FEATURES = {"mqtt": "MQTT で AWS IoT Core に接続し、送受信する", "ota": "OTA で新しい版に更新する",
             "fleet": "Fleet Provisioning で証明書を受け取り、接続し直す",
-            "ota-reject": "OTA で受信した、不正な署名の更新を拒否する"}
+            "ota-reject": "OTA で受信した、署名の不正な更新と、同じ版・古い版の更新を拒否する"}
 
 
 MEASUREMENTS = tuple(itertools.product(("TCP", "TLS 1.2", "TLS 1.3"), ("送信", "受信"), ("1", "2")))

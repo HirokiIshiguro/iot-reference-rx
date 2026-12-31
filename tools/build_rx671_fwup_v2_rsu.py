@@ -290,10 +290,10 @@ def build_image(
     return image
 
 
-def build_from_files(mot_path: Path, key_path: Path) -> bytes:
+def build_from_files(mot_path: Path, key_path: Path, sequence: int = 1) -> bytes:
     payload = parse_application_mot(Path(mot_path))
     private_key = load_p256_private_key(Path(key_path))
-    return build_image(payload, private_key)
+    return build_image(payload, private_key, sequence)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -310,13 +310,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--output", required=True, type=Path, help="Output signed legacy contiguous RSU"
     )
+    parser.add_argument("--sequence", required=True, type=int, help="Release number (tools/release_number.py)")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
-        image = build_from_files(args.mot, args.key)
+        image = build_from_files(args.mot, args.key, args.sequence)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_bytes(image)
     except (OSError, RuntimeError, ValueError) as exc:
@@ -326,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"  size={len(image)} bytes, application="
         f"0x{APPLICATION_START:08X}-0x{APPLICATION_END:08X}, "
-        "format=legacy-full-rsu, sequence=1, dataflash=disabled"
+        f"format=legacy-full-rsu, sequence={args.sequence}, dataflash=disabled"
     )
     return 0
 

@@ -365,11 +365,12 @@ class OtaSupportTests(unittest.TestCase):
                 with patch.object(ota_support.subprocess, "run", side_effect=convert), \
                         contextlib.redirect_stdout(io.StringIO()):
                     ota_support.build_payload(source, target)
+                    self.assertEqual(0x00090003, ota_support.image_release(source, target))
                 payload = source / ota_support.payload_relative_path(target)
                 image = payload.read_bytes()
                 app_size = 0xFFFC0000 - app_start
                 self.assertEqual(struct.unpack_from("<IIIII", image),
-                                 (1, app_start, app_start + app_size - 1,
+                                 (0x00090003, app_start, app_start + app_size - 1,
                                   app_start + app_size - 4, 9))
                 self.assertEqual(len(image), 0x100 + app_size)
                 self.assertEqual(image[0x100:0x104], b"\x12\x34\x56\x78")

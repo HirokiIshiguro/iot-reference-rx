@@ -559,7 +559,10 @@ class Rx671OtaTransaction:
 
 
 class Rx671RejectionTransaction(Rx671OtaTransaction):
-    """Install the baseline, then observe that the device rejects the updates (tools/test_ota_rejection.py)."""
+    """Install the running version, then observe that the device rejects the updates (tools/test_ota_rejection.py).
+
+    --baseline-version is the running version here, and --candidate-version the older one that must not start.
+    """
 
     def __init__(self, args: argparse.Namespace):
         super().__init__(args)
@@ -614,7 +617,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--baseline-version", default="0.1.0")
     parser.add_argument("--candidate-version", default="0.1.1")
     parser.add_argument("--expect-rejection", action="store_true",
-                        help="The updates have no valid signature: the device must reject them and keep the baseline")
+                        help="The device must reject every update and keep the baseline")
     parser.add_argument(
         "--require-tls-version",
         choices=("TLSv1.2", "TLSv1.3"),

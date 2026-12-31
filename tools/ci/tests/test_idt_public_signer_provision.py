@@ -127,7 +127,7 @@ class Fixture:
                         packager = controller._tools_module("create_bg96_rsu")
                         with patch.object(packager.sys if hasattr(packager,"sys") else __import__("sys"), "argv",
                                 ["create_bg96_rsu.py", "--mot", str(mot), "--key", str(synthetic_key),
-                                 "--output", str(self.files["idt_transport.rsu"])]):
+                                 "--sequence", "1", "--output", str(self.files["idt_transport.rsu"])]):
                             packager.main()
             finally:
                 synthetic_key.unlink()

@@ -89,11 +89,11 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 |---|---:|---:|---:|---:|---:|
 | 機能: 操作と結果 | 15 | 0 | 0 | 0 | 0 |
 | 機能: 表示 | 1 | 0 | 0 | 1 | 0 |
-| 機能: 安全の制約 | 7 | 1 | 1 | 4 | 0 |
+| 機能: 安全の制約 | 9 | 1 | 1 | 2 | 0 |
 | 非機能: 内部処理 | 5 | 0 | 0 | 2 | 1 |
 | 非機能: 診断 | 3 | 0 | 0 | 0 | 2 |
 | 非機能: 性能と信頼性 | 3 | 0 | 1 | 4 | 0 |
-| 合計 | 34 | 1 | 2 | 11 | 3 |
+| 合計 | 36 | 1 | 2 | 9 | 3 |
 
 <!-- coverage:summary:end -->
 
@@ -123,8 +123,8 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 | `REQ-10-1` | 正しい署名のファームウェアを起動する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 | RX72N と RX65N は、新しい版で起動したことで確認する |
 | `REQ-10-2` | OTA で受信した、不正な署名のファームウェアを拒否する | 2 / 2 | 2 / 2 | 2 / 2 | ✓ 全構成で確認 | 署名の検証は TLS の版に関係しないので、software と TSIP の 1 構成ずつで確認する |
 | `REQ-10-3` | 不正な署名のファームウェアを、ブートローダが起動しない | – | – | – | ◇ 部品の試験 | 部品の試験: `RXBL-RSU-002`、`RXBL-HIL-002` |
-| `REQ-27-1` | 同じ版を拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | RX72N だけ、過去に IDT で確認した。試験の追加: [#311](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/311) |
-| `REQ-27-2` | 古い版を拒否する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#311](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/311) |
+| `REQ-27-1` | 同じ版を拒否する | 2 / 2 | 2 / 2 | 2 / 2 | ✓ 全構成で確認 |  |
+| `REQ-27-2` | 古い版を拒否する | 2 / 2 | 2 / 2 | 2 / 2 | ✓ 全構成で確認 |  |
 | `REQ-28-1` | 接続できない版と、異常終了する版から、元の版に戻る | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#311](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/311) |
 | `REQ-29-1` | ホスト名が違うサーバへの接続を中止する | 4 / 4 | 2 / 4 | 4 / 4 | △ 一部の構成だけ | RX65N の TLS 1.3 は、携帯網から試験用のサーバに届かないので確認できない。試験の追加: [#312](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/312) |
 | `REQ-29-2` | ルート CA が違うサーバへの接続を中止する | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 |  |
@@ -207,7 +207,7 @@ CI の `check` job は、次のどれかがあると失敗します。
 | TSIP・TLS 1.2 | `tsip:tls12` | `IREF-MQTT-003` | `IREF-OTA-003` | `IREF-FLEET-003` |
 | TSIP・TLS 1.3 | `tsip:tls13` | `IREF-MQTT-004` | `IREF-OTA-004` | `IREF-FLEET-004` |
 
-不正な署名の更新を拒否する試験（`ota-reject`）は、`sw:tls12` が `IREF-OTA-013`、`tsip:tls13` が `IREF-OTA-014` です。署名の検証は TLS の版に関係しないので、software と TSIP の 1 構成ずつで行います。
+署名の不正な更新と、同じ版・古い版の更新を拒否する試験（`ota-reject`）は、`sw:tls12` が `IREF-OTA-013`、`tsip:tls13` が `IREF-OTA-014` です。署名と版の確認は TLS の版に関係しないので、software と TSIP の 1 構成ずつで行います。
 
 `smoke` では、`IREF-MQTT-001` を 3 基板で実行します。
 
@@ -220,10 +220,10 @@ CI の `check` job は、次のどれかがあると失敗します。
 | `IREF-MQTT-001`〜`004` | RX72N | Ethernet から AWS IoT Core へ接続し、topic を購読して publish し、届いた publish を受け取る | 4 つの行（IP Address・購読・publish・受信）がそろう。最後に、本物と確認できないサーバへの接続を中止する（[M1](#m1-rx72n-の-mqtt)・[M4](#m4-本物と確認できないサーバへの接続の中止)） | エラーの行 | `mqtt_rx72n` |
 | `IREF-MQTT-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT Core へ接続し、topic を購読して publish し、届いた publish を受け取る | 購読・publish・受信の行がある。最後に、本物と確認できないサーバへの接続を中止する（[M2](#m2-rx65n-の-mqtt)・[M4](#m4-本物と確認できないサーバへの接続の中止)） | — | `mqtt_rx65n` |
 | `IREF-MQTT-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から AWS IoT Core へ接続し、topic を購読して publish し、届いた publish を受け取る | Wi-Fi の join、network、MQTT の接続、購読・publish・受信の行がそろう。最後に、本物と確認できないサーバへの接続を中止する（[M3](#m3-rx671-の-mqtt)・[M4](#m4-本物と確認できないサーバへの接続の中止)） | — | `mqtt_rx671` |
-| `IREF-OTA-001`〜`004` | RX72N | Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する（[O1](#o1-rx72n-の-ota)） | 同じ版・古い版の image を拒む事。AWS 側の job の状態 | `ota_rx72n` |
-| `IREF-OTA-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | 5 つの印と受理の印があり、更新後の版 0.9.99 で起動し、O2 に挙げた致命のエラー文字列が無い（再試行の対象の `Cellular init failed`・`Cellular Open Failed` は除く）（[O2](#o2-rx65n-の-ota)） | 同じ版・古い版の image を拒む事。AWS 側の job の状態。更新後の資源の余裕 | `ota_rx65n` |
-| `IREF-OTA-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | boot loader の印、OTA の判定（共通）と完了の印、更新前後の handshake、更新後の資源の余裕の閾値を満たし、版 0.1.1 で起動する（[O3](#o3-rx671-の-ota)） | 同じ版・古い版の image を拒む事。AWS 側の job の状態 | `ota_rx671` |
-| `IREF-OTA-013`・`014` | RX72N・RX65N・RX671 | 署名の無い更新と、登録していない鍵で署名した更新を拒否し、元の版で動き続ける | 2 つの更新の失敗を UART と AWS に出力し、新しい版を起動しない。ブートローダも候補を拒否し、元の版で AWS IoT Core に接続し直す（[O4](#o4-不正な署名の更新の拒否)） | 破損した本体の拒否（ブートローダの試験で確認する） | `ota_rx72n`・`ota_rx65n`・`ota_rx671` |
+| `IREF-OTA-001`〜`004` | RX72N | Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する（[O1](#o1-rx72n-の-ota)） | AWS 側の job の状態 | `ota_rx72n` |
+| `IREF-OTA-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | 5 つの印と受理の印があり、更新後の版 0.9.99 で起動し、O2 に挙げた致命のエラー文字列が無い（再試行の対象の `Cellular init failed`・`Cellular Open Failed` は除く）（[O2](#o2-rx65n-の-ota)） | AWS 側の job の状態。更新後の資源の余裕 | `ota_rx65n` |
+| `IREF-OTA-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | boot loader の印、OTA の判定（共通）と完了の印、更新前後の handshake、更新後の資源の余裕の閾値を満たし、版 0.1.1 で起動する（[O3](#o3-rx671-の-ota)） | AWS 側の job の状態 | `ota_rx671` |
+| `IREF-OTA-013`・`014` | RX72N・RX65N・RX671 | 署名の無い更新、登録していない鍵で署名した更新、同じ版の更新、古い版の更新を拒否し、元の版で動き続ける | 4 つの更新の失敗を UART と AWS に出力し、元の版だけが起動する（[O4](#o4-不正な更新の拒否)） | — | `ota_rx72n`・`ota_rx65n`・`ota_rx671` |
 | `IREF-FLEET-001`〜`004` | RX72N | Ethernet から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない（[F1](#f1-rx72n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx72n` |
 | `IREF-FLEET-001`〜`004` | RX65N | Cellular（BG96）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない（[F2](#f2-rx65n-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx65n` |
 | `IREF-FLEET-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から Fleet Provisioning を行い、証明書と thing の名前を受け取り、その証明書で接続し直す | 5 つの印がそろい、機密の payload が UART に出ない。handshake の行が 2 件以上（[F3](#f3-rx671-の-fleet-provisioning)） | AWS 側に作られた thing と証明書の中身。template の異常などの異常系 | `fleet_rx671` |
@@ -406,23 +406,30 @@ CI の `check` job は、次のどれかがあると失敗します。
 - 不合格: 上のどれかを満たさない。boot loader の `fatal error occurred.`・`not found; refusing to boot.`・`integrity check...NG`・`Code flash is completely broken.`・`RX671 OTA fatal:` が出る。
 - 後処理: 全消去（data flash に Wi-Fi のパスフレーズと鍵が残るため）。OTA の更新・job・ファイルを削除し、この job が作った thing（名前が `rxci-p<pipeline>-j<job>` で始まる）も削除する。
 
-#### O4. 不正な署名の更新の拒否
+#### O4. 不正な更新の拒否
 
-3 基板で同じ判定です（`<基板>:sw:tls12:ota-reject`・`<基板>:tsip:tls13:ota-reject`）。書き込みと設定は O1〜O3 と同じで、AWS に置く更新だけが違います。
+3 基板で同じ判定です（`<基板>:sw:tls12:ota-reject`・`<基板>:tsip:tls13:ota-reject`）。設定は O1〜O3 と同じです。基板には、O1〜O3 で更新用に使う新しい版を最初から書き込みます。O1〜O3 で最初に書き込む版が、この試験では古い版になります。
 
-- 更新: 通常の OTA の試験と同じ更新用のファームウェアで、2 つの更新を作る。1 つ目には署名が無い。2 つ目は、試験のたびに作る鍵で署名する。基板にはその鍵を登録しない。
-- 観測: [`tools/test_ota_rejection.py`](../tools/test_ota_rejection.py) が、最大 900 秒、UART を読みます。RX671 では、基準のアプリを書いた後に [`tools/test_rx671_ota.py`](../tools/test_rx671_ota.py) が同じ判定をします。
+- 更新: 次の 4 つを、この順に送る。
+
+| 更新 | イメージの版 | 署名 | 拒否する理由 |
+|---|---|---|---|
+| 1 | 実行中と同じ | 無い | 署名が無い |
+| 2 | 実行中と同じ | 試験のたびに作る鍵（基板に登録しない） | 署名が合わない |
+| 3 | 実行中と同じ | 正しい | 同じ版 |
+| 4 | 実行中より古い | 正しい | 古い版 |
+
+- 観測: [`tools/test_ota_rejection.py`](../tools/test_ota_rejection.py) が、最大 1,500 秒、UART を読みます。RX671 では、アプリを書いた後に [`tools/test_rx671_ota.py`](../tools/test_rx671_ota.py) が同じ判定をします。
 - 合格: 次の行が、この順序で出る。
-  1. 元の版の `Application version`
-  2. `Failed to parse the job document!` と `OTA is failed!`（署名の無い更新の拒否）
-  3. `Received OTA Job.`・`Close file event Received`（リセットせずに、次の更新を受信する）
-  4. `signature verification failed` と `OTA is failed!`（登録していない鍵の拒否）
-  5. `RX secure boot program`・`integrity check...NG`（再起動と、ブートローダによる拒否。この後の `integrity check...OK` は、元の版を検証した結果）
-  6. 元の版の `Application version` と `No pending jobs.`（元の版での再接続）
-- 合格: `signature verification passed`・`Activate Image event Received`、更新用の版の起動が無い。
-- 合格: `Failed to parse the job document!` から 2 回目の `OTA is failed!` までの間に、再起動を示す `RX secure boot program` と `Application version` が無い。
-- 合格: AWS IoT で、2 つの job の実行状態がどちらも `FAILED` である。
-- 合格: TLS の接続が 2 回以上あり、どれも要求した版である。
+  1. 実行中の版の `Application version`
+  2. 更新 1: `Failed to parse the job document!` と `OTA is failed!`
+  3. 更新 2〜4 のそれぞれ: `Received OTA Job.`・`Close file event Received`、アプリが拒否した理由、`OTA is failed!`、`RX secure boot program`・`integrity check...NG`（再起動と、ブートローダによる拒否）、実行中の版の `Application version`
+  4. `No pending jobs.`（実行中の版での再接続）
+- 合格: アプリが拒否した理由は、更新 2 が `signature verification failed`、更新 3 と 4 が `The received release <受け取った番号> is not newer than the running release <実行中の番号>` である。更新 3 では 2 つの番号が同じで、更新 4 では違う。
+- 合格: `Activate Image event Received` と、実行中と違う版の起動が無い。更新 2 を拒否するまでに `signature verification passed` が無い。
+- 合格: 更新 1 の拒否から更新 2 の `OTA is failed!` までの間に、再起動を示す `RX secure boot program` と `Application version` が無い。
+- 合格: AWS IoT で、4 つの job の実行状態がどれも `FAILED` である。
+- 合格: TLS の接続が 4 回以上あり、どれも要求した版である。
 
 ### OTA の判定（共通）
 
@@ -467,8 +474,8 @@ UART の出力行と試験スクリプトの終了コード だけで合否を�
 | IoT Device Tester（IDT） | CI では実行しません（[README](../README.md)、[IDT 検証](details/idt/idt-validation.md)）。`rxci_board.py` は、基板の UART と書き込み器の設定を `tools/idt/targets.json` から読むだけです |
 | TLS 1.3 の再開（resumption）と 0-RTT | CI は確かめません。確かめる試験スクリプトは、古い CI と一緒に外したので、今はこの repo に有りません。以前の確認の記録は [README](../README.md) と[検証証跡](details/validation/validation-evidence.md) |
 | 複数の TLS 接続の demo の合否 | 上の「試験で判定しない項目」 |
-| OTA で古い版・同じ版を受け取った時の拒否と rollback | 更新用のファームウェアは、基準より高い版だけです。`rollback` の文字列は、失敗の印として扱います |
-| Fleet の template の異常など、異常系の試験 | 正常に完了する流れだけです。例外は、不正な署名の更新の拒否（[O4](#o4-不正な署名の更新の拒否)）と、証明書を検証できないサーバへの接続の中止です。後者は、3 基板の MQTT の試験で確認します（[M4](#m4-本物と確認できないサーバへの接続の中止)） |
+| OTA の後に起動できない版からの rollback | 今のブートローダは、新しい版を起動する前に元の版を消去するので、戻れない。`rollback` の文字列は、失敗の印として扱います |
+| Fleet の template の異常など、異常系の試験 | 正常に完了する流れだけです。例外は、不正な更新の拒否（[O4](#o4-不正な更新の拒否)）と、証明書を検証できないサーバへの接続の中止です。後者は、3 基板の MQTT の試験で確認します（[M4](#m4-本物と確認できないサーバへの接続の中止)） |
 | TLS の版の指定と食い違う接続の拒否 | 見るのは、要求した版で handshake が成功した事です |
 | RX65N の Cellular のドライバ単体の試験 | この CI では、MQTT・Fleet・OTA と通信速度の測定に Cellular を使います |
 | 電源断 | 基板のリセットは、書き込み器（`rfp-cli`）の操作です。電源の入り切りはしません |

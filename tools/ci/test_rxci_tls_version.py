@@ -52,6 +52,7 @@ def commands_of(test: dict, registry: dict) -> list[list[str]]:
          mock.patch.object(rxci_board, "erase_application"), \
          mock.patch.object(rxci_board, "refuse_unverified_server_rx671"), \
          mock.patch.object(rxci_board, "cleanup_ota"), mock.patch.object(rxci_board, "require_failed_jobs"), \
+         mock.patch.object(rxci_board, "rejection_images", return_value=(Path("running"), Path("older"), "0.0.1")), \
          mock.patch.object(rxci_board, "create_rejected_updates"), mock.patch.object(rxci_board, "provision_tsip_keys"), \
          mock.patch.object(rxci_board, "rx671_programmer", return_value=[]), \
          mock.patch.object(rxci, "aws_session", return_value=object()), \
@@ -128,6 +129,7 @@ class EndpointTests(unittest.TestCase):
                      mock.patch.object(rxci_build, "workspace", return_value=root / "work"), \
                      mock.patch.object(rxci_build, "image_key", return_value=b"key"), \
                      mock.patch.object(rxci_build, "run", side_effect=run), \
+                     mock.patch.object(rxci_build, "application_release", return_value=0x00010000), \
                      mock.patch.object(rxci_build, "encrypt_file"), mock.patch.object(rxci_build.subprocess, "run"), \
                      mock.patch("sys.stdout", new_callable=io.StringIO):
                     rxci_build.build_rx671_app(data, "software", tls, "fleet", root / "out")

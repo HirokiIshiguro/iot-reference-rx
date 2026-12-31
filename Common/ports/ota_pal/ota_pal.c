@@ -128,13 +128,13 @@ static BaseType_t prvWriteFlashBlocking(uint32_t destAddr,
 static BaseType_t prvWriteImageHeader(AfrOtaJobDocumentFields_t * pFileContext,
                                       const uint8_t * pRawSignature);
 static OtaPalStatus_t prvVerifyReceivedPayload(AfrOtaJobDocumentFields_t * pFileContext);
+static BaseType_t prvReceivedReleaseIsNewer(void);
 static uint8_t * prvGetSignerCert(uint32_t * pulSignerCertSize);
 static BaseType_t prvPersistImageState(OtaImageState_t eState);
 static OtaImageState_t prvLoadPersistedImageState(void);
 static const char * prvImageStateToString(OtaImageState_t eState);
 static OtaImageState_t prvImageStateFromString(const char * pcState);
 static void prvResetDevice(void);
-static BaseType_t prvActivateBank(void);
 
 OtaPalJobDocProcessingResult_t otaPal_CreateFileForRx(AfrOtaJobDocumentFields_t * const pFileContext)
 {
@@ -283,6 +283,10 @@ OtaPalStatus_t otaPal_CloseFile(AfrOtaJobDocumentFields_t * const pFileContext)
     }
 
     eResult = prvVerifyReceivedPayload(pFileContext);
+    if ((OtaPalSuccess == eResult) && (pdTRUE != prvReceivedReleaseIsNewer()))
+    {
+        eResult = OtaPalReleaseNotNewer;
+    }
     OtaImageState = (OtaPalSuccess == eResult) ? OtaImageStateTesting : OtaImageStateRejected;
     (void) prvPersistImageState(OtaImageState);
     pFileContext->fileId = 0U;
@@ -317,11 +321,9 @@ OtaPalStatus_t otaPal_ActivateNewImage(AfrOtaJobDocumentFields_t * const pFileCo
         return OtaPalActivateFailed;
     }
 
-    if (pdTRUE != prvActivateBank())
-    {
-        return OtaPalActivateFailed;
-    }
-
+    /* The image is in the buffer area and marked TESTING. The boot loader checks its signature and release number
+     * there, and swaps the banks only when both are right. */
+    R_BSP_SoftwareDelay(5000U, BSP_DELAY_MILLISECS);
     prvResetDevice();
     return OtaPalSuccess;
 }
@@ -713,6 +715,23 @@ static OtaPalStatus_t prvVerifyReceivedPayload(AfrOtaJobDocumentFields_t * pFile
     return OtaPalSuccess;
 }
 
+/* The boot loader compares the same two numbers again before it starts the image. */
+static BaseType_t prvReceivedReleaseIsNewer(void)
+{
+    const OtaRsuHeader_t * pRunning = (const OtaRsuHeader_t *)RX_OTA_CFG_MAIN_AREA_ADDR_L;
+    const OtaRsuHeader_t * pReceived = (const OtaRsuHeader_t *)RX_OTA_CFG_BUF_AREA_ADDR_L;
+
+    if (pReceived->sequenceNumber > pRunning->sequenceNumber)
+    {
+        return pdTRUE;
+    }
+
+    LogError(("The received release 0x%08x is not newer than the running release 0x%08x",
+              (unsigned int)pReceived->sequenceNumber,
+              (unsigned int)pRunning->sequenceNumber));
+    return pdFALSE;
+}
+
 static uint8_t * prvGetSignerCert(uint32_t * pulSignerCertSize)
 {
     uint8_t * pucCertData;
@@ -827,31 +846,6 @@ static OtaImageState_t prvLoadPersistedImageState(void)
 static void prvResetDevice(void)
 {
     R_BSP_SoftwareReset();
-}
-
-static BaseType_t prvActivateBank(void)
-{
-#if defined(BSP_MCU_RX65N) || defined(BSP_MCU_RX72N) || defined(BSP_MCU_RX671)
-    flash_err_t err;
-    uint32_t saved_psw;
-
-    R_BSP_SoftwareDelay(5000U, BSP_DELAY_MILLISECS);
-    saved_psw = R_BSP_GET_PSW();
-    R_BSP_InterruptsDisable();
-    err = R_FLASH_Control(FLASH_CMD_BANK_TOGGLE, NULL);
-    R_BSP_SET_PSW(saved_psw);
-
-    if (FLASH_SUCCESS != err)
-    {
-        LogError(("prvActivateBank: bank toggle failed: %d", err));
-        return pdFALSE;
-    }
-
-    R_BSP_SoftwareDelay(500U, BSP_DELAY_MILLISECS);
-    return pdTRUE;
-#else
-#error "Unsupported RX MCU for OTA PAL activation"
-#endif
 }
 
 static int ExtractECDSASignature(const unsigned char * derSignature,

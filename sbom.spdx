@@ -2,7 +2,7 @@ SPDXVersion: SPDX-2.3
 DataLicense: CC0-1.0
 SPDXID: SPDXRef-DOCUMENT
 DocumentName: iot-reference-rx-submodules
-DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/544afdab8aa7615ebfc7fdc481161ef2b7902e1de81aa8e917ddd86ed73ed89c
+DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/0d4355a11e5442d3ae93e92e873cfed0a63c68ca2100e3603db0793f7e489b43
 Creator: Tool: tools/ci/generate_sbom.py
 Created: 2026-12-27T03:57:58Z
 DocumentComment: <text>Git submodule inventory for the source checkout, including nested test and example repositories. CONTAINS follows Git links. Vendored files and dependencies selected by individual firmware builds are outside this inventory.</text>
@@ -1361,18 +1361,9 @@ PackageLicenseDeclared: NOASSERTION
 PackageCopyrightText: NOASSERTION
 
 PackageName: submodule
-SPDXID: SPDXRef-6b4849c10f6656fba9dda73ad8a6659f1b7ba3700dfb45983f8fcdf3fe20ed6b
-PackageVersion: b46927ea19b6b0a3b69d4790c13ca50a67b9c155
-PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule.git@b46927ea19b6b0a3b69d4790c13ca50a67b9c155
-FilesAnalyzed: false
-PackageLicenseConcluded: NOASSERTION
-PackageLicenseDeclared: NOASSERTION
-PackageCopyrightText: NOASSERTION
-
-PackageName: submodule
-SPDXID: SPDXRef-77335900db3d262d070c50adc6acd17b67139ee611ae81dd9f815fde0654677e
-PackageVersion: f7866d7061c326b1847b04ea585adfd31afdf932
-PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule.git@f7866d7061c326b1847b04ea585adfd31afdf932
+SPDXID: SPDXRef-f837a76e2ac4b3864bfc9f227e2bd154b13b6cb9fb88d691f49a900f0aedc3ae
+PackageVersion: 89fafafc9be6d8cabd5a8e12e898823ea1ee0088
+PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule.git@89fafafc9be6d8cabd5a8e12e898823ea1ee0088
 FilesAnalyzed: false
 PackageLicenseConcluded: NOASSERTION
 PackageLicenseDeclared: NOASSERTION
@@ -1446,6 +1437,15 @@ PackageName: provisioning
 SPDXID: SPDXRef-491ef09ea40082c7033f1ffa1cb73dec684dcc5899e6d99474862edd0670f187
 PackageVersion: 1fadbdf0a6da41166a844e64b925dcaa56fe7593
 PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/experiment/generic/scripts/python/provisioning.git@1fadbdf0a6da41166a844e64b925dcaa56fe7593
+FilesAnalyzed: false
+PackageLicenseConcluded: NOASSERTION
+PackageLicenseDeclared: NOASSERTION
+PackageCopyrightText: NOASSERTION
+
+PackageName: qc-evidence
+SPDXID: SPDXRef-3e4672b4746cfb9668b55e910d4f64e6400cc2046d99dec6ca15057dabeb27a8
+PackageVersion: 9ec0e695ee5569b6c8ce993e0b7f3a0ca4037ad7
+PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/experiment/generic/scripts/python/qc-evidence.git@9ec0e695ee5569b6c8ce993e0b7f3a0ca4037ad7
 FilesAnalyzed: false
 PackageLicenseConcluded: NOASSERTION
 PackageLicenseDeclared: NOASSERTION
@@ -2015,6 +2015,9 @@ RelationshipComment: <text>test/cbmc/aws-templates-for-cbmc-proofs</text>
 Relationship: SPDXRef-f815502693444c45327dbecb523d9dabd170c108714640c31949a47e81555ce4 CONTAINS SPDXRef-6c370ef5e2b64dd40032393efd6d9ca017c53b07afdc25aeb66f8be5f276c316
 RelationshipComment: <text>test/cbmc/litani</text>
 
+Relationship: SPDXRef-f837a76e2ac4b3864bfc9f227e2bd154b13b6cb9fb88d691f49a900f0aedc3ae CONTAINS SPDXRef-3e4672b4746cfb9668b55e910d4f64e6400cc2046d99dec6ca15057dabeb27a8
+RelationshipComment: <text>tools/qc-evidence</text>
+
 Relationship: SPDXRef-f92cc9ccb6910b83dea132578ba230e12f78efe07674355f097ec0483ecbc9ac CONTAINS SPDXRef-9993940dd0a7aa63e83211c833ee5fc47fbb8d0b03d9d4421693d821a4a8b019
 RelationshipComment: <text>test/unit-test/Unity</text>
 
@@ -2078,14 +2081,8 @@ RelationshipComment: <text>Middleware/Renesas/rx-driver-package</text>
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-5f6af1060b83b0a903e571c40a0fd687c7afcdd3fd410fa1bcdf913c4d69d21f
 RelationshipComment: <text>Middleware/3rdparty/littlefs</text>
 
-Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-6b4849c10f6656fba9dda73ad8a6659f1b7ba3700dfb45983f8fcdf3fe20ed6b
-RelationshipComment: <text>Projects/boot_loader_ck_rx65n/e2studio_ccrx/lib/rx_bootloader, Projects/boot_loader_rx671_ek/e2studio_ccrx/lib/rx_bootloader</text>
-
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-706f41fd96519dbe379977cfa111bb1737e89c90b2baecf5ce19f721333b4220
 RelationshipComment: <text>Middleware/Renesas/rm_littlefs_rx</text>
-
-Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-77335900db3d262d070c50adc6acd17b67139ee611ae81dd9f815fde0654677e
-RelationshipComment: <text>Projects/boot_loader_rx72n_envision_kit/e2studio_ccrx/lib/rx_bootloader</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-7bd5ac804be476a6b043da63dbd7ba8a6365f077c1f20ff4bed4c7038f583644
 RelationshipComment: <text>Middleware/Renesas/r_cellular</text>
@@ -2140,6 +2137,9 @@ RelationshipComment: <text>Middleware/FreeRTOS/coreHTTP</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-f1ca0c12dc75d21f4426b5bc8ae2ad6b208d55ee221721a329c180800c9cdd36
 RelationshipComment: <text>tools/qc-evidence</text>
+
+Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-f837a76e2ac4b3864bfc9f227e2bd154b13b6cb9fb88d691f49a900f0aedc3ae
+RelationshipComment: <text>Projects/boot_loader_ck_rx65n/e2studio_ccrx/lib/rx_bootloader, Projects/boot_loader_rx671_ek/e2studio_ccrx/lib/rx_bootloader, Projects/boot_loader_rx72n_envision_kit/e2studio_ccrx/lib/rx_bootloader</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-f86137e921c13d53a60dc14a5dabe41a40528bd5d248d945d3783818538d1fc7
 RelationshipComment: <text>Middleware/3rdparty/mbedtls_with_TSIP</text>

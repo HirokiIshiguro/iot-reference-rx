@@ -397,7 +397,7 @@ OTA で面を切り替えたあとは、手順 1 から同じ流れで、新し�
 | 書き込みの単位・block | 128 B・`0x8000`（`RX_OTA_CFG_CF_W_UNIT_SIZE`、`CF_BLK_SIZE`） | 同左 | 同左 |
 | buffer 面の末尾（boot loader の相当位置）の使い方 | RX72N は `0xFFDF0000`〜`0xFFDFFFFF` に boot loader の複製（`bootloader_information.md`） | 未記載 | 未記載 |
 
-- main 面と buffer 面の 2 面で OTA を行います。更新を書いたあと、面を切り替えます（`FLASH_CMD_BANK_TOGGLE`、`Common/ports/ota_pal/ota_pal.c`）。
+- main 面と buffer 面の 2 面で OTA を行います。アプリは更新を buffer 面に書いて再起動し（`Common/ports/ota_pal/ota_pal.c`）、boot loader が署名とリリース番号を確かめてから面を切り替えます。
 - `rx_ota_config.h` の `RX_OTA_CFG_SIGNATURE_VERIFICATION` は、RX72N・RX65N で `0` です。署名の検証は、boot loader の設定（`RX_BOOTLOADER_REQUIRE_ECDSA_SIGNATURE=1`）と、`ota_pal.c` が行います。
 - RX671 の TYPE1YN の firmware・NVRAM・CLM の blob は、アプリの code に続けて、main 面の中に置きます（RX671 の linker 設定の `TYPE1YN_FW_BLOB` など）。
 

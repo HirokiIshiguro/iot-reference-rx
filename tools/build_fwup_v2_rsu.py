@@ -146,7 +146,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--prm", required=True, type=Path, help="PRM CSV (validated for compatibility)")
     parser.add_argument("--key", required=True, type=Path, help="ECDSA private key in PEM format")
     parser.add_argument("--output", required=True, type=Path, help="Output .rsu file")
-    parser.add_argument("--seq-no", type=int, default=1, help="Sequence number (default: 1)")
+    parser.add_argument("--sequence", "--seq-no", dest="seq_no", required=True, type=int,
+                        help="Release number (tools/release_number.py)")
     parser.add_argument(
         "--format",
         choices=("legacy-full-rsu", "rtos-ota-payload"),
@@ -262,7 +263,7 @@ def build_rsu(code_flash: bytearray, key_path: Path, seq_no: int) -> bytes:
     return bytes(rsu)
 
 
-def build_rtos_ota_payload(code_flash: bytearray, seq_no: int = 1) -> bytes:
+def build_rtos_ota_payload(code_flash: bytearray, seq_no: int) -> bytes:
     user_prog_size = USER_PROGRAM_BOTTOM - USER_PROGRAM_TOP + 1
     if len(code_flash) != user_prog_size:
         raise ValueError("RX72N application payload size mismatch")

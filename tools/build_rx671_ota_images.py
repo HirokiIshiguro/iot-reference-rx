@@ -24,6 +24,11 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 
+try:
+    from .release_number import release_number
+except ImportError:     # run as a script
+    from release_number import release_number
+
 
 PROFILE_NAME = "rx671-dual-bank-ota-v1"
 PROVISIONER_PROFILE_NAME = "rx671-bank-dual-ota-provisioner-v2"
@@ -1106,6 +1111,8 @@ def _build_one(
             str(signing_key),
             "--output",
             str(rsu_path),
+            "--sequence",
+            str(release_number(version.text)),
         ],
         repo_root,
     )

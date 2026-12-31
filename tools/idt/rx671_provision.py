@@ -130,9 +130,10 @@ def validate_public_signer(certificate_path, public_key_path, rsu_path):
     if len(image) != packager.FWUP_AREA_SIZE:
         raise RuntimeError('RX671 initial RSU size differs from the reviewed dual-bank layout')
     signature = image[0x2C:0x6C]
-    if (image[:packager.RSU_HEADER_SIZE] != packager.build_header(signature) or
+    sequence = int.from_bytes(image[packager.RSU_HEADER_SIZE:packager.RSU_HEADER_SIZE + 4], 'little')
+    if (image[:packager.RSU_HEADER_SIZE] != packager.build_header(signature) or not sequence or
             image[packager.RSU_HEADER_SIZE:packager.APPLICATION_START-packager.FWUP_AREA_START]
-            != packager.build_descriptor()):
+            != packager.build_descriptor(sequence)):
         raise RuntimeError('RX671 initial RSU header/descriptor policy mismatch')
     _material_module().verify_raw_p256(public, signature, image[packager.RSU_HEADER_SIZE:], context='RX671')
     return _spki_sha256(public)

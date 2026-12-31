@@ -15,7 +15,7 @@ from tools.ci.check_rx671_bootloader_layout import (
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PROJECT = REPO_ROOT / "Projects" / "boot_loader_rx671_ek" / "e2studio_ccrx"
 SUBMODULE = PROJECT / "lib" / "rx_bootloader"
-SUBMODULE_SHA = "b46927ea19b6b0a3b69d4790c13ca50a67b9c155"
+SUBMODULE_SHA = "89fafafc9be6d8cabd5a8e12e898823ea1ee0088"
 
 
 def read(relative: str) -> str:
@@ -39,6 +39,17 @@ class Rx671BootloaderContractTests(unittest.TestCase):
         self.assertIn('value="PFRAM2=RPFRAM2"', cproject)
         self.assertNotIn("DEXRAM", cproject)
         self.assertNotIn("BEXRAM", cproject)
+
+    def test_no_boot_loader_links_with_short_branches(self) -> None:
+        """symbol_delete with short_format makes rlink V3.07 stop with E0562330, depending on the code size."""
+        option = "com.renesas.cdt.managedbuild.renesas.ccrx.linker.option.optimize"
+        for board in ("ck_rx65n", "rx671_ek", "rx72n_envision_kit"):
+            project = REPO_ROOT / "Projects" / f"boot_loader_{board}" / "e2studio_ccrx" / ".cproject"
+            cproject = project.read_text(encoding="utf-8")
+            with self.subTest(board=board):
+                self.assertIn(f'value="{option}.custom"', cproject)
+                self.assertEqual(["branch", "sameCode", "symbolDelete"], sorted(re.findall(
+                    f'superClass="{re.escape(option)}\\.(\\w+)" value="true"', cproject)))
 
     def test_bsp_is_bare_metal_dual_bank_bootloader(self) -> None:
         config = read("src/smc_gen/r_config/r_bsp_config.h")

@@ -56,10 +56,13 @@ Write-Host "PRM CSV:    $PrmCsv"
 Write-Host "SigningKey: $SigningKey"
 Write-Host "Output:     $Output"
 
+$release = python (Join-Path $projectRoot "tools\release_number.py") $AppMot
+if ($LASTEXITCODE -ne 0) { throw "Release number calculation failed: $LASTEXITCODE" }
 python $rsuBuilder `
     --mot $AppMot `
     --prm $PrmCsv `
     --key $SigningKey `
+    --sequence $release `
     --output $Output
 
 if ($LASTEXITCODE -ne 0) {

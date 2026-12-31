@@ -119,7 +119,7 @@ class Rx72nFwupPrmContractTests(unittest.TestCase):
                            record(0x00100000, marker), encoding="ascii")
             code, written = rsu_builder.parse_mot_file(mot)
         self.assertEqual(4, written)
-        payload = rsu_builder.build_rtos_ota_payload(code)
+        payload = rsu_builder.build_rtos_ota_payload(code, 1)
         self.assertEqual(1, struct.unpack_from("<I", payload)[0])
         self.assertEqual(rsu_builder.USER_PROGRAM_TOP, struct.unpack_from("<I", payload, 4)[0])
         self.assertEqual((rsu_builder.USER_PROGRAM_BOTTOM, rsu_builder.USER_PROGRAM_BOTTOM - 3, 9),

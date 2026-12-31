@@ -284,18 +284,23 @@ class NormalBootTests(unittest.TestCase):
         for target, sha in ((fixture.target, "b"*40), (get_target("rx65n-bg96"), SOURCE_SHA)):
             with self.assertRaises(RuntimeError): normal_boot.validate(root, target, sha)
 
-    def test_normal_sequence_is_bound_without_weakening_native_idt_initial_sequence(self):
+    def test_signed_release_number_is_accepted_but_zero_is_not(self):
         root, fixture, _ = self.bundle("rx72n-ethernet")
         image = bytearray((root/"normal_app.rsu").read_bytes())
         import struct
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.asymmetric import ec, utils
-        struct.pack_into("<I", image, 0x200, 2)
-        r, s = utils.decode_dss_signature(fixture.key.sign(bytes(image[0x200:]), ec.ECDSA(hashes.SHA256())))
-        image[0x2C:0x6C] = r.to_bytes(32,"big")+s.to_bytes(32,"big")
+        def sign(sequence):
+            struct.pack_into("<I", image, 0x200, sequence)
+            r, s = utils.decode_dss_signature(fixture.key.sign(bytes(image[0x200:]), ec.ECDSA(hashes.SHA256())))
+            image[0x2C:0x6C] = r.to_bytes(32,"big")+s.to_bytes(32,"big")
+        sign(2)
         files = {name: root/name for name in normal_boot.FILES}
         (root/"normal_app.rsu").write_bytes(image)
         self.assertEqual(2, normal_boot.signed_application(files, fixture.target)["sequence"])
+        fixture.files["idt_transport.rsu"].write_bytes(image)
+        normal_boot.trust.validate_initial_rsu(fixture.files, fixture.target)
+        sign(0)
         fixture.files["idt_transport.rsu"].write_bytes(image)
         with self.assertRaisesRegex(RuntimeError,"descriptor"):
             normal_boot.trust.validate_initial_rsu(fixture.files, fixture.target)

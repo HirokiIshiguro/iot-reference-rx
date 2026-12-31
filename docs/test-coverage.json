@@ -178,8 +178,8 @@
    "title": "同じ版と古い版への更新を拒否する",
    "basis": ["ota-guide:OTAE2ESameVersion・OTAE2EPreviousVersion", "etsi:5.3-2"],
    "checks": [
-    {"id": "REQ-27-1", "title": "同じ版を拒否する", "issue": "311", "note": "RX72N だけ、過去に IDT で確認した"},
-    {"id": "REQ-27-2", "title": "古い版を拒否する", "issue": "311"}
+    {"id": "REQ-27-1", "title": "同じ版を拒否する", "tests": ["*:ota-reject"], "configurations": ["sw:tls12", "tsip:tls13"]},
+    {"id": "REQ-27-2", "title": "古い版を拒否する", "tests": ["*:ota-reject"], "configurations": ["sw:tls12", "tsip:tls13"]}
    ]
   },
   {
