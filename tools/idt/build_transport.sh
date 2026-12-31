@@ -64,8 +64,9 @@ if [[ "$test_group" == PKCS11 ]]; then
 fi
 out="$win\artifacts\idt\build_transport"
 "$linux_py" "$here/ota_support.py" validate-packaging "$src" --target "$target"
+release="$("$linux_py" "$here/ota_support.py" release "$src" --target "$target")"
 package_args=("$(wslpath -w "$src/$packager")" --mot "${out}/${artifact}.mot"
-  --key "$(wslpath -w "$src/$signing_key")" --output "${out}/${artifact}.rsu")
+  --key "$(wslpath -w "$src/$signing_key")" --output "${out}/${artifact}.rsu" --sequence "$release")
 if [[ "$prm" != None ]]; then
   package_args+=(--prm "$(wslpath -w "$src/$prm")")
 fi

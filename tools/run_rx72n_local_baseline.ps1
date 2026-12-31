@@ -97,11 +97,15 @@ if ($ObserveOnly) {
 }
 
 Invoke-Step "Generate RX72N RSU" {
+    $release = python (Join-Path $projectRoot "tools\release_number.py") $appMot
+    if ($LASTEXITCODE -ne 0) { throw "Release number calculation failed: $LASTEXITCODE" }
     python $rsuBuilder `
         --mot $appMot `
         --prm $prm `
         --key $signingKey `
+        --sequence $release `
         --output $rsu
+    if ($LASTEXITCODE -ne 0) { throw "RSU generation failed: $LASTEXITCODE" }
 }
 
 if (-not $SkipDownload) {

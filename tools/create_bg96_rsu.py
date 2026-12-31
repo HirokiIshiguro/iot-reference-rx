@@ -29,7 +29,7 @@ def parse_args():
     parser.add_argument("--mot", required=True, type=Path)
     parser.add_argument("--key", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--sequence", type=int, default=1)
+    parser.add_argument("--sequence", required=True, type=int, help="Release number (tools/release_number.py)")
     parser.add_argument("--signature-raw-output", type=Path, default=None)
     parser.add_argument("--signature-der-output", type=Path, default=None)
     parser.add_argument(

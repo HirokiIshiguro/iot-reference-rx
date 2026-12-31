@@ -377,7 +377,7 @@ def build_rx671_app(registry: dict, backend: str, tls: str, kind: str, out: Path
             report_build_failure(log)
             raise
         run([sys.executable, "tools/build_rx671_fwup_v2_rsu.py", "--mot", mot, "--key", SIGNING_KEY,
-             "--output", rsu])
+             "--sequence", application_release(mot), "--output", rsu])
         out.mkdir(parents=True, exist_ok=True)
         encrypt_file(rsu, out / "app.rsu.enc", key)
         print(f"  {out / 'app.rsu.enc'}  (encrypted, {rsu.stat().st_size} bytes of firmware)")
@@ -391,11 +391,10 @@ def build_rx671_app(registry: dict, backend: str, tls: str, kind: str, out: Path
 
 
 def application_release(app_mot: Path) -> int:
-    """Release number of an application: the version in the project that built the file."""
     sys.path.insert(0, str(ROOT / "tools"))
-    from release_number import project_version, release_number
+    import release_number
 
-    return release_number(project_version(app_mot.parents[1]))
+    return release_number.application_release(app_mot)
 
 
 def build_rx72n_app(registry: dict, backend: str, tls: str, kind: str, out: Path) -> None:

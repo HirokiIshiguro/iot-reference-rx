@@ -206,6 +206,7 @@ class BuildPackagingArgumentTests(unittest.TestCase):
                     "  print(json.dumps({'build_source':os.environ['IDT_TEST_PREPARED_SOURCE'], 'selection':{'argument':'NoObject'}}))\n"
                     " else: assert action == 'record'\n"
                     " sys.exit(0)\n"
+                    "if sys.argv[2] == 'release': print(0x00090001)\n"
                 ),
                 "windows-python": (
                     "#!/usr/bin/env python3\nimport json,os,sys\n"
@@ -242,6 +243,7 @@ class BuildPackagingArgumentTests(unittest.TestCase):
                         expected = source / 'artifacts/idt/build_transport' / f"{target['artifact_basename']}.{extension}"
                         self.assertEqual(ntpath.normpath(str(expected)), ntpath.normpath(actual))
                     self.assertEqual(str(source / target['signing_key']), calls[0][calls[0].index('--key') + 1])
+                    self.assertEqual(str(0x00090001), calls[0][calls[0].index('--sequence') + 1])
                     after = {p.relative_to(original_source).as_posix(): p.read_bytes()
                              for p in original_source.rglob("*") if p.is_file()}
                     self.assertEqual(original_files, after)

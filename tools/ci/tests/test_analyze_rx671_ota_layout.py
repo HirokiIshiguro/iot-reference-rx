@@ -663,7 +663,7 @@ class RsuGateTests(unittest.TestCase):
         marker = f"RX671_OTA_IMAGE_VERSION={version}".encode("ascii") + b"\x00"
         payload[0x100 : 0x100 + len(marker)] = marker
         payload[-4:] = b"\x00\x03\xF0\xFF"
-        image = rsu_builder.build_image(bytes(payload), private_key)
+        image = rsu_builder.build_image(bytes(payload), private_key, layout.release_number(version))
 
         rsu_path = root / "build/rx671-ota/candidate-1.2.3/aws_wifi_rx671_ek.rsu"
         certificate_path = rsu_path.parent / "rx671-ota-signer.crt.pem"

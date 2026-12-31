@@ -129,6 +129,7 @@ class EndpointTests(unittest.TestCase):
                      mock.patch.object(rxci_build, "workspace", return_value=root / "work"), \
                      mock.patch.object(rxci_build, "image_key", return_value=b"key"), \
                      mock.patch.object(rxci_build, "run", side_effect=run), \
+                     mock.patch.object(rxci_build, "application_release", return_value=0x00010000), \
                      mock.patch.object(rxci_build, "encrypt_file"), mock.patch.object(rxci_build.subprocess, "run"), \
                      mock.patch("sys.stdout", new_callable=io.StringIO):
                     rxci_build.build_rx671_app(data, "software", tls, "fleet", root / "out")

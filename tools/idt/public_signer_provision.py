@@ -241,7 +241,7 @@ def validate_initial_rsu(files, target):
         raise RuntimeError("Initial RSU header/signature/raw Data Flash policy mismatch")
     try:
         _tools_module("build_rx671_fwup_v2_rsu").validate_legacy_descriptor(
-            image[0x200:0x300], start + 0x300, boot_start - 1, sequence=1)
+            image[0x200:0x300], start + 0x300, boot_start - 1)
     except ValueError as error:
         raise RuntimeError("Initial legacy RSU descriptor layout mismatch") from error
     vector = int.from_bytes(image[boot_start-4-start:boot_start-start], "little")

@@ -84,7 +84,7 @@ class PublicFixture:
         self.files['rx671_signer.crt.pem'].write_bytes(cert.public_bytes(serialization.Encoding.PEM))
         self.files['rx671_signer.pub.pem'].write_bytes(key.public_key().public_bytes(
             serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
-        self.files['idt_transport.rsu'].write_bytes(packager.build_image(b'\xff' * packager.APPLICATION_SIZE, key))
+        self.files['idt_transport.rsu'].write_bytes(packager.build_image(b'\xff' * packager.APPLICATION_SIZE, key, 0x00090001))
         self.files['rx671_provisioner.mot'].write_text(srecord(0xFFF00300, b'dual') + srecord(0xFFFFFFFC, b'\x00\x03\xf0\xff') +
             srecord(0xFE7F5D00, bytes.fromhex('8FFFFFFF')) + srecord(0xFE7F5D20, bytes.fromhex('FFFFFFFF')))
         self.files['bootloader.mot'].write_text(srecord(0xFFFC0000, b'boot') + srecord(0xFFFFFF80, bytes(range(128))))

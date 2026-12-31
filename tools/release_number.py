@@ -7,6 +7,7 @@ larger than the one of the running image.
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 LIMITS = (0xFF, 0xFF, 0xFFFF)       # the fields of AppVersion32_t
@@ -28,3 +29,12 @@ def project_version(project: Path) -> str:
     if not all(fields):
         raise ValueError(f"{project}: demo_config.h does not set APP_VERSION_MAJOR, _MINOR and _BUILD")
     return ".".join(field.group(1) for field in fields)
+
+
+def application_release(app_mot: Path) -> int:
+    """Release number of an application: the version in the project that built the file."""
+    return release_number(project_version(Path(app_mot).resolve().parents[1]))
+
+
+if __name__ == "__main__":
+    print(application_release(Path(sys.argv[1])))

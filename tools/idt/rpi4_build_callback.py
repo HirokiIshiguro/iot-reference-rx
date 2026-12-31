@@ -14,12 +14,12 @@ try:
     from .prepare_transport_key import validate_source
     from .rpi4_pair import READY_SECONDS, RESPONSE_SECONDS, create_request, read_frame, sha256, validate_response, write_frame
     from .targets import get_target, target_fingerprint
-    from .ota_support import record_packaging, validate_packaging
+    from .ota_support import image_release, record_packaging, validate_packaging
 except ImportError:
     from prepare_transport_key import validate_source
     from rpi4_pair import READY_SECONDS, RESPONSE_SECONDS, create_request, read_frame, sha256, validate_response, write_frame
     from targets import get_target, target_fingerprint
-    from ota_support import record_packaging, validate_packaging
+    from ota_support import image_release, record_packaging, validate_packaging
 
 
 def validate_build(files, source, provenance, target):
@@ -56,6 +56,7 @@ def package(source, output, target):
     commands = [
         [sys.executable, str(source / target["packager"]), "--mot", str(output / "rx72n_idt_transport.mot"),
          "--key", str(source / target["signing_key"]), "--prm", str(source / target["prm"]),
+         "--sequence", str(image_release(source, target)),
          "--output", str(output / "rx72n_idt_transport.rsu")],
         [sys.executable, str(source / "tools/shift_srec_addresses.py"), "--input", str(output / "bootloader.mot"),
          "--output", str(output / "bootloader_bank1.mot"), "--range-start", target["bank_range_start"],

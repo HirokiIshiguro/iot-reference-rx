@@ -310,7 +310,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--output", required=True, type=Path, help="Output signed legacy contiguous RSU"
     )
-    parser.add_argument("--sequence", type=int, default=1, help="Release number (tools/release_number.py)")
+    parser.add_argument("--sequence", required=True, type=int, help="Release number (tools/release_number.py)")
     return parser.parse_args(argv)
 
 

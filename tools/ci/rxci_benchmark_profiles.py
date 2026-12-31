@@ -214,7 +214,8 @@ def sign(parent, mot, firmware, entry, registry, work):
     extra = ["--prm", "tools/fwup/rx72n_envision_kit_dual_bank.prm.csv",
              "--format", "legacy-full-rsu"] if board == "rx72n" else []
     invoke(parent, [sys.executable, Path("tools") / script, "--mot", mot,
-                    "--key", parent / "sample_keys/secp256r1.privatekey", "--output", rsu, *extra],
+                    "--key", parent / "sample_keys/secp256r1.privatekey", "--output", rsu,
+                    "--sequence", "1", *extra],       # a benchmark image is never updated over the air
            log=mot.parents[1] / "sign.log", timeout=None)
     if board == "rx671":
         # The LAN firmware embeds Wi-Fi settings. Use the parent's existing
