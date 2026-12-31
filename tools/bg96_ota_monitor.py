@@ -46,6 +46,7 @@ ACCEPTANCE_MARKERS = (
 ERROR_PATTERNS = (
     "Cellular init failed",
     "Cellular Open Failed",
+    "Restarted by the watchdog",
     "Failed to decode the image signature",
     "Failed to parse the job document",
     "Unable to create the OTA file",

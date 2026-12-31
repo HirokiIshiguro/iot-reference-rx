@@ -29,7 +29,7 @@ from rx671_ota_host import (
     write_junit,
 )
 from test_ota import OtaLogAnalyzer
-from test_ota_rejection import LineSplitter, RejectionObserver, print_result
+from test_ota_rejection import LineSplitter, RejectionObserver, RollbackObserver, print_result
 
 
 RSU_SIZE = 0x000F0000
@@ -566,7 +566,8 @@ class Rx671RejectionTransaction(Rx671OtaTransaction):
 
     def __init__(self, args: argparse.Namespace):
         super().__init__(args)
-        self.rejection = RejectionObserver(args.candidate_version, args.require_tls_version)
+        observer = RollbackObserver if args.expect_rollback else RejectionObserver
+        self.rejection = observer(args.candidate_version, args.require_tls_version)
         self.splitter = LineSplitter()
 
     def _consume(self, chunk: bytes) -> None:
@@ -599,7 +600,7 @@ class Rx671RejectionTransaction(Rx671OtaTransaction):
             serial_port.close()
             self.uart_capture = serial_port.stats()
         summary = self.rejection.summary()
-        print_result(summary)
+        print_result(summary, self.rejection.passed)
         return {
             **summary,
             "classification": "pass" if summary["success"] else "rejection_not_confirmed",
@@ -618,6 +619,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--candidate-version", default="0.1.1")
     parser.add_argument("--expect-rejection", action="store_true",
                         help="The device must reject every update and keep the baseline")
+    parser.add_argument("--expect-rollback", action="store_true",
+                        help="The device must return to the baseline from updates that do not work")
     parser.add_argument(
         "--require-tls-version",
         choices=("TLSv1.2", "TLSv1.3"),
@@ -672,7 +675,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     transaction = None
     try:
-        transaction = (Rx671RejectionTransaction if args.expect_rejection else Rx671OtaTransaction)(args)
+        transaction = (Rx671RejectionTransaction if args.expect_rejection or args.expect_rollback else Rx671OtaTransaction)(args)
         summary = transaction.run()
         status = 0 if summary["success"] else 1
     except Exception as exc:

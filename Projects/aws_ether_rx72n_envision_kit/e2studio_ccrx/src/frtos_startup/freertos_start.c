@@ -20,6 +20,7 @@ Includes   <System Includes> , "Project Includes"
 #include "platform.h"
 #include "FreeRTOS.h"
 #include "task.h"
+#include "ota_trial.h"
 #include "trcRecorder.h"
 #include "freertos_start.h"
 #include "serial.h"
@@ -314,8 +315,7 @@ void vApplicationIdleHook(void)
 ******************************************************************************/
 void vApplicationTickHook(void)
 {
-    /* Implement user-code for user own purpose. */
-
+    OtaTrial_Tick();
 } /* End of function vApplicationTickHook() */
 
 /******************************************************************************

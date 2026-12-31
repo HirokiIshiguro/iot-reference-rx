@@ -19,6 +19,7 @@
 #include "task.h"
 
 #include "ota_pal.h"
+#include "ota_trial.h"
 #include "MQTTFileDownloader_config.h"
 
 #include "platform.h"
@@ -427,6 +428,18 @@ OtaPalStatus_t otaPal_EraseArea(uint8_t area)
     }
 
     return (pdTRUE == prvEraseBufferArea()) ? OtaPalSuccess : OtaPalEraseFailed;
+}
+
+OtaPalStatus_t otaPal_CommitImage(void)
+{
+    if ((pdTRUE != prvEnsureFlashResources()) || (pdTRUE != prvWaitForFlashQueueDrained()) || (pdTRUE != prvEraseBufferArea()))
+    {
+        LogError(("otaPal_CommitImage: the previous image could not be erased"));
+        return OtaPalEraseFailed;
+    }
+    OtaTrial_Confirm();
+    LogInfo(("The new image is permanent."));
+    return OtaPalSuccess;
 }
 
 static BaseType_t prvEnsureFlashResources(void)

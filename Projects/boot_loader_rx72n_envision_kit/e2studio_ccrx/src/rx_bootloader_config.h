@@ -20,6 +20,8 @@
 /* Only a newer release replaces the running one. An empty board takes its first image over UART. */
 #define RX_BOOTLOADER_REQUIRE_NEWER_RELEASE             (1)
 #define RX_BOOTLOADER_FIRST_INSTALL_OVER_UART           (1)
+/* Keep the previous image until the application erases it (Common/ports/ota_pal/ota_trial.h). */
+#define RX_BOOTLOADER_CONFIRM_UPDATE                    (1)
 #define RX_BOOTLOADER_ALLOW_BUILTIN_PUBLIC_KEY_FALLBACK (0)
 #define RX_BOOTLOADER_USE_LITTLEFS_KEY_STORE            (1)
 #define RX_BOOTLOADER_RETAIN_INSTALLED_SIGNER           (1)

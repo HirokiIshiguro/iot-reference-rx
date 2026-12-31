@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Observe on the UART that the device rejects OTA updates that it must not accept.
+"""Observe on the UART that the device does not stay with OTA updates that it must not accept.
 
 Four updates wait for the device: one without a signature, one signed with a key that the device does not know, and two
 with a valid signature, whose release number is the one of the running version or an older one. The device must report
@@ -10,6 +10,13 @@ each as failed, start none, and keep running the version it started with:
    reports the failure and resets itself.
 3. The boot loader checks the received image again, erases it and starts the running version again.
 4. After the last one the running version finds no job left.
+
+With --rolled-back-version two newer updates with a valid signature wait instead. One stops at its first instruction, and
+one cannot verify the server of AWS IoT Core. The boot loader starts each, and must return to the running version:
+
+1. The first restarts by the watchdog and never confirms itself, so the boot loader takes it back after three starts.
+2. The second gives itself up after ten minutes without AWS IoT Core.
+3. The running version reports each as failed.
 
 RX72N and RX65N use this file as a tool. test_rx671_ota.py installs its baseline first and then uses RejectionObserver.
 """
@@ -49,19 +56,43 @@ STEPS = (
     *rejected_image("older version", NOT_NEWER + r"(?!\1)0x"),
     ("no job left", r"No pending jobs\."),
 )
-STARTS = sum(pattern == VERSION_RE.pattern for _, pattern in STEPS)
 ACTIVATED = r"Activate Image event Received"
+ACCEPTED = r"New image has higher version|The new image is permanent"
 ACCEPTED_SIGNATURE = r"signature verification passed"       # right for the last two updates only
 SIGNATURE_REJECTED = "unknown signer: rejected by the application"
 # Between these two steps the device must take the next job without a restart. Either line shows a restart.
 NO_RESTART_FROM, NO_RESTART_UNTIL = "no signature: job rejected", "unknown signer: failure reported"
 RESTART = rf"^RX secure boot program\s*$|{VERSION_RE.pattern}"
+
+
+def rolled_back_image(name: str, running: tuple) -> tuple:
+    """An update that the device starts, and then leaves for the version before it."""
+    return tuple((f"{name}: {step}", pattern) for step, pattern in (
+        ("job received", r"Received OTA Job\."),
+        ("activated", ACTIVATED),
+        *running,
+        ("taken back by the boot loader", r"the update did not confirm itself\. return to the previous firmware\."),
+        ("erased by the boot loader", r"the update was taken back"),
+        ("running version restarted", VERSION_RE.pattern),
+        ("failure reported", r"OTA is failed!")))
+
+
+TRIAL_START = r"is on trial\. start {} of 3\."
+ROLLBACK_STEPS = (
+    ("running version started", VERSION_RE.pattern),
+    *rolled_back_image("stops at the start", tuple((f"start {number}", TRIAL_START.format(number)) for number in (1, 2, 3))),
+    *rolled_back_image("cannot connect", (("start 1", TRIAL_START.format(1)), ("new version started", VERSION_RE.pattern))),
+    ("no job left", r"No pending jobs\."),
+)
 # The application asks for a reset when the communication module does not start.
 STARTUP_FAILURES = r"Cellular init failed|Cellular Open Failed"
 
 
 class RejectionObserver:
     """Judges the UART lines of one test. Feed every line; read finished() and failure."""
+
+    steps = STEPS
+    passed = "the device rejected every update"
 
     def __init__(self, older_version: str, require_tls_version: str = ""):
         self.older_version = older_version
@@ -74,23 +105,22 @@ class RejectionObserver:
 
     @property
     def next_step(self) -> str:
-        return STEPS[len(self.reached)][0] if len(self.reached) < len(STEPS) else ""
+        return self.steps[len(self.reached)][0] if len(self.reached) < len(self.steps) else ""
+
+    @property
+    def starts(self) -> int:
+        """Starts of the running version. It connects each time."""
+        return sum("running version" in name for name, _ in self.steps)
 
     def finished(self) -> bool:
-        return not self.failure and len(self.reached) == len(STEPS)
+        return not self.failure and len(self.reached) == len(self.steps)
 
     def fail(self, reason: str) -> None:
         self.failure = self.failure or reason
 
     def consume_line(self, line: str, elapsed: float) -> None:
         line = line.strip()
-        names = [step["name"] for step in self.reached]
-        if re.search(ACTIVATED, line):
-            self.fail(f"the device activated the image: {line}")
-        if SIGNATURE_REJECTED not in names and re.search(ACCEPTED_SIGNATURE, line):
-            self.fail(f"the device accepted the signature: {line}")
-        if NO_RESTART_FROM in names and NO_RESTART_UNTIL not in names and re.search(RESTART, line):
-            self.fail(f"the device restarted before it rejected the second update: {line}")
+        self._judge(line, [step["name"] for step in self.reached])
         self.startup_failure = self.startup_failure or bool(re.search(STARTUP_FAILURES, line))
         tls = TLS_VERSION_RE.search(line)
         if tls:
@@ -100,8 +130,16 @@ class RejectionObserver:
         version = VERSION_RE.search(line)
         if version:
             self._version(".".join(version.groups()))
-        if len(self.reached) < len(STEPS) and re.search(STEPS[len(self.reached)][1], line):
+        if len(self.reached) < len(self.steps) and re.search(self.steps[len(self.reached)][1], line):
             self.reached.append({"name": self.next_step, "seen_at": round(elapsed, 3), "line": line})
+
+    def _judge(self, line: str, names: list[str]) -> None:
+        if re.search(ACTIVATED, line):
+            self.fail(f"the device activated the image: {line}")
+        if SIGNATURE_REJECTED not in names and re.search(ACCEPTED_SIGNATURE, line):
+            self.fail(f"the device accepted the signature: {line}")
+        if NO_RESTART_FROM in names and NO_RESTART_UNTIL not in names and re.search(RESTART, line):
+            self.fail(f"the device restarted before it rejected the second update: {line}")
 
     def _version(self, version: str) -> None:
         self.versions.append(version)
@@ -111,9 +149,9 @@ class RejectionObserver:
             self.fail(f"version {version} started instead of {self.versions[0]}")
 
     def summary(self) -> dict:
-        tls_ok = not self.require_tls_version or len(self.tls_versions) >= STARTS
+        tls_ok = not self.require_tls_version or len(self.tls_versions) >= self.starts
         if self.finished() and not tls_ok:
-            self.fail(f"fewer than {STARTS} TLS connections were seen")
+            self.fail(f"fewer than {self.starts} TLS connections were seen")
         if not self.finished() and not self.failure:
             self.fail(f"not seen: {self.next_step}")
         return {
@@ -124,8 +162,32 @@ class RejectionObserver:
             "require_tls_version": self.require_tls_version,
             "tls_versions_seen": self.tls_versions,
             "steps": self.reached,
-            "steps_missing": [name for name, _ in STEPS[len(self.reached):]],
+            "steps_missing": [name for name, _ in self.steps[len(self.reached):]],
         }
+
+
+class RollbackObserver(RejectionObserver):
+    """Judges the test with two updates that do not work. The version argument is the one of the updates."""
+
+    steps = ROLLBACK_STEPS
+    passed = "the device returned from every update"
+
+    def _judge(self, line: str, names: list[str]) -> None:
+        if re.search(ACCEPTED, line):
+            self.fail(f"the device accepted the update: {line}")
+
+    def _version(self, version: str) -> None:
+        self.versions.append(version)
+        # The update that cannot connect starts, and it can start again before it gives itself up.
+        updated = self.next_step in ("cannot connect: new version started", "cannot connect: taken back by the boot loader")
+        expected = self.older_version if updated else self.versions[0]
+        if version != expected:
+            self.fail(f"version {version} started instead of {expected}")
+
+    def summary(self) -> dict:
+        summary = super().summary()
+        summary["rolled_back_version"] = summary.pop("older_version")
+        return summary
 
 
 class LineSplitter:
@@ -140,10 +202,10 @@ class LineSplitter:
         return lines
 
 
-def print_result(summary: dict) -> None:
+def print_result(summary: dict, passed: str = RejectionObserver.passed) -> None:
     for step in summary["steps"]:
         print(f"[{step['seen_at']:8.3f}s] {step['name']}")
-    print("[PASS] the device rejected every update" if summary["success"] else f"[FAIL] {summary['failure']}")
+    print(f"[PASS] {passed}" if summary["success"] else f"[FAIL] {summary['failure']}")
 
 
 def observe(args: argparse.Namespace, port, observer: RejectionObserver, *, reset=run_checked,
@@ -187,7 +249,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--reset-timeout", type=float, default=300.0)
     parser.add_argument("--startup-reset-retries", type=int, default=2)
     parser.add_argument("--timeout", type=float, default=1800.0)
-    parser.add_argument("--older-version", required=True, help="Version of the last update, which must not start")
+    updates = parser.add_mutually_exclusive_group(required=True)
+    updates.add_argument("--older-version", help="Version of the last update, which must not start")
+    updates.add_argument("--rolled-back-version", help="Version of the two updates that do not work")
     parser.add_argument("--require-tls-version", choices=("TLSv1.2", "TLSv1.3"), default="")
     parser.add_argument("--raw-log", type=Path, required=True)
     parser.add_argument("--summary-json", type=Path, required=True)
@@ -196,7 +260,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    observer = RejectionObserver(args.older_version, args.require_tls_version)
+    observer = (RollbackObserver(args.rolled_back_version, args.require_tls_version) if args.rolled_back_version else
+                RejectionObserver(args.older_version, args.require_tls_version))
     port = BufferedSerialReader(open_serial(args.port, args.baud))
     resets = 0
     try:
@@ -208,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
         port.close()
         summary = {**observer.summary(), "startup_resets": resets}
         write_json(args.summary_json, summary)
-        print_result(summary)
+        print_result(summary, observer.passed)
     return 0 if summary["success"] else 1
 
 

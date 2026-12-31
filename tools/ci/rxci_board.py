@@ -53,9 +53,10 @@ OTA_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 300     # tools/test_ota.p
 # tools/test_ota_rejection.py: one reset at the start, and one more each time the communication module does not start.
 OTA_REJECTION_SECONDS = 1500
 OTA_REJECTION_RESETS = 2
-OTA_REJECTION_STEP_SECONDS = OTA_REJECTION_SECONDS + 200 + (1 + OTA_REJECTION_RESETS) * rxci.RFP_HOST_LOCK_WAIT_SECONDS
+OTA_ROLLBACK_SECONDS = 2100         # one of the updates gives itself up after 600 s (OTA_TRIAL_SECONDS)
 REJECTED_FOLDERS = ("ota-unsigned", "ota-unknown", "ota-same", "ota-older")     # records of the updates to reject
-OTA_FOLDERS = (*REJECTED_FOLDERS, "ota")        # a normal OTA test has only the last
+ROLLBACK_FOLDERS = ("ota-stops", "ota-offline")     # records of the updates that the device must leave again
+OTA_FOLDERS = (*REJECTED_FOLDERS, *ROLLBACK_FOLDERS, "ota")     # a normal OTA test has only the last
 RSU_HEADER, RSU_SIGNATURE = 0x200, slice(0x2C, 0x6C)       # a signed image: header with r and s, then the OTA payload
 JOB_STATUS_ATTEMPTS, JOB_STATUS_WAIT_SECONDS = 10, 3
 # One rfp-cli call of tools/test_rx671_ota.py: the lock wait, then its own limit (--rfp-timeout default,
@@ -454,16 +455,52 @@ def rejection_images(logs: Path, older_rsu: Path, payload: Path) -> tuple[Path, 
     return folder / "running.rsu", folder / "older.bin", f"{number >> 24}.{number >> 16 & 0xFF}.{number & 0xFFFF}"
 
 
-def create_rejected_updates(board: Board, logs: Path, thing: str, payload: Path, older: Path, signer: Path, version: str,
-                            older_version: str, bucket: str, role: str, prefix: str, env: dict, hide: tuple = ()) -> None:
-    """Create the four updates that the device must reject (tools/test_ota_rejection.py). It takes the oldest job first."""
+# The first instruction of an image, behind its metadata, and an instruction that jumps to itself (BRA.B, distance 0).
+RSU_METADATA = 0x100
+STOP_HERE = b"\x2e\x00"
+# The root CA of the RSA certificates of AWS IoT Core in the application, and a place in its public key.
+ROOT_CA = b"-----BEGIN CERTIFICATE-----\nMIIDQTCCAimgAwIBAgITBmyfz5m/jAo54vB4ikPmljZbyjANBgkqhkiG9w0BAQsF\n"
+ROOT_CA_KEY = 480
+
+
+def rollback_images(logs: Path, payload: Path) -> tuple[Path, Path]:
+    """The payload of the new version, once so that it stops at the start, and once so that it cannot verify the server."""
+    folder = logs.parent / "ota-images"        # not with the logs, which the job uploads
+    folder.mkdir(parents=True, exist_ok=True)
+    image = payload.read_bytes()
+    start = int.from_bytes(image[4:8], "little")
+    entry = RSU_METADATA + int.from_bytes(image[-4:], "little") - start
+    if not RSU_METADATA <= entry < len(image) - 4:
+        raise RuntimeError("The reset vector of the new version is outside the image")
+    stops = bytearray(image)
+    stops[entry:entry + len(STOP_HERE)] = STOP_HERE
+    (folder / "stops.bin").write_bytes(stops)
+    offline, place = bytearray(image), image.find(ROOT_CA)
+    if place < 0:
+        raise RuntimeError("The new version does not contain the root CA of AWS IoT Core")
+    while place >= 0:
+        key = place + ROOT_CA_KEY
+        offline[key] = ord("A") if offline[key] != ord("A") else ord("B")
+        place = image.find(ROOT_CA, place + 1)
+    (folder / "offline.bin").write_bytes(offline)
+    return folder / "stops.bin", folder / "offline.bin"
+
+
+def create_failing_updates(board: Board, logs: Path, thing: str, payload: Path, older: Path | None, signer: Path, version: str,
+                           older_version: str, bucket: str, role: str, prefix: str, env: dict, hide: tuple = ()) -> None:
+    """Create the updates that the device must reject, or without an older version those that it must leave again
+    (tools/test_ota_rejection.py). It takes the oldest job first."""
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
     known = serialization.load_pem_private_key(TEST_SIGNING_KEY.read_bytes(), password=None)
     unknown = ec.generate_private_key(ec.SECP256R1())
-    for name, image, number, key in zip(REJECTED_FOLDERS, (payload, payload, payload, older),
-                                        (version, version, version, older_version), (None, unknown, known, known)):
+    if older:
+        updates = zip(REJECTED_FOLDERS, (payload, payload, payload, older), (version, version, version, older_version),
+                      (None, unknown, known, known))
+    else:
+        updates = zip(ROLLBACK_FOLDERS, rollback_images(logs, payload), (version, version), (known, known))
+    for name, image, number, key in updates:
         folder = logs / name
         folder.mkdir(parents=True, exist_ok=True)
         if key:
@@ -475,13 +512,13 @@ def create_rejected_updates(board: Board, logs: Path, thing: str, payload: Path,
         board.run([sys.executable, TOOLS / "create_bg96_ota_update.py", "--thing-name", thing, "--input-payload", image,
                    "--file-version", number, "--bucket", bucket, "--role-arn", role, "--region", rxci.REGION,
                    "--artifact-dir", folder, "--ota-id-prefix", f"{prefix}-{name.removeprefix('ota-')}", *signed],
-                  timeout=600, label=f"create the OTA update to reject ({name.removeprefix('ota-')})", env=env, hide=hide)
+                  timeout=600, label=f"create the OTA update that must fail ({name.removeprefix('ota-')})", env=env, hide=hide)
 
 
-def require_failed_jobs(logs: Path, session, thing: str) -> None:
+def require_failed_jobs(logs: Path, session, thing: str, folders: tuple) -> None:
     """The device reported every update as failed to AWS IoT."""
     iot = session.client("iot", region_name=rxci.REGION)
-    for name in REJECTED_FOLDERS:
+    for name in folders:
         job = json.loads((logs / name / "ota_job_meta.json").read_text(encoding="utf-8"))["aws_iot_job_id"]
         for attempt in range(JOB_STATUS_ATTEMPTS):
             status = iot.describe_job_execution(jobId=job, thingName=thing)["execution"]["status"]
@@ -490,18 +527,32 @@ def require_failed_jobs(logs: Path, session, thing: str) -> None:
             time.sleep(JOB_STATUS_WAIT_SECONDS)
         print(f"AWS IoT job of {name}: {status}", flush=True)
         if status != "FAILED":
-            raise RuntimeError(f"AWS IoT shows the rejected job of {name} as {status}, not FAILED")
+            raise RuntimeError(f"AWS IoT shows the job of {name} as {status}, not FAILED")
 
 
-def observe_rejection(board: Board, test: dict, logs: Path, older_version: str) -> None:
+def observe_failing_updates(board: Board, test: dict, logs: Path, version: list) -> None:
     folder = logs / "ota"
     observe = [sys.executable, TOOLS / "test_ota_rejection.py", "--port", board.uart, "--baud", board.baud,
-               "--older-version", older_version, "--timeout", OTA_REJECTION_SECONDS,
+               *version, "--timeout", failing_seconds(test),
                "--reset-cmd", board.reset_command(), "--reset-timeout", OTA_RESET_SECONDS,
                "--startup-reset-retries", OTA_REJECTION_RESETS,
                "--raw-log", folder / "ota_uart_raw.log", "--summary-json", folder / "ota_summary.json", *require_tls(test)]
-    board.run(observe, timeout=OTA_REJECTION_STEP_SECONDS, label="observe the rejected OTA updates on the UART",
+    limit = failing_seconds(test) + 200 + (1 + OTA_REJECTION_RESETS) * rxci.RFP_HOST_LOCK_WAIT_SECONDS
+    board.run(observe, timeout=limit, label="observe the failing OTA updates on the UART",
               log=logs / "observe.log")
+
+
+def failing_seconds(test: dict) -> int:
+    return OTA_ROLLBACK_SECONDS if test["feature"] == "ota-rollback" else OTA_REJECTION_SECONDS
+
+
+def failing_updates(test: dict, logs: Path, app: Path, payload: Path, version: str) -> tuple:
+    """What an OTA test with failing updates installs, its older payload and version, the option of the observing tool, and
+    the folders of the updates. The updates that the device must reject need the newer version on the board."""
+    if test["feature"] == "ota-reject":
+        running, older, older_version = rejection_images(logs, app, payload)
+        return running, older, older_version, ["--older-version", older_version], REJECTED_FOLDERS
+    return app, None, "", ["--rolled-back-version", version], ROLLBACK_FOLDERS
 
 
 def ota_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
@@ -510,7 +561,7 @@ def ota_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path
     import rxci_aws
 
     common, app, candidate = builds
-    reject = test["feature"] == "ota-reject"
+    failing = test["feature"] in ("ota-reject", "ota-rollback")
     config = board.config
     thing = config["thing"]
     alias = f"{thing}-ota-{os.environ.get('CI_PIPELINE_ID', '0')}-{os.environ.get('CI_JOB_ID', '0')}"
@@ -533,9 +584,10 @@ def ota_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path
                    "--meta-json", folder / "ephemeral_thing_meta.json"], timeout=300,
                   label="create the thing of this run", env=env)
         running = app / "app.rsu"
-        if reject:
-            running, older, older_version = rejection_images(logs, app / "app.rsu", candidate / "candidate.rsu")
-            create_rejected_updates(board, logs, alias, candidate / "candidate.rsu", older, candidate / "codesign_cert.pem",
+        if failing:
+            running, older, older_version, version, folders = failing_updates(
+                test, logs, app / "app.rsu", candidate / "candidate.rsu", config["ota_candidate_version"])
+            create_failing_updates(board, logs, alias, candidate / "candidate.rsu", older, candidate / "codesign_cert.pem",
                                     config["ota_candidate_version"], older_version, values["ota_bucket_variable"], role,
                                     f"{thing}-ota", env)
         else:
@@ -555,9 +607,9 @@ def ota_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path
                      "--summary-json", logs / "provision_summary.json"]
         board.run(provision, timeout=RX72N_PROVISION_STEP_SECONDS, label="provision the device credentials")
         provision_tsip_keys(board, test)
-        if reject:
-            observe_rejection(board, test, logs, older_version)
-            return require_failed_jobs(logs, rxci.aws_session(), alias)
+        if failing:
+            observe_failing_updates(board, test, logs, version)
+            return require_failed_jobs(logs, rxci.aws_session(), alias, folders)
         observe = [sys.executable, TOOLS / "test_ota.py", "--port", board.uart, "--baud", board.baud,
                    "--timeout", 900, "--expected-version", config["ota_candidate_version"],
                    "--reset-cmd", board.reset_command(), "--reset-timeout", OTA_RESET_SECONDS,
@@ -576,7 +628,7 @@ def ota_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path
     import rxci_aws
 
     common, app, candidate = builds
-    reject = test["feature"] == "ota-reject"
+    failing = test["feature"] in ("ota-reject", "ota-rollback")
     config = board.config
     role = os.environ.get(config["ota_service_role_variable"], "")
     if not role:
@@ -586,8 +638,9 @@ def ota_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path
     folder = logs / "ota"
     folder.mkdir(parents=True, exist_ok=True)
     running = app / "app.rsu"
-    if reject:
-        running, older, older_version = rejection_images(logs, running, candidate / "candidate_payload.bin")
+    if failing:
+        running, older, older_version, version, folders = failing_updates(
+            test, logs, running, candidate / "candidate_payload.bin", config["ota_candidate_version"])
     board.install(common, app, logs, rsu=running)
     session = rxci.aws_session()
     name = f"{rxci_aws.owner()}-rx65n"
@@ -613,8 +666,8 @@ def ota_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path
             credentials = None
         else:
             credentials = rxci_aws.create_thing(session, name, config["iot_policy"])
-        if reject:
-            create_rejected_updates(board, logs, name, candidate / "candidate_payload.bin", older,
+        if failing:
+            create_failing_updates(board, logs, name, candidate / "candidate_payload.bin", older,
                                     candidate / "codesign_cert.pem", config["ota_candidate_version"], older_version,
                                     config["ota_bucket"], role, "rx65n-bg96-ota",
                                     rxci_aws.environment(session))
@@ -646,9 +699,9 @@ def ota_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path
         board.run([sys.executable, TOOLS / "bg96_ota_prepare.py", *serial, *programmer,
                    "--code-signer-cert", candidate / "codesign_cert.pem"], timeout=BG96_OTA_PREPARE_STEP_SECONDS,
                   label="provision the code signing certificate")
-        if reject:
-            observe_rejection(board, test, logs, older_version)
-            return require_failed_jobs(logs, rxci.aws_session(), name)
+        if failing:
+            observe_failing_updates(board, test, logs, version)
+            return require_failed_jobs(logs, rxci.aws_session(), name, folders)
         observe = [sys.executable, TOOLS / "bg96_ota_monitor.py", *serial, *programmer,
                    "--expected-version", config["ota_candidate_version"], "--timeout", 900, "--app-reset-retries", BG96_APP_RESET_RETRIES,
                    "--activate-reset-delay", 15, "--raw-log", folder / "ota_uart_raw.log", "--summary-json", folder / "ota_summary.json"]
@@ -829,7 +882,7 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
     import rxci_aws
 
     (bundle,) = builds
-    reject = test["feature"] == "ota-reject"
+    failing = test["feature"] in ("ota-reject", "ota-rollback")
     config = board.config
     tsip = test["backend"] == "tsip"
     role = os.environ.get(config["ota_service_role_variable"], "")
@@ -850,10 +903,12 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
         else:
             credentials = rxci_aws.create_thing(session, name, config["iot_policy"])
         baseline, versions = bundle / "baseline.rsu", (config["ota_baseline_version"], config["ota_candidate_version"])
-        if reject:
-            baseline, older, older_version = rejection_images(logs, baseline, bundle / "candidate.ota.bin")
-            versions = (config["ota_candidate_version"], older_version)
-            create_rejected_updates(board, logs, name, bundle / "candidate.ota.bin", older, bundle / "signer.crt.pem",
+        if failing:
+            baseline, older, older_version, _, folders = failing_updates(
+                test, logs, baseline, bundle / "candidate.ota.bin", config["ota_candidate_version"])
+            if older:
+                versions = (config["ota_candidate_version"], older_version)
+            create_failing_updates(board, logs, name, bundle / "candidate.ota.bin", older, bundle / "signer.crt.pem",
                                     config["ota_candidate_version"], older_version, bucket, role, "rx671-ota",
                                     rxci_aws.environment(session), hide=(name,) if tsip else ())
         else:
@@ -879,16 +934,16 @@ def ota_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Path
                    *require_tls(test),
                    "--port", board.uart, "--baud", board.baud, *rx671_programmer(board),
                    "--rfp-timeout", RX671_OTA_RFP_SECONDS,
-                   "--boot-timeout", 180, "--startup-reset-retries", RX671_OTA_STARTUP_RESETS, "--ota-timeout", OTA_REJECTION_SECONDS if reject else 900,
+                   "--boot-timeout", 180, "--startup-reset-retries", RX671_OTA_STARTUP_RESETS, "--ota-timeout", failing_seconds(test) if failing else 900,
                    "--raw-log", folder / "ota_uart_raw.log",
                    "--summary-json", folder / "ota_summary.json", "--junit-output", folder / "ota-junit.xml"]
-        if reject:
-            observe.append("--expect-rejection")
+        if failing:
+            observe.append("--expect-rejection" if older else "--expect-rollback")
         # rfp-cli releases the boot loader once and runs once per startup reset.
-        board.run(observe, timeout=(600 + OTA_REJECTION_SECONDS if reject else 1500) + (1 + RX671_OTA_STARTUP_RESETS) * rxci.RFP_HOST_LOCK_WAIT_SECONDS,
-                  label=f"observe the {'rejected OTA updates' if reject else 'OTA update'} on the UART", log=logs / "observe.log")
-        if reject:
-            require_failed_jobs(logs, rxci.aws_session(), name)
+        board.run(observe, timeout=(600 + failing_seconds(test) if failing else 1500) + (1 + RX671_OTA_STARTUP_RESETS) * rxci.RFP_HOST_LOCK_WAIT_SECONDS,
+                  label=f"observe the {'failing OTA updates' if failing else 'OTA update'} on the UART", log=logs / "observe.log")
+        if failing:
+            require_failed_jobs(logs, rxci.aws_session(), name, folders)
     finally:
         try:
             # The data flash holds the Wi-Fi passphrase and the device key of this run.
@@ -955,7 +1010,8 @@ def refuse_unverified_server_rx671(registry: dict, board: Board, test: dict, dev
 RECIPES = {("rx72n", "mqtt"): mqtt_rx72n, ("rx72n", "fleet"): fleet_rx72n, ("rx72n", "ota"): ota_rx72n,
            ("rx65n", "mqtt"): mqtt_rx65n, ("rx65n", "fleet"): fleet_rx65n, ("rx65n", "ota"): ota_rx65n,
            ("rx671", "mqtt"): mqtt_rx671, ("rx671", "fleet"): fleet_rx671, ("rx671", "ota"): ota_rx671,
-           ("rx72n", "ota-reject"): ota_rx72n, ("rx65n", "ota-reject"): ota_rx65n, ("rx671", "ota-reject"): ota_rx671}
+           ("rx72n", "ota-reject"): ota_rx72n, ("rx65n", "ota-reject"): ota_rx65n, ("rx671", "ota-reject"): ota_rx671,
+           ("rx72n", "ota-rollback"): ota_rx72n, ("rx65n", "ota-rollback"): ota_rx65n, ("rx671", "ota-rollback"): ota_rx671}
 
 
 def write_junit(path: Path, name: str, seconds: float, failure: str) -> None:

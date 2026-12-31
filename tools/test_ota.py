@@ -188,6 +188,7 @@ ERROR_PATTERNS = [
         "self_test",
     ),
     ErrorPattern("version_invalid", "version_invalid", r"The image version is invalid", "self_test"),
+    ErrorPattern("watchdog_reset", "watchdog_reset", r"Restarted by the watchdog", "self_test"),
     ErrorPattern("ota_failed", "ota_job_marked_failed", r"OTA is failed!", "self_test"),
     ErrorPattern("bootloader_error", "bootloader_error", r"error occurred\. please reset your board\.", "reboot"),
 ]

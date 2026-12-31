@@ -85,6 +85,7 @@
 
 /* Include platform abstraction header. */
 #include "ota_pal.h"
+#include "ota_trial.h"
 
 /* Key Value store for fetching configuration info. */
 #include "store.h"
@@ -1301,6 +1302,15 @@ static void processOTAEvents(void)
         }
 
         OtaPalJobDocProcessingResult_t JobResult = receivedJobDocumentHandler(recvEvent.jobEvent);
+
+        /* An answer of AWS IoT Core shows that the new image can receive the next update. Erase the previous image, which
+         * makes the new one permanent. */
+        bool committed = false;
+        if ((pdTRUE == OtaTrial_IsRunning()) && (OtaPalNewImageBootFailed != JobResult))
+        {
+            committed = (OtaPalSuccess == otaPal_CommitImage());
+        }
+
         switch (JobResult)
         {
         case OtaPalJobDocFileCreated:
@@ -1362,7 +1372,10 @@ static void processOTAEvents(void)
             OtaSendEvent_FreeRTOS(&nextEvent);
 
             /* Delete buffer area */
-            deleteBufferArea();
+            if (false == committed)
+            {
+                deleteBufferArea();
+            }
             sendSuccessMessage();
             vTaskDelay(pdMS_TO_TICKS(5000));
             break;
@@ -1699,6 +1712,7 @@ static void vOTAUpdateTask(void *pvParam)
              appFirmwareVersion.u.x.major,
              appFirmwareVersion.u.x.minor,
              appFirmwareVersion.u.x.build));
+    OtaTrial_LogStart();
 
     /****************************** Init OTA Library. ******************************/
 
@@ -2117,12 +2131,8 @@ static void deleteBufferArea(void)
  *****************************************************************************/
 static void rollBackOldFirmware(void)
 {
-    /* Call otaPal_CreateFileForRx() to open FWUP then open flash */
-    if (OtaPalJobDocFileCreated == otaPal_CreateFileForRx(&jobFields))
-    {
-        otaPal_ActivateNewImage(&jobFields);
-        otaPal_CloseFileNoSignatureCheck(&jobFields);
-    }
+    /* The boot loader still has the old image, and returns to it. */
+    OtaTrial_GiveUp();
 }
 /******************************************************************************
  End of function rollBackOldFirmware

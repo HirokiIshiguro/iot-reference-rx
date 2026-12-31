@@ -55,7 +55,8 @@ variables:
       - "ota"
       - "fleet"
       - "ota-reject"
-    description: "Kind of test (needs PROFILE=full). mqtt: connect and publish. ota: update the firmware over the air. fleet: Fleet Provisioning. ota-reject: refuse an update with a wrong signature."
+      - "ota-rollback"
+    description: "Kind of test (needs PROFILE=full). mqtt: connect and publish. ota: update the firmware over the air. fleet: Fleet Provisioning. ota-reject: refuse an update with a wrong signature or no newer version. ota-rollback: return from a new version that does not work."
   REPEAT:
     value: "1"
     options:
