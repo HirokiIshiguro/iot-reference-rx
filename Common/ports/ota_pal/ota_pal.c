@@ -135,7 +135,6 @@ static OtaImageState_t prvLoadPersistedImageState(void);
 static const char * prvImageStateToString(OtaImageState_t eState);
 static OtaImageState_t prvImageStateFromString(const char * pcState);
 static void prvResetDevice(void);
-static BaseType_t prvActivateBank(void);
 
 OtaPalJobDocProcessingResult_t otaPal_CreateFileForRx(AfrOtaJobDocumentFields_t * const pFileContext)
 {
@@ -322,11 +321,9 @@ OtaPalStatus_t otaPal_ActivateNewImage(AfrOtaJobDocumentFields_t * const pFileCo
         return OtaPalActivateFailed;
     }
 
-    if (pdTRUE != prvActivateBank())
-    {
-        return OtaPalActivateFailed;
-    }
-
+    /* The image is in the buffer area and marked TESTING. The boot loader checks its signature and release number
+     * there, and swaps the banks only when both are right. */
+    R_BSP_SoftwareDelay(5000U, BSP_DELAY_MILLISECS);
     prvResetDevice();
     return OtaPalSuccess;
 }
@@ -849,31 +846,6 @@ static OtaImageState_t prvLoadPersistedImageState(void)
 static void prvResetDevice(void)
 {
     R_BSP_SoftwareReset();
-}
-
-static BaseType_t prvActivateBank(void)
-{
-#if defined(BSP_MCU_RX65N) || defined(BSP_MCU_RX72N) || defined(BSP_MCU_RX671)
-    flash_err_t err;
-    uint32_t saved_psw;
-
-    R_BSP_SoftwareDelay(5000U, BSP_DELAY_MILLISECS);
-    saved_psw = R_BSP_GET_PSW();
-    R_BSP_InterruptsDisable();
-    err = R_FLASH_Control(FLASH_CMD_BANK_TOGGLE, NULL);
-    R_BSP_SET_PSW(saved_psw);
-
-    if (FLASH_SUCCESS != err)
-    {
-        LogError(("prvActivateBank: bank toggle failed: %d", err));
-        return pdFALSE;
-    }
-
-    R_BSP_SoftwareDelay(500U, BSP_DELAY_MILLISECS);
-    return pdTRUE;
-#else
-#error "Unsupported RX MCU for OTA PAL activation"
-#endif
 }
 
 static int ExtractECDSASignature(const unsigned char * derSignature,

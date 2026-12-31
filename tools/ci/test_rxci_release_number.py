@@ -37,6 +37,11 @@ class ReleaseNumberTests(unittest.TestCase):
             for macro in ("REQUIRE_NEWER_RELEASE", "FIRST_INSTALL_OVER_UART"):
                 self.assertTrue(re.search(rf"^#define RX_BOOTLOADER_{macro} +\(1\)$", text, re.M), f"{path}: {macro}")
 
+    def test_only_the_boot_loader_swaps_the_banks(self):
+        """The boot loader compares the received image with the running one, so the application must not swap first."""
+        port = (ROOT / "Common/ports/ota_pal/ota_pal.c").read_text(encoding="utf-8")
+        self.assertNotIn("FLASH_CMD_BANK_TOGGLE", port)
+
 
 if __name__ == "__main__":
     unittest.main()
