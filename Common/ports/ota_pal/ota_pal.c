@@ -565,6 +565,7 @@ static BaseType_t prvEraseBufferArea(void)
     uint32_t numBlocks = RX_OTA_CFG_AREA_SIZE / RX_OTA_CFG_CF_BLK_SIZE;
     uint32_t eraseAddr = RX_OTA_CFG_BUF_AREA_ADDR_L + (RX_OTA_CFG_CF_BLK_SIZE * (numBlocks - 1U));
     flash_err_t flashError;
+    BaseType_t xErased;
 
     LogInfo(("prvEraseBufferArea: enter addr=%08x blocks=%u",
              (unsigned int)eraseAddr,
@@ -586,9 +587,14 @@ static BaseType_t prvEraseBufferArea(void)
     {
         LogInfo(("prvEraseBufferArea: waiting for erase completion callback"));
         xSemaphoreTake(xSemaphoreFlashAccess, portMAX_DELAY);
+        xErased = (DATA_FLASH_UPDATE_STATE_ERROR != update_data_flash_control_block.status) ? pdTRUE : pdFALSE;
         LogInfo(("prvEraseBufferArea: erase completion callback observed"));
         xSemaphoreGive(xSemaphoreFlashAccess);
-        return pdTRUE;
+        if (pdTRUE != xErased)
+        {
+            LogError(("prvEraseBufferArea: the flash reported an erase error"));
+        }
+        return xErased;
     }
 
     xSemaphoreGive(xSemaphoreFlashAccess);

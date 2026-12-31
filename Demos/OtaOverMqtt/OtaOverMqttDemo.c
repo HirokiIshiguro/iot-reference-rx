@@ -1309,6 +1309,14 @@ static void processOTAEvents(void)
         if ((pdTRUE == OtaTrial_IsRunning()) && (OtaPalNewImageBootFailed != JobResult))
         {
             committed = (OtaPalSuccess == otaPal_CommitImage());
+            if (false == committed)
+            {
+                /* The boot loader can still return to the previous image, so do not report a success. */
+                LogError(("The new image cannot be made permanent, rollback to old image... \n"));
+                vTaskDelay(pdMS_TO_TICKS(500));
+                rollBackOldFirmware();
+                break;
+            }
         }
 
         switch (JobResult)

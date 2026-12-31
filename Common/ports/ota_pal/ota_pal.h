@@ -386,7 +386,7 @@ OtaPalStatus_t otaPal_EraseArea (uint8_t area);
  *
  * This function erases the previous image, so the boot loader cannot return to it.
  *
- * @return OtaPalSuccess, or OtaPalEraseFailed: the trial of the image goes on.
+ * @return OtaPalSuccess, or OtaPalEraseFailed: the image is still on trial. Give it up (OtaTrial_GiveUp).
  *****************************************************************************/
 OtaPalStatus_t otaPal_CommitImage (void);
 
