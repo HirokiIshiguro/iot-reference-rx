@@ -81,7 +81,8 @@ typedef enum OtaPalStatus
     OtaPalActivateFailed,
     OtaPalEraseFailed,
     OtaPalFileAbort,
-    OtaPalFileClose
+    OtaPalFileClose,
+    OtaPalReleaseNotNewer
 } OtaPalStatus_t;
 
 /**
@@ -224,6 +225,7 @@ OtaPalJobDocProcessingResult_t otaPal_CreateFileForRx (AfrOtaJobDocumentFields_t
  *   OtaPalSignatureCheckFailed: The signature check failed for the specified file.
  *   OtaPalBadSignerCert: The signer certificate was not readable or zero length.
  *   OtaPalFileClose: Error in low level file close.
+ *   OtaPalReleaseNotNewer: The image is signed, but its release number is not larger than the running one.
  */
 OtaPalStatus_t otaPal_CloseFile (AfrOtaJobDocumentFields_t * const pFileContext);
 

@@ -52,6 +52,7 @@ def commands_of(test: dict, registry: dict) -> list[list[str]]:
          mock.patch.object(rxci_board, "erase_application"), \
          mock.patch.object(rxci_board, "refuse_unverified_server_rx671"), \
          mock.patch.object(rxci_board, "cleanup_ota"), mock.patch.object(rxci_board, "require_failed_jobs"), \
+         mock.patch.object(rxci_board, "rejection_images", return_value=(Path("running"), Path("older"), "0.0.1")), \
          mock.patch.object(rxci_board, "create_rejected_updates"), mock.patch.object(rxci_board, "provision_tsip_keys"), \
          mock.patch.object(rxci_board, "rx671_programmer", return_value=[]), \
          mock.patch.object(rxci, "aws_session", return_value=object()), \

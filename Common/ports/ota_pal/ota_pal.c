@@ -128,6 +128,7 @@ static BaseType_t prvWriteFlashBlocking(uint32_t destAddr,
 static BaseType_t prvWriteImageHeader(AfrOtaJobDocumentFields_t * pFileContext,
                                       const uint8_t * pRawSignature);
 static OtaPalStatus_t prvVerifyReceivedPayload(AfrOtaJobDocumentFields_t * pFileContext);
+static BaseType_t prvReceivedReleaseIsNewer(void);
 static uint8_t * prvGetSignerCert(uint32_t * pulSignerCertSize);
 static BaseType_t prvPersistImageState(OtaImageState_t eState);
 static OtaImageState_t prvLoadPersistedImageState(void);
@@ -283,6 +284,10 @@ OtaPalStatus_t otaPal_CloseFile(AfrOtaJobDocumentFields_t * const pFileContext)
     }
 
     eResult = prvVerifyReceivedPayload(pFileContext);
+    if ((OtaPalSuccess == eResult) && (pdTRUE != prvReceivedReleaseIsNewer()))
+    {
+        eResult = OtaPalReleaseNotNewer;
+    }
     OtaImageState = (OtaPalSuccess == eResult) ? OtaImageStateTesting : OtaImageStateRejected;
     (void) prvPersistImageState(OtaImageState);
     pFileContext->fileId = 0U;
@@ -711,6 +716,23 @@ static OtaPalStatus_t prvVerifyReceivedPayload(AfrOtaJobDocumentFields_t * pFile
 
     LogInfo(("prvVerifyReceivedPayload: signature verification passed"));
     return OtaPalSuccess;
+}
+
+/* The boot loader compares the same two numbers again before it starts the image. */
+static BaseType_t prvReceivedReleaseIsNewer(void)
+{
+    const OtaRsuHeader_t * pRunning = (const OtaRsuHeader_t *)RX_OTA_CFG_MAIN_AREA_ADDR_L;
+    const OtaRsuHeader_t * pReceived = (const OtaRsuHeader_t *)RX_OTA_CFG_BUF_AREA_ADDR_L;
+
+    if (pReceived->sequenceNumber > pRunning->sequenceNumber)
+    {
+        return pdTRUE;
+    }
+
+    LogError(("The received release 0x%08x is not newer than the running release 0x%08x",
+              (unsigned int)pReceived->sequenceNumber,
+              (unsigned int)pRunning->sequenceNumber));
+    return pdFALSE;
 }
 
 static uint8_t * prvGetSignerCert(uint32_t * pulSignerCertSize)

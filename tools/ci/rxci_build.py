@@ -241,7 +241,7 @@ def build_rx65n_app(registry: dict, backend: str, tls: str, kind: str, out: Path
              "--range-start", "0xFFFF0000", "--range-end", "0xFFFFFFFF", "--shift=-0x100000",
              "--drop-out-of-range"])
         run([sys.executable, "tools/create_bg96_rsu.py", "--mot", app_mot, "--key", SIGNING_KEY,
-             "--output", rsu])
+             "--sequence", application_release(app_mot), "--output", rsu])
         publish(out, {"app.rsu": rsu, "bootloader.mot": boot, "bootloader_bank1.mot": boot_bank1})
     finally:
         if log.is_file():
@@ -390,6 +390,14 @@ def build_rx671_app(registry: dict, backend: str, tls: str, kind: str, out: Path
         cleanup(work)
 
 
+def application_release(app_mot: Path) -> int:
+    """Release number of an application: the version in the project that built the file."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from release_number import project_version, release_number
+
+    return release_number(project_version(app_mot.parents[1]))
+
+
 def build_rx72n_app(registry: dict, backend: str, tls: str, kind: str, out: Path) -> None:
     project = {
         "software": "aws_ether_rx72n_envision_kit",
@@ -421,7 +429,7 @@ def build_rx72n_app(registry: dict, backend: str, tls: str, kind: str, out: Path
                  "--drop-out-of-range"])
         run([sys.executable, "tools/build_fwup_v2_rsu.py", "--mot", app_mot,
              "--prm", "tools/fwup/rx72n_envision_kit_dual_bank.prm.csv", "--key", SIGNING_KEY,
-             "--output", rsu])
+             "--seq-no", application_release(app_mot), "--output", rsu])
         publish(out, {"app.rsu": rsu, "bootloader.mot": boot, "bootloader_bank1.mot": boot_bank1})
     finally:
         if log.is_file():

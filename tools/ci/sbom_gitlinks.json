@@ -1586,12 +1586,13 @@
         "v4.7.0"
       ]
     },
-    "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule@b46927ea19b6b0a3b69d4790c13ca50a67b9c155": {
-      "children": {},
-      "tags": []
-    },
-    "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule@f7866d7061c326b1847b04ea585adfd31afdf932": {
-      "children": {},
+    "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule@fc059dbc03126a8bc43576ef0627428c6d954f97": {
+      "children": {
+        "tools/qc-evidence": [
+          "https://gitlab.saffti.jp/oss/experiment/generic/scripts/python/qc-evidence.git",
+          "9ec0e695ee5569b6c8ce993e0b7f3a0ca4037ad7"
+        ]
+      },
       "tags": []
     },
     "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/fitmodules/r_cellular/r_cellular@87b2bb41124261a78c4e15de8707fd19e9aaa592": {
@@ -1631,6 +1632,10 @@
       "tags": []
     },
     "gitlab.saffti.jp/oss/experiment/generic/scripts/python/provisioning@1fadbdf0a6da41166a844e64b925dcaa56fe7593": {
+      "children": {},
+      "tags": []
+    },
+    "gitlab.saffti.jp/oss/experiment/generic/scripts/python/qc-evidence@9ec0e695ee5569b6c8ce993e0b7f3a0ca4037ad7": {
       "children": {},
       "tags": []
     },
