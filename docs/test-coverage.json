@@ -187,7 +187,10 @@
    "class": "FUNC/LIMIT",
    "title": "新しい版が正しく動かない時は、元の版に戻る",
    "basis": ["ota-guide:OTAE2ERollbackIfUnableToConnectAfterUpdate・OTAE2EImageCrashed", "etsi:5.3-4A"],
-   "checks": [{"id": "REQ-28-1", "title": "接続できない版と、異常終了する版から、元の版に戻る", "issue": "311"}]
+   "checks": [
+    {"id": "REQ-28-1", "title": "起動しない版から、元の版に戻る", "tests": ["*:ota-rollback"], "configurations": ["sw:tls12"], "note": "戻る処理は TLS に関係しないので、1 構成で確認する"},
+    {"id": "REQ-28-2", "title": "AWS IoT Core に接続できない版から、元の版に戻る", "tests": ["*:ota-rollback"], "configurations": ["sw:tls12"], "note": "戻る処理は TLS に関係しないので、1 構成で確認する"}
+   ]
   },
   {
    "id": "REQ-29",

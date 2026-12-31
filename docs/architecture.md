@@ -10,7 +10,7 @@
 |---|---|
 | [README.md](../README.md) | repo の入口。対応ターゲット、代表性能、検証状態 |
 | [docs/details/mqtt.md](details/mqtt.md)、[ota.md](details/ota.md)、[fleet-provisioning.md](details/fleet-provisioning.md) | 機能ごとの実装仕様書（2 節） |
-| [docs/test-specification.md](test-specification.md) | 14 項目（3 基板で 42 件）のテスト番号、期待値、合否の基準 |
+| [docs/test-specification.md](test-specification.md) | 15 項目（3 基板で 45 件）のテスト番号、期待値、合否の基準 |
 | [docs/details/ci-pipeline.md](details/ci-pipeline.md) | CI の流れ、pipeline を起動する時に指定する変数、基板ごとの試験の流れ |
 | [docs/details/cellular/rx65n-cellular.md](details/cellular/rx65n-cellular.md) | RX65N の Cellular 通信の実装 |
 | [Changelog.md](../Changelog.md) | リリースごとの変更 |
@@ -107,7 +107,7 @@ RX72N Envision Kit は [ビルド開始時の処理](../Projects/boot_loader_rx7
 
 - `IREF` iot-reference-rx: [docs/test-specification.md](test-specification.md)
   - `IREF-MQTT-001`〜`004`: [docs/details/mqtt.md](details/mqtt.md)
-  - `IREF-OTA-001`〜`004`・`013`・`014`: [docs/details/ota.md](details/ota.md)
+  - `IREF-OTA-001`〜`004`・`013`〜`015`: [docs/details/ota.md](details/ota.md)
   - `IREF-FLEET-001`〜`004`: [docs/details/fleet-provisioning.md](details/fleet-provisioning.md)
 
 ### 2.4 要求と試験の対応
@@ -425,6 +425,8 @@ RX72N と RX65N の software・TSIP 両構成では、linker の配置指定で 
 | linker の RAM の先頭 | `0x04`、`0x00800000`（Ethernet の buffer・descriptor、multi TLS の heap）、`0x0085E000`（frame buffer） | 同左 | `0x04`、`0x00800000`（`BEXRAM`・`REXRAM`） | `0x04`（1 つ） |
 
 - RAM の実際の使用量（map file の値）は未記載です。
+- スタンバイ RAM の先頭 16 バイト（`0x000A4000`、3 基板で共通）は、更新した版を試す回数の記録に使います。アプリの linker の設定では使っていません。ほかの用途に使わないでください（[OTA の実装仕様](details/ota.md#元の版に戻る流れ)）。
+- 独立ウォッチドッグタイマ（IWDT）は、tick の割り込みがリフレッシュします（`Common/ports/ota_pal/ota_trial.c`）。約 35 秒の間リフレッシュが無いと、リセットします。
 - RX72N の 1 MB の RAM は、512 KB ずつの 2 つに分かれます。ほかの section の配置は、各 project の `.cproject` の「セクション（-start）」にあります。
 
 ## 8. コードの地図（C4 の 4 段目）

@@ -2,7 +2,7 @@
 
 [[_TOC_]]
 
-この文書は、[機能仕様書](../architecture.md#2-機能と実装仕様書)の機能「OTA による更新」の実装仕様書です。仕様書キーは `OTA` で、試験は `IREF-OTA-001`〜`004`・`013`・`014` です（[試験仕様](../test-specification.md)）。面の番地と大きさは、[資源の配分](../architecture.md#72-code-flash-の分け方)にあります。
+この文書は、[機能仕様書](../architecture.md#2-機能と実装仕様書)の機能「OTA による更新」の実装仕様書です。仕様書キーは `OTA` で、試験は `IREF-OTA-001`〜`004`・`013`〜`015` です（[試験仕様](../test-specification.md)）。面の番地と大きさは、[資源の配分](../architecture.md#72-code-flash-の分け方)にあります。
 
 ## 1. 決まり
 
@@ -19,6 +19,9 @@
 | 9 | main 面にアプリが無い時、boot loader は UART でファームウェア（`userprog.rsu`）を受け取り、署名を確かめて書く | RX671 |
 | 10 | 更新後のアプリは、更新を受け入れる直前に、起動してからの heap の最小の空きを UART に出す | 全基板 |
 | 11 | FreeRTOS+TCP の network buffer の最小の空きを UART に出す。RX671 は、Wi-Fi の buffer の最大の使用と、失敗の回数も出す | RX72N・RX671 |
+| 12 | 新しい版が AWS IoT Core から応答を受け取るまで、元の版を残す。応答を受け取ったら元の版を消去し、更新を確定する | 全基板 |
+| 13 | 確定しないまま 3 回起動した時と、600 秒以内に確定できない時は、元の版に戻る。元の版は、更新の失敗を AWS に通知する | 全基板 |
+| 14 | 約 35 秒の間、割り込みが止まると、ウォッチドッグで再起動し、`Restarted by the watchdog.` を出す | 全基板 |
 
 ## 2. 流れ
 
@@ -29,7 +32,18 @@
 5. 最後の block のあと、file を閉じ、署名とリリース番号を確かめる（決まり 3。`Common/ports/ota_pal/ota_pal.c`）。
 6. software reset で再起動する（決まり 4）。この時点では、元の版の面のまま。
 7. boot loader が buffer 面の image の署名とリリース番号を確かめ、面を切り替えて、新しい版を起動する（決まり 5）。
-8. 新しい版のアプリが版を出し（決まり 6）、版が高い事を確かめて受け入れ、更新を確定する（決まり 7）。
+8. 新しい版のアプリが版を出し（決まり 6）、AWS IoT Core から job を受け取ると、元の版を消去する（決まり 12）。版が高い事を確かめて受け入れ、更新を確定する（決まり 7）。
+
+### 元の版に戻る流れ
+
+新しい版が 8 に進めない時は、元の版に戻ります（決まり 13）。処理は、boot loader と [`Common/ports/ota_pal/ota_trial.c`](../../Common/ports/ota_pal/ota_trial.c) にあります。
+
+1. boot loader は、新しい版を試す間、元の版を buffer 面に残す。起動の回数をスタンバイ RAM に数え、起動の前にウォッチドッグを動かす。
+2. 新しい版が途中で止まると、ウォッチドッグで再起動する（決まり 14）。
+3. 3 回起動しても確定しない時、または新しい版が 600 秒で断念した時は、boot loader が元の版に切り替え、新しい版を消去する。
+4. 元の版は、同じ job を AWS から受け取り、`OTA is failed!` を出して、失敗を通知する。
+
+更新の直後に回線が切れていると、正常な新しい版でも元の版に戻ります。その場合は、更新をやり直します。時間は `OTA_TRIAL_SECONDS` で変えられます。スタンバイ RAM の先頭 16 バイトは、この処理だけが使います。詳しくは [boot loader の設計書](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule/-/blob/main/docs/architecture.md#更新の確認)にあります。
 
 リリース番号は、アプリの版 x.y.z を 1 つの数（`0xXXYYZZZZ`）にしたものです。イメージのメタデータの先頭（`sequence_number`）にあり、署名の対象に入っています。[`tools/release_number.py`](../../tools/release_number.py) が計算し、イメージを作るスクリプトが書きます。番号を指定しないと、イメージの作成はエラーになります。
 
@@ -63,6 +77,9 @@
 | 9 | `Loading user code signer public key from LittleFS:`、`start installing user program.`、`send "userprog.rsu" via UART.`、`completed installing firmware.`、`update LIFECYCLE_STATE` |
 | 10 | `Smallest free heap since the start: <B> bytes` |
 | 11 | RX72N: `Network buffers: <今の空き> lowest <最小の空き>`（FreeRTOS+TCP が、数が変わった時に出す）。RX671: `[RX671_OTA_CAPACITY] minheap=<B> minnbuf=<個> whdmax=<個> tempfail=<回> permfail=<回> waitloop=<回>` |
+| 12 | `The new image is on trial. It must reach AWS IoT Core within <秒> s.`、`The new image is permanent.` |
+| 13 | boot loader の `is on trial. start <N> of 3.`、`the update did not confirm itself. return to the previous firmware.`、`the update was taken back`。元の版の `OTA is failed!` |
+| 14 | `Restarted by the watchdog.` |
 
 ## 4. 決まりと試験の対応
 
@@ -79,8 +96,11 @@
 | 9 | `IREF-OTA-001`〜`004` の RX671 | — |
 | 10 | `IREF-OTA-001`〜`004` | 更新を受け入れた後の heap |
 | 11 | `IREF-OTA-001`〜`004` の RX72N・RX671 | 合否の閾値は試験仕様にある |
+| 12 | `IREF-OTA-001`〜`004` | 行は見ず、更新の後に新しい版が受け入れられた事で代える |
+| 13 | `IREF-OTA-015` | — |
+| 14 | `IREF-OTA-015` | boot loader が動かしたウォッチドッグによる再起動を見る。ほかの試験は、`Restarted by the watchdog.` が出ると不合格にする |
 
 ## 5. 確かめていない事
 
-- 新しい版が起動できない時に、元の版へ戻る試験はありません。今の boot loader は、新しい版を起動する前に元の版を消去するので、戻れません（[試験仕様の非対象](../test-specification.md#非対象)）。
+- 更新を試している途中に電源が切れる場合は、実機では確かめていません（boot loader の単体試験で確かめています）。
 - 決まり 11 の RX671 の閾値（`minnbuf` 4 以上、`whdmax` 8 未満など）の根拠は、この repo の文書にありません。
