@@ -178,6 +178,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--bucket", required=True)
     parser.add_argument("--signing-profile", default=None)
     parser.add_argument("--custom-signature-der", type=Path, default=None)
+    parser.add_argument("--unsigned", action="store_true",
+                        help="Create the update without a signature. Only for a test: the device must reject it.")
     parser.add_argument("--code-signer-cert", type=Path, default=None)
     parser.add_argument("--certificate-name", default=None)
     parser.add_argument("--role-arn", required=True)
@@ -221,7 +223,10 @@ def main() -> int:
         raise SystemExit(f"OTA payload not found: {args.input_payload}")
     if args.custom_signature_der is not None and not args.custom_signature_der.is_file():
         raise SystemExit(f"custom signature not found: {args.custom_signature_der}")
-    if args.custom_signature_der is None and not args.signing_profile:
+    unsigned = getattr(args, "unsigned", False)
+    if unsigned and (args.custom_signature_der is not None or args.signing_profile):
+        raise SystemExit("--unsigned cannot be combined with --custom-signature-der or --signing-profile")
+    if args.custom_signature_der is None and not args.signing_profile and not unsigned:
         raise SystemExit("--signing-profile is required when --custom-signature-der is not used")
 
     artifact_dir = args.artifact_dir.resolve()
@@ -255,7 +260,7 @@ def main() -> int:
         args.thing_name,
         ota_update_id,
     )
-    code_signing_mode = "custom" if args.custom_signature_der is not None else "aws-signer"
+    code_signing_mode = "none" if unsigned else "custom" if args.custom_signature_der is not None else "aws-signer"
     if code_signing_mode == "aws-signer":
         validate_signed_prefix(args.thing_name, ota_update_id, signed_prefix)
     meta = {
@@ -312,6 +317,7 @@ def main() -> int:
         s3_version=file_location["s3Location"].get("version"),
     )
 
+    code_signing = None
     if args.custom_signature_der is not None:
         certificate_name = args.certificate_name
         if certificate_name is None:
@@ -329,7 +335,7 @@ def main() -> int:
                 "signatureAlgorithm": "ECDSA",
             }
         }
-    else:
+    elif not unsigned:
         code_signing = {
             "startSigningJobParameter": {
                 "signingProfileName": args.signing_profile,
@@ -349,7 +355,7 @@ def main() -> int:
         "targetSelection": "SNAPSHOT",
         "files": [
             {
-                "codeSigning": code_signing,
+                **({"codeSigning": code_signing} if code_signing else {}),
                 "fileVersion": args.file_version,
                 "fileName": s3_key,
                 "fileLocation": file_location,

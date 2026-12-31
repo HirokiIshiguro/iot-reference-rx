@@ -21,7 +21,7 @@ class ResultTests(unittest.TestCase):
         self.assertEqual([{"when": "always"}], store["rules"])
         self.assertNotIn("needs", store)
         self.assertEqual({"CI_PIPELINE_ID": "7"}, json.loads(store["variables"]["RXCI_RUN"]))
-        self.assertEqual(1 + 36 + 10, len(store["dependencies"]))
+        self.assertEqual(1 + 42 + 10, len(store["dependencies"]))
         for name in store["dependencies"]:
             with self.subTest(name=name):
                 self.assertTrue(any(path == "out/results/" or path.endswith("records.json")
@@ -39,10 +39,18 @@ class ResultTests(unittest.TestCase):
             with self.subTest(selection=selection):
                 self.assertNotIn("collect results", self.jobs(*selection))
 
+    def test_a_board_test_checks_out_the_submodules_its_tools_import(self):
+        for board in ("rx72n", "rx65n", "rx671"):
+            variables = self.jobs("full", "", 1)[f"{board}:sw:tls12:mqtt"]["variables"]
+            self.assertEqual("tools/qc-evidence tools/provisioning", variables["GIT_SUBMODULE_PATHS"])
+
     def test_the_cleanup_of_a_board_comes_before_its_result(self):
         finish, result = self.jobs("full", "", 1)["rx671:tsip:tls13:mqtt"]["after_script"]
         self.assertIn("rxci.py finish rx671:tsip:tls13:mqtt", finish)
         self.assertIn("--test IREF-MQTT-004@RX671 --junit out/logs/junit.xml", result)
+        self.assertNotIn("--measured", result)
+        result = self.jobs("full", "", 1)["rx671:tsip:tls13:ota"]["after_script"][1]
+        self.assertTrue(result.endswith("--measured out/logs/measured.json"))
 
     def test_measurements_of_the_comparison_builds_are_left_out(self):
         records = [{"condition": "BENCH-13", "backend": "sw", "value": 5, "unit": "kbps", "job_url": "https://example.com/j"},

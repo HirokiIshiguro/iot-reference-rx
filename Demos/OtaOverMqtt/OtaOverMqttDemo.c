@@ -805,6 +805,7 @@ static OtaPalJobDocProcessingResult_t receivedJobDocumentHandler(OtaJobEventData
             }
             else
             {
+                xResult = OtaPalJobDocParseFailed;
                 LogError(("Failed to decode the image signature to DER format."));
             }
         }
@@ -1344,6 +1345,10 @@ static void processOTAEvents(void)
             sendFailedMessage();
             vTaskDelay(pdMS_TO_TICKS(5000));
             LogError(("The job document cannot be parsed or corrupted!\n"));
+
+            /* Without this event the agent would take no other job until the next reset. */
+            nextEvent.eventId = OtaAgentEventRequestJobDocument;
+            OtaSendEvent_FreeRTOS(&nextEvent);
             break;
 
         case OtaPalJobDocProcessingStateInvalid:
@@ -2027,6 +2032,7 @@ static OtaPalJobDocProcessingResult_t verifyVersion(char *updaterVersion)
             /* Set the demo event bit to let the demo to run */
             xEventGroupSetBits(xStartDemoEventGroup, (EventBits_t)SELF_TEST_PASSED);
 
+            LogInfo(("Smallest free heap since the start: %u bytes", (unsigned int)xPortGetMinimumEverFreeHeapSize()));
             LogInfo(("New image has higher version than current image, accepted!\n"));
             return OtaPalNewImageBooted;
         }

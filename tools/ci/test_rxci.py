@@ -28,23 +28,24 @@ def registry(ready=()):
 
 
 class RegistryTests(unittest.TestCase):
-    def test_release_set_is_three_boards_times_twelve(self):
+    def test_release_set_is_three_boards_times_fourteen(self):
         tests = rxci.load_registry()["tests"]
-        self.assertEqual(len(tests), 36)
-        self.assertEqual(len({test["name"] for test in tests}), 36)
-        self.assertEqual(len({test["id"] for test in tests}), 36)
+        self.assertEqual(len(tests), 42)
+        self.assertEqual(len({test["name"] for test in tests}), 42)
+        self.assertEqual(len({test["id"] for test in tests}), 42)
         for board in ("rx72n", "rx65n", "rx671"):
-            self.assertEqual(sum(test["board"] == board for test in tests), 12)
+            self.assertEqual(sum(test["board"] == board for test in tests), 14)
 
     def test_test_numbers_are_fixed_in_tests_json(self):
         """A number is IREF-<key>-<3 digits>, the same on every board, and never derived from the axes."""
         data = rxci.load_registry()
         self.assertEqual(set(data["ids"]), {test["name"].split(":", 1)[1] for test in data["tests"]})
         for test in data["tests"]:
-            key = {"mqtt": "MQTT", "ota": "OTA", "fleet": "FLEET"}[test["feature"]]
+            key = {"mqtt": "MQTT", "ota": "OTA", "ota-reject": "OTA", "fleet": "FLEET"}[test["feature"]]
             self.assertRegex(test["id"], rf"^IREF-{key}-\d{{3}}@{test['board'].upper()}$")
         self.assertEqual(sorted(data["ids"].values()),
-                         sorted(f"IREF-{key}-{number:03d}" for key in ("MQTT", "OTA", "FLEET") for number in range(1, 5)))
+                         sorted([f"IREF-{key}-{number:03d}" for key in ("MQTT", "OTA", "FLEET") for number in range(1, 5)]
+                                + ["IREF-OTA-013", "IREF-OTA-014"]))   # 005 to 012 are retired
         fixed = {test["name"]: test["id"] for test in data["tests"]}
         self.assertEqual(fixed["rx72n:sw:tls12:mqtt"], "IREF-MQTT-001@RX72N")
         self.assertEqual(fixed["rx65n:sw:tls12:ota"], "IREF-OTA-001@RX65N")
@@ -59,8 +60,8 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual("BENCH-01@RX65N", previous["BENCH-13"])
         self.assertEqual("BENCH-12@RX671", previous["BENCH-36"])
         catalog = rxci.test_catalog(rxci.load_registry())
-        today = {item["id"] for item in catalog["tests"] + catalog["measurements"]["items"]}
-        self.assertEqual(today - {"CHECK"}, set(previous.values()))
+        today = {item["id"] for item in catalog["tests"] + catalog["measurements"][0]["items"]}
+        self.assertLessEqual(set(previous.values()), today)
         self.assertFalse(today & set(previous))
 
     def test_a_test_without_a_number_stops_the_plan(self):
@@ -85,8 +86,8 @@ class RegistryTests(unittest.TestCase):
     def test_rx671_software_build_depends_on_the_tls_version(self):
         data = rxci.load_registry()
         tests = {test["name"]: test for test in data["tests"]}
-        self.assertEqual(rxci.build_variant(tests["rx671:sw:tls12:mqtt"], data), "rx671/software-tls12/app")
-        self.assertEqual(rxci.build_variant(tests["rx671:sw:tls13:mqtt"], data), "rx671/software-tls13/app")
+        self.assertEqual(rxci.build_variant(tests["rx671:sw:tls12:mqtt"], data), "rx671/software-tls12/ota")
+        self.assertEqual(rxci.build_variant(tests["rx671:sw:tls13:mqtt"], data), "rx671/software-tls13/ota")
 
 
 class PlanTests(unittest.TestCase):
@@ -119,9 +120,8 @@ class PlanTests(unittest.TestCase):
         name = "rx671:sw:tls12:mqtt"
         jobs, summary = rxci.child_pipeline(registry([name, "rx72n:sw:tls12:mqtt"]), "check", "^rx671:sw:tls12:mqtt$", 1)
         self.assertEqual(summary["tests"], [name])
-        self.assertEqual(summary["builds"], ["rx671/common", "rx671/software-tls12/app"])
-        self.assertEqual(jobs[name]["needs"], [{"job": "build rx671/common", "artifacts": True},
-                                               {"job": "build rx671/software-tls12/app", "artifacts": True}])
+        self.assertEqual(summary["builds"], ["rx671/software-tls12/ota"])
+        self.assertEqual(jobs[name]["needs"], [{"job": "build rx671/software-tls12/ota", "artifacts": True}])
 
     def test_repeat_makes_one_job_per_run_and_one_build(self):
         name = "rx72n:sw:tls12:mqtt"
@@ -145,7 +145,7 @@ class PlanTests(unittest.TestCase):
         ready = ["rx72n:sw:tls12:mqtt"]
         _, summary = rxci.child_pipeline(registry(ready), "full", "", 1)
         self.assertEqual(summary["tests"], ready)
-        self.assertEqual(len(summary["not_implemented"]), 35)
+        self.assertEqual(len(summary["not_implemented"]), 41)
 
     def test_selecting_only_unimplemented_tests_is_an_error(self):
         with self.assertRaises(SystemExit):
@@ -241,7 +241,7 @@ class PlanTests(unittest.TestCase):
         key = rxci_build.cache_key(full, "rx72n/software/app")
         self.assertEqual(len(key), 40)
         self.assertNotEqual(key, rxci_build.cache_key(full, "rx72n/software/ota"))
-        self.assertEqual(rxci_build.cache_key(full, "rx671/software-tls12/app"), "")
+        self.assertEqual(rxci_build.cache_key(full, "rx671/software-tls12/fleet"), "")
         self.assertEqual(rxci_build.cache_key(full, "rx671/software-tls12/fleet"), "")
         self.assertNotEqual(rxci_build.cache_key(full, "rx671/software-tls12/ota"), "")
 
@@ -464,16 +464,18 @@ class BoardRfpLimitTests(unittest.TestCase):
         board = module.Board(registry, "rx671")
         test = {"backend": "sw", "tls": "tls13"}
         with tempfile.TemporaryDirectory() as folder, \
-                patch.object(module, "install_rx671"), patch.object(module, "erase_application"), \
+                patch.object(module, "rx671_device", return_value=[]), patch.object(module, "provision_rx671"), \
+                patch.object(module, "refuse_unverified_server_rx671"), patch.object(module.Board, "download"), \
                 patch.object(module.Board, "run") as step:
-            module.mqtt_rx671(registry, board, test, [Path(folder), Path(folder)], Path(folder))
-        command = [str(part) for part in step.call_args.args[0]]
+            module.mqtt_rx671(registry, board, test, [Path(folder)], Path(folder))
+        observer, = [call for call in step.call_args_list if call.kwargs["label"].startswith("observe")]
+        command = [str(part) for part in observer.args[0]]
         reset = float(command[command.index("--reset-timeout") + 1])
         observe = float(command[command.index("--timeout") + 1])
         attempts = int(command[command.index("--startup-retries") + 1]) + 1
         self.assertEqual(rxci.RFP_HOST_LOCK_WAIT_SECONDS + 90, reset)
         self.assertEqual(2, attempts)
-        self.assertGreaterEqual(step.call_args.kwargs["timeout"], attempts * (reset + observe))
+        self.assertGreaterEqual(observer.kwargs["timeout"], attempts * (reset + observe))
 
     def test_rx671_provisioner_allows_the_lock_wait_for_its_four_rfp_calls(self):
         from unittest.mock import patch
@@ -481,13 +483,10 @@ class BoardRfpLimitTests(unittest.TestCase):
         module = self.board_module()
         registry = rxci.load_registry()
         board = module.Board(registry, "rx671")
-        variable = board.config["tsip_thing_variable"]
-        certificate = board.config["tsip_certificate_variable"]
         with tempfile.TemporaryDirectory() as folder, \
-                patch.dict(os.environ, {variable: "fixture-thing", certificate: __file__}), \
                 patch.object(module, "endpoint", return_value="fixture.invalid"), \
                 patch.object(module.Board, "run") as step:
-            module.provision_rx671_tsip(registry, board, {"tls": "tls13"}, Path(folder), Path(folder))
+            module.provision_rx671(registry, board, {"tls": "tls13"}, [], Path(folder), Path(folder))
         command = [str(part) for part in step.call_args.args[0]]
         rfp = float(command[command.index("--rfp-timeout") + 1])
         self.assertEqual(rxci.RFP_HOST_LOCK_WAIT_SECONDS + 120, rfp)
@@ -514,7 +513,7 @@ class ObserverResetLimitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
             stack.enter_context(patch.object(module.Board, "install"))
             step = stack.enter_context(patch.object(module.Board, "run"))
-            for target in ("install_rx671", "erase_application", "cleanup_ota", "provision_rx671_tsip"):
+            for target in ("install_rx671", "erase_application", "cleanup_ota", "provision_rx671"):
                 stack.enter_context(patch.object(module, target))
             stack.enter_context(patch.object(module, "required_file", return_value=__file__))
             stack.enter_context(patch.object(module, "endpoint", return_value="fixture.invalid"))
@@ -524,7 +523,8 @@ class ObserverResetLimitTests(unittest.TestCase):
             aws.create_thing.return_value = {"certificate": "fixture", "private_key": "fixture"}
             stack.enter_context(patch.dict(sys.modules, {"rxci_aws": aws}))
             stack.enter_context(patch.dict(os.environ, environment))
-            getattr(module, recipe)(registry, board, test, [Path(folder)] * builds, Path(folder))
+            getattr(module, recipe)(registry, board, {"feature": recipe.split("_")[0], **test},
+                                    [Path(folder)] * builds, Path(folder))
             return module, step.call_args_list, module.install_rx671
 
     @staticmethod
@@ -588,17 +588,20 @@ class ObserverResetLimitTests(unittest.TestCase):
                 self.assertEqual(3, attempts)
                 self.assertEqual(400 + attempts * lock, timeout)
 
-    def test_rx72n_tsip_tls12_mqtt_ends_with_the_refusal_of_an_unverified_server(self):
+    def test_mqtt_ends_with_the_refusal_of_an_unverified_server(self):
         label = "refuse a server"
-        _, calls, _ = self.run_recipe("rx72n", "mqtt_rx72n", {"backend": "tsip", "tls": "tls12"})
-        command, timeout = self.find(calls, label)
-        self.assertTrue(calls[-1].kwargs["label"].startswith(label))    # Last: it changes the settings of the board.
-        self.assertIn("test_tls_rejection_rx72n.py", command[1])
-        # Two cases and the restore, each with two resets (rfp-cli).
-        self.assertEqual(3 * (120 + 180 + 2 * rxci.RFP_HOST_LOCK_WAIT_SECONDS), timeout)
-        for test in ({"backend": "sw", "tls": "tls12"}, {"backend": "tsip", "tls": "tls13"}):
-            _, calls, _ = self.run_recipe("rx72n", "mqtt_rx72n", test)
-            self.assertFalse([call for call in calls if call.kwargs.get("label", "").startswith(label)])
+        for board, seconds in (("rx72n", 180), ("rx65n", 420)):
+            for tls in ("tls12", "tls13"):
+                with self.subTest(board=board, tls=tls):
+                    _, calls, _ = self.run_recipe(board, f"mqtt_{board}", {"backend": "tsip", "tls": tls})
+                    command, timeout = self.find(calls, label)
+                    self.assertTrue(calls[-1].kwargs["label"].startswith(label))    # Last: it changes the settings of the board.
+                    self.assertIn("test_tls_rejection.py", command[1])
+                    # Two cases and the restore, each with two resets (rfp-cli).
+                    self.assertEqual(3 * (120 + seconds + 2 * rxci.RFP_HOST_LOCK_WAIT_SECONDS), timeout)
+                    self.assertEqual(tls == "tls13" and board == "rx72n", "--relay" in command)
+                    # The cellular board cannot reach the host that passes the connection on.
+                    self.assertEqual(tls == "tls13" and board == "rx65n", "root-ca" in command)
 
     def test_rx65n_bg96_steps_allow_the_lock_wait_for_each_rfp_call(self):
         lock = rxci.RFP_HOST_LOCK_WAIT_SECONDS

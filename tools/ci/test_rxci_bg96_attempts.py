@@ -26,7 +26,7 @@ START = "[MQTT] [INFO] Creating a TLS connection to broker.example.com:8883.\n"
 # The two lines of one attempt, as in job 122459.
 FAILED = ("[MQTT] [ERROR] Failed to connect to server: DNS resolution failed: Hostname=broker.example.com.\n"
           "[MQTT] [ERROR] Failed to connect to broker.example.com with error -6.\n")
-PASSED = "Successfully subscribed to topic\nSuccessfully sent QoS\n"
+PASSED = "Successfully subscribed to topic\nSuccessfully sent QoS\nReceived incoming publish message Task 0 publishing message 0\n"
 
 
 class FakePort:

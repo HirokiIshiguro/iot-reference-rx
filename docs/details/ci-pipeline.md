@@ -1,8 +1,8 @@
 # CI/CD 運用
 
-この repo の CI は、3 種類の基板（RX72N・RX65N・RX671）に実際にファームウェアを書き込み、AWS IoT Core へつないで 36 通りの試験を自動で行います。
+この repo の CI は、3 種類の基板（RX72N・RX65N・RX671）に実際にファームウェアを書き込み、AWS IoT Core へつないで 42 通りの試験を自動で行います。
 
-- 試験は 36 通りです。基板 3 種 × TLS の実装 2 種（software と TSIP）× TLS 1.2 / 1.3 × 機能 3 種（MQTT・OTA・Fleet Provisioning）で、すべて実装済みです。
+- 試験は 42 通りです。基板 3 種 × TLS の実装 2 種（software と TSIP）× TLS 1.2 / 1.3 × 機能 3 種（MQTT・OTA・Fleet Provisioning）の 36 通りと、OTA で不正な署名の更新を拒否する 6 通り（基板 3 種 × TLS の実装 2 種）です。
 - pipeline を手動で起動する時に、変数で実行する試験を選びます。何も選ばなければ、CI のスクリプトの単体試験だけが動きます。基板は使いません。
 - 全体は親 pipeline と子 pipeline の 2 段です。親が子の定義を作って起動し、子がビルド、基板の試験、通信速度の測定、後処理を行います。
 - 基板は 1 枚ずつ専用に使います。同じ基板の試験は同時に 1 本しか動きません。
@@ -44,7 +44,7 @@ flowchart LR
 
 ## 試験の一覧
 
-試験の名前は `<基板>:<backend>:<tls>:<feature>` の形です。例は `rx72n:sw:tls12:mqtt` です。36 試験の番号・名前・確かめる事・合否の基準は、[試験仕様](../test-specification.md)にあります。
+試験の名前は `<基板>:<backend>:<tls>:<feature>` の形です。例は `rx72n:sw:tls12:mqtt` です。42 試験の番号・名前・確かめる事・合否の基準は、[試験仕様](../test-specification.md)にあります。
 
 - 一覧の正本は [`tools/ci/tests.json`](../../tools/ci/tests.json) で、`python3 tools/ci/rxci.py list` で番号と名前を確かめられます。
 - `PROFILE=smoke` で実行するのは、各基板の `sw:tls12:mqtt` の 3 試験です（`tests.json` の `smoke`）。
@@ -59,7 +59,7 @@ flowchart LR
 | `BOARD` | `all` | `all` / `rx72n` / `rx65n` / `rx671` | 試験する基板（`PROFILE=benchmark` では、ベンチマークを実行する基板） |
 | `BACKEND` | `all` | `all` / `sw` / `tsip` | TLS の実装 |
 | `TLS` | `all` | `all` / `tls12` / `tls13` | TLS の版 |
-| `FEATURE` | `all` | `all` / `mqtt` / `ota` / `fleet` | 試験の種類 |
+| `FEATURE` | `all` | `all` / `mqtt` / `ota` / `fleet` / `ota-reject` | 試験の種類 |
 | `REPEAT` | `1` | `1` / `2` / `3` / `5` / `10` | 選んだ各試験を何回実行するか。1 回ごとに 1 job |
 | `REBUILD` | `false` | `false` / `true` | `true`: すべてのファームウェアを作り直す。`false`: 入力が同じ build を再利用する |
 | `BENCHMARK` | `true` | `true` / `false` | `true`: `PROFILE=full` で、選んだ基板の速度のベンチマークも実行する（`BACKEND`・`TLS`・`FEATURE` が `all` で `TEST` が空の時だけ）。`false`: 試験だけ |
@@ -83,9 +83,9 @@ flowchart LR
 |---|---|---|---|
 | CI のスクリプトの単体試験だけ | `check` | なし | `check` |
 | 基板なしで試験用ファームウェアをビルド | `build` | なし | `check`、試験用 31 種類と互換方式の試作 1 種類の build |
-| 基板で少数の試験 | `smoke` | なし | `check`、build 6 本、基板の 3 試験、`sweep` |
-| 基板ですべての試験 | `full` | なし | `check`、試験用 31 種類のビルド、基板の 36 試験、ベンチマーク用 10 種類のビルドと 72 通りの測定、`sweep` |
-| 基板ですべての試験（ベンチマークなし） | `full` | `BENCHMARK=false` | `check`、全 31 種類の build、基板の 36 試験、`sweep` |
+| 基板で少数の試験 | `smoke` | なし | `check`、build 5 本、基板の 3 試験、`sweep` |
+| 基板ですべての試験 | `full` | なし | `check`、試験用 31 種類のビルド、基板の 42 試験、ベンチマーク用 10 種類のビルドと 72 通りの測定、`sweep` |
+| 基板ですべての試験（ベンチマークなし） | `full` | `BENCHMARK=false` | `check`、全 31 種類の build、基板の 42 試験、`sweep` |
 | ベンチマークだけ | `benchmark` | `BOARD=rx72n` など | `check`、その基板のベンチマーク |
 | 1 つの基板の試験 | `full` | `BOARD=rx671` | `check`、必要な build、その基板の 12 試験、通信速度の測定（`BENCHMARK=false` で省略）、`sweep` |
 | 1 種類の試験を全基板で | `full` | `FEATURE=ota`（`BACKEND`・`TLS` も同様） | `check`、必要な build、条件に合う試験、`sweep` |
@@ -237,7 +237,7 @@ CA 秘密鍵は RPi #4 に置き、EC2 の user-data に渡すのは発行した
 - build は `build <基板>/<名前>` という名前の job です。`<名前>` は `common`（基板ごとに commit に 1 つ。provisioner の image と署名者の証明書・公開鍵。RX671 は boot loader も）、`software/app`・`software/fleet`・`software/ota`、`tsip-<tls>/<種類>` のように決まります。
 - RX72N と RX65N の software は、1 つの build が TLS 1.2 と 1.3 の両方に使えます。TSIP は TLS の版を build に含めるので、`tsip-tls12` と `tsip-tls13` に分かれます。RX671 は software も TLS の版ごとです（`tests.json` の `software_build_per_tls`）。
 - OTA の試験は、通常のアプリと、版を上げた更新用のファームウェアの両方が要ります。RX671 の OTA は、provisioner・boot loader・基準のアプリ・更新用のファームウェアを 1 つの build にまとめます。
-- RX671 の TSIP の MQTT は、専用の build を持ちません。OTA の成果物一式（`tsip-<tls>/ota`）に入っている基準のアプリを使います。
+- RX671 の MQTT は、専用の build を持ちません。OTA の成果物一式（`software-<tls>/ota`・`tsip-<tls>/ota`）に入っている基準のアプリを使います。
 - build の同時数は 5 本です（`tests.json` の `build_lanes`）。build を `resource_group`（`windows-ccrx-build-1`〜`-5`）に振り分けて、pipeline をまたいでも 5 本を超えないようにします。
 - 親のビルドは、使わない submodule（`rx-driver-package`、`coreHTTP`、`coreSNTP`、`Device-Defender`、`Device-Shadow`、`SigV4`、`Test/` の 2 つ）を取得しません（`rxci_build.py` の `UNUSED_DEPENDENCIES`）。ベンチマーク用のソースには含めます。
 - 集計ツールの `tools/qc-evidence` は、`check` job だけが取得します。`.gitmodules` に `update = none` と書いてあるので、親のビルドもベンチマークも取得しません。取得する時は `git submodule update --init --checkout tools/qc-evidence` を実行します。
@@ -289,7 +289,7 @@ build が重なると、PC の仮想メモリが足りなくなり、e² studio 
 
 - 入力は、commit に入っているファイル（依存する submodule は固定された commit で）、build の名前、`tests.json` の基板の設定、e² studio の command line の場所です。文書（`docs/`・`*.md`）、`.gitlab-ci.yml`、試験や基板側のスクリプト、ほかの基板の `Projects/` のフォルダなど、ビルド結果に影響しないファイルは入力に数えません。`tools/ci/` にファイルを追加した時は、`rxci_build.py` の `NOT_BUILD_INPUTS` か、`test_rxci_build_cache.py` の `CI_BUILD_INPUTS` に入れます。
 - 再利用するビルド成果物は、build 用 runner の `C:\b\ws\rxci-build-cache` に、入力から作った名前で置きます。読み込み・書き込み・削除を排他し、最後に使った時刻が新しい順に最大 80 件、合計 2 GB まで残します。
-- 認証情報を含む image（RX671 の `app` と `fleet`）は、再利用しません。毎回作り、暗号化して artifact にします。
+- 認証情報を含む image（RX671 の `fleet`）は、再利用しません。毎回作り、暗号化して artifact にします。
 - `REBUILD=true`、または schedule の pipeline は、再利用せず、作り直して置き換えます。コンパイラや e² studio を同じ場所のまま更新した時は、`REBUILD=true` で 1 回実行します。
 
 ## 基板の排他
@@ -315,15 +315,15 @@ build が重なると、PC の仮想メモリが足りなくなり、e² studio 
 |---|---|---|---|
 | RX72N | 共通の書き込み。UART の CLI で、device の証明書・鍵・接続先を設定する | UART のログで MQTT・Fleet・OTA を観測する | MQTT は固定の thing と証明書。Fleet は claim 証明書で作られた thing を、試験の後で削除。OTA は試験専用の thing を作り、OTA の更新・job・S3 のファイルとともに削除 |
 | RX65N | 共通の書き込み。Cellular 用の設定（APN・接続先・証明書）を、専用の設定スクリプトで入れる | UART のログで、Cellular への接続と MQTT・Fleet・OTA を観測する | software の MQTT と OTA は、試験ごとに thing と証明書を作って削除。TSIP の MQTT は固定の thing。TSIP の OTA は、固定の thing の証明書をひも付けた試験専用の thing を作って削除 |
-| RX671 | software の MQTT と Fleet は、Wi-Fi と AWS の認証情報を build に入れたアプリ（暗号化して受け渡す）を書く。OTA は、認証情報を build に入れず、provisioner 経由で基板に入れる | UART のログで、Wi-Fi・MQTT・Fleet・OTA を観測する | software の OTA は、試験ごとに thing と証明書を作って削除。TSIP は固定の thing |
+| RX671 | Fleet は、Wi-Fi と AWS の認証情報を build に入れたアプリ（暗号化して受け渡す）を書く。MQTT と OTA は、認証情報を build に入れず、provisioner 経由で基板に入れる | UART のログで、Wi-Fi・MQTT・Fleet・OTA を観測する | software の OTA は、試験ごとに thing と証明書を作って削除。MQTT と TSIP は固定の thing |
 
 TSIP の試験では、次の決まりがあります。
 
 - 秘密鍵は、平文のまま基板に渡しません。TSIP 用に包んだ鍵（wrapped key）を、別の手順で UART から送ります。
 - 包んだ鍵は、基板に固定の証明書に結びついています。このため、TSIP の試験は、試験ごとに作った証明書を使えません。基板に固定の thing と証明書（CI 変数）を使います。
-- RX671 の TSIP の MQTT 試験では、専用の build を使わず、OTA 用の成果物一式から起動します。基準のアプリを書き込み、provisioner 経由で Wi-Fi・接続先・固定の証明書・包んだ鍵を設定して、MQTT を観測します。
+- RX671 の MQTT の試験では、専用の build を使わず、OTA 用の成果物一式から起動します。provisioner 経由で Wi-Fi・接続先・固定の証明書・鍵（TSIP は包んだ鍵）を設定し、基準のアプリを書き込んで、MQTT を観測します。
 
-RX671 で認証情報を含むアプリを書き込んだ場合は、試験終了時にアプリの領域を消去します。OTA や TSIP の試験では、data flash に Wi-Fi のパスフレーズと鍵が残るため、試験終了時にチップ全体を消去します。
+RX671 で認証情報を含むアプリを書き込んだ場合は、試験終了時にアプリの領域を消去します。MQTT と OTA の試験では、data flash に Wi-Fi のパスフレーズと鍵が残るため、試験終了時にチップ全体を消去します。
 
 ## AWS の試験用資源と `sweep`
 
@@ -388,7 +388,7 @@ build job の artifact は `out/<build の名前>/` で、`e2studio_build.log`�
 | RX671 の認証情報 | `SAFFTI_001_WIFI_SSID`、`SAFFTI_001_WIFI_PASSPHRASE`、`RX671_EK_AWS_IOT_THING_NAME`、`RX671_EK_AWS_IOT_CERT_PEM`、`RX671_EK_AWS_IOT_PRIVATE_KEY_PEM` |
 | RX671 の TSIP | `RX671_TSIP_AWS_IOT_THING_NAME`、`RX671_TSIP_LANBENCH_CLIENT_CERT_PEM` |
 
-- 認証情報を含む RX671 のアプリは、build 側と試験側がともに持つ File 型の変数（`RX671_EK_AWS_IOT_PRIVATE_KEY_PEM`・`AWS_FLEET_CLAIM_PRIVATE_KEY_RX72N_02`）から鍵を導き、アプリを暗号化して受け渡します。
+- 認証情報を含む RX671 のアプリは、build 側と試験側がともに持つ File 型の変数（`AWS_FLEET_CLAIM_PRIVATE_KEY_RX72N_02`）から鍵を導き、アプリを暗号化して受け渡します。
 - e² studio の command line の場所は、環境変数 `E2STUDIO_CLI` があればそれを、なければ `tests.json` の `e2studio_cli` を使います。
 
 ## 古い CI との関係

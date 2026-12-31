@@ -26,6 +26,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import rxci_ota_times  # noqa: E402
 import rxci_results  # noqa: E402
 
 PROFILES = ("check", "build", "smoke", "full", "benchmark", "doctor")
@@ -64,7 +65,7 @@ STS_WAIT_SECONDS = 20
 # Tests in tools/ci/tests that the check job runs: they exercise scripts of today's CI and need no submodule.
 CHECK_TESTS = (
     # How a test on a board is judged.
-    "test_test_ota", "test_tls_version_judgement", "test_monitor_multi_tls", "test_rx671_wifi_uart",
+    "test_test_ota", "test_test_ota_rejection", "test_tls_version_judgement", "test_monitor_multi_tls", "test_rx671_wifi_uart",
     "test_fleet_junit", "test_fleet_startup_retry", "test_observer_reset_timeouts",
     "test_bg96_ota_monitor_reset_wait", "test_uart_download_errors",
     # Preparation of a board.
@@ -169,6 +170,8 @@ def load_registry(path: Path | None = None) -> dict:
             axes["board"], axes["backend"], axes["tls"], axes["feature"]):
         name = f"{board}:{backend}:{tls}:{feature}"
         number = ids.get(f"{backend}:{tls}:{feature}")
+        if number is None and feature in registry["partial_features"]:
+            continue        # This feature does not need every combination; ids lists the ones to run.
         if number is None:
             raise SystemExit(f"tests.json has no test number (ids) for {backend}:{tls}:{feature}.")
         tests.append({
@@ -218,7 +221,7 @@ def build_variant(test: dict, registry: dict | None = None) -> str:
         backend = f"software-{test['tls']}" if per_tls else "software"
     else:
         backend = f"{test['backend']}-{test['tls']}"
-    kind = {"mqtt": "app", "ota": "ota", "fleet": "fleet"}[test["feature"]]
+    kind = {"mqtt": "app", "ota": "ota", "ota-reject": "ota", "fleet": "fleet"}[test["feature"]]
     if test["feature"] == "mqtt" and mqtt_from_ota_bundle(test, registry):
         kind = "ota"
     return f"{test['board']}/{backend}/{kind}"
@@ -228,10 +231,10 @@ def mqtt_from_ota_bundle(test: dict, registry: dict | None) -> bool:
     """A board that keeps its device credentials out of the build starts its MQTT test from the OTA bundle.
 
     The bundle holds the provisioner, the boot loader and the baseline application, which connects to AWS IoT
-    and asks for a job. Only the TSIP backend of such a board works this way (tests.json: tsip_mqtt_from_ota_bundle).
+    and publishes (tests.json: ota_is_self_contained).
     """
     board = registry["boards"][test["board"]] if registry else {}
-    return test["backend"] == "tsip" and bool(board.get("tsip_mqtt_from_ota_bundle"))
+    return bool(board.get("ota_is_self_contained"))
 
 
 def build_variants(test: dict, registry: dict | None = None) -> list[str]:
@@ -241,12 +244,13 @@ def build_variants(test: dict, registry: dict | None = None) -> list[str]:
     to the OTA candidate.
     """
     board = registry["boards"][test["board"]] if registry else {}
-    if (test["feature"] == "ota" and board.get("ota_is_self_contained")) or (
+    ota = test["feature"] in ("ota", "ota-reject")
+    if (ota and board.get("ota_is_self_contained")) or (
             test["feature"] == "mqtt" and mqtt_from_ota_bundle(test, registry)):
         # One build holds everything of the OTA test: provisioner, boot loader, baseline and candidate.
         return [build_variant(test, registry)]
     variants = [f"{test['board']}/common", build_variant(test, registry)]
-    if test["feature"] == "ota":
+    if ota:
         variants.insert(1, build_variant({**test, "feature": "mqtt"}, registry))
     return variants
 
@@ -302,6 +306,8 @@ RUNNER_PREPARE = [
     "$env:TMP = $rxTemp",
     "$env:TMPDIR = $rxTemp",
 ]
+# Submodules of a board test: writing the result, and hiding secrets in the output of tools/provision_rx72n.py.
+BOARD_SUBMODULES = "tools/qc-evidence tools/provisioning"
 RUNNER_CLEAN_CHECKOUT = {"FF_ENABLE_JOB_CLEANUP": "true", "GIT_STRATEGY": "clone"}
 
 
@@ -548,11 +554,13 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
                 "tags": board["runner_tags"],
                 "resource_group": board["resource_group"],
                 "needs": [{"job": f"build {variant}", "artifacts": True} for variant in build_variants(test, registry)],
-                "variables": {"GIT_STRATEGY": "fetch", **rxci_results.CHECKOUT},
+                "variables": {"GIT_STRATEGY": "fetch", **rxci_results.CHECKOUT,
+                              "GIT_SUBMODULE_PATHS": BOARD_SUBMODULES},
                 "script": [f"python3 {TOOL} test {test['name']} --out out --log-dir out/logs"],
                 # Runs also after a cancelled or timed-out script: parks the board and deletes AWS resources.
                 "after_script": [f"python3 {TOOL} finish {test['name']} --log-dir out/logs",
-                                 rxci_results.write_command(test["id"], "out/logs/junit.xml")],
+                                 rxci_results.write_command(test["id"], "out/logs/junit.xml",
+                                                            f"out/logs/{rxci_ota_times.FILE}" if test["feature"] == "ota" else "")],
                 "artifacts": {"when": "always", "paths": ["out/logs/", f"{rxci_results.FOLDER}/"],
                               "reports": {"junit": "out/logs/junit.xml"}, "expire_in": "14 days"},
                 "timeout": f"{(LOCK_WAIT_SECONDS + TEST_SECONDS) // 60} minutes",
@@ -818,7 +826,8 @@ def command_check(args: argparse.Namespace) -> int:
 
 
 FEATURES = {"mqtt": "MQTT で AWS IoT Core に接続し、送受信する", "ota": "OTA で新しい版に更新する",
-            "fleet": "Fleet Provisioning で証明書を受け取り、接続し直す"}
+            "fleet": "Fleet Provisioning で証明書を受け取り、接続し直す",
+            "ota-reject": "OTA で受信した、不正な署名の更新を拒否する"}
 
 
 MEASUREMENTS = tuple(itertools.product(("TCP", "TLS 1.2", "TLS 1.3"), ("送信", "受信"), ("1", "2")))
@@ -848,8 +857,9 @@ def test_catalog(registry: dict) -> dict:
         items += [{"id": f"BENCH-{number:02d}@{board.upper()}", "column": board, "values": list(values)}
                   for number, values in enumerate(MEASUREMENTS, 1)]
     return {"tests": sorted(tests, key=lambda test: (list(FEATURES.values()) + [test["title"]]).index(test["title"])),
-            "measurements": {"title": "通信速度", "labels": ["通信", "向き", "接続数"], "items": items,
-                             "series": [{"id": "sw", "title": "software"}, {"id": "tsip", "title": "TSIP"}]},
+            "measurements": [{"title": "通信速度", "labels": ["通信", "向き", "接続数"], "items": items,
+                              "series": [{"id": "sw", "title": "software"}, {"id": "tsip", "title": "TSIP"}]},
+                             rxci_ota_times.table(registry["axes"]["board"])],
             "previous_ids": previous_ids()}
 
 
@@ -881,7 +891,7 @@ def main(argv: list[str] | None = None) -> int:
     plan.add_argument("--board", default="all", help="all, or the board of the tests to run")
     plan.add_argument("--backend", default="all", help="all, sw or tsip")
     plan.add_argument("--tls", default="all", help="all, tls12 or tls13")
-    plan.add_argument("--feature", default="all", help="all, mqtt, ota or fleet")
+    plan.add_argument("--feature", default="all", help="all, mqtt, ota, fleet or ota-reject")
     plan.add_argument("--test", default="", help="regular expression of test names, instead of the four lists")
     plan.add_argument("--repeat", type=int, default=1)
     plan.add_argument("--keep", default="false", choices=("true", "false"),

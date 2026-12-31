@@ -35,14 +35,20 @@ class EvaluateLogTests(unittest.TestCase):
     def test_mqtt_tls13_requires_negotiated_version_marker(self):
         text = "\n".join(NETWORK_MARKERS + MQTT_MARKERS)
         missing, failures = evaluate_log(text, "mqtt", "TLSv1.3")
-        self.assertEqual(["AWS TLS version=TLSv1.3"], missing)
+        self.assertEqual(["TLS handshake successful: version TLSv1.3"], missing)
         self.assertEqual([], failures)
 
         missing, failures = evaluate_log(
-            text + "\nAWS TLS version=TLSv1.3", "mqtt", "TLSv1.3"
+            text + "\nTLS handshake successful: version TLSv1.3", "mqtt", "TLSv1.3"
         )
         self.assertEqual([], missing)
         self.assertEqual([], failures)
+
+        missing, failures = evaluate_log(
+            text + "\nTLS handshake successful: version TLSv1.2", "mqtt", "TLSv1.3"
+        )
+        self.assertEqual(["TLS handshake successful: version TLSv1.3"], missing)
+        self.assertEqual(["TLS handshake used TLSv1.2, not TLSv1.3"], failures)
 
     def test_tls_version_requirement_rejects_network_mode(self):
         with self.assertRaises(ValueError):
@@ -105,11 +111,11 @@ class EvaluateLogTests(unittest.TestCase):
             ["F2 one-shot fault injection did not recover cleanly"], failures
         )
 
-    def test_nonzero_mqtt_status_is_reported(self):
-        text = "\n".join(NETWORK_MARKERS + ("AWS MQTT smoke: network ready", "AWS TLS=0", "AWS MQTT=7"))
+    def test_mqtt_needs_the_message_back(self):
+        text = "\n".join(NETWORK_MARKERS + MQTT_MARKERS[:-1])
         missing, failures = evaluate_log(text, "mqtt")
-        self.assertIn("AWS MQTT=0", missing)
-        self.assertEqual(["AWS MQTT failed: 7"], failures)
+        self.assertEqual(["Received incoming publish message Task "], missing)
+        self.assertEqual([], failures)
 
     def test_required_markers_reject_unknown_mode(self):
         with self.assertRaises(ValueError):

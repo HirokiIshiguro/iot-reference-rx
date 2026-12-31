@@ -25,18 +25,12 @@ NETWORK_MARKERS = (
     "FreeRTOS+TCP network up",
 )
 MQTT_MARKERS = (
-    "AWS MQTT smoke: network ready",
-    "AWS TLS=0",
-    "AWS MQTT=0",
-)
-# The application of the OTA bundle (OTA runtime profile) has no MQTT smoke task. Its MQTT agent logs the
-# connection and the OTA agent publishes its first job request right after it.
-MQTT_AGENT_MARKERS = (
     "Successfully connected to MQTT broker.",
-    "Request Job Document event Received",
+    "Successfully subscribed to topic",
+    "Successfully sent QoS",
+    "Received incoming publish message Task ",
 )
 TLS_HANDSHAKE_RE = re.compile(r"TLS handshake successful: version\s+(\S+)")
-AWS_TLS_VERSION_RE = re.compile(r"AWS TLS version=(\S+)")
 IOCTL_MISMATCH_MARKER = "Received a response for a different IOCTL - retry"
 F2_DIAG_RE = re.compile(
     r"f2retry=(\d+) f2rec=(\d+) f2fail=(\d+) f2abort=(\d+) "
@@ -80,19 +74,12 @@ def required_markers(mode: str, require_tls_version: str = "") -> tuple[str, ...
         if require_tls_version:
             raise ValueError("TLS version can only be required in mqtt mode")
         return NETWORK_MARKERS
-    if mode == "mqtt-agent":
-        markers = NETWORK_MARKERS + MQTT_AGENT_MARKERS
-        if require_tls_version:
-            if require_tls_version not in ("TLSv1.2", "TLSv1.3"):
-                raise ValueError(f"unsupported TLS version: {require_tls_version}")
-            markers += (f"TLS handshake successful: version {require_tls_version}",)
-        return markers
     if mode == "mqtt":
         markers = NETWORK_MARKERS + MQTT_MARKERS
         if require_tls_version:
             if require_tls_version not in ("TLSv1.2", "TLSv1.3"):
                 raise ValueError(f"unsupported TLS version: {require_tls_version}")
-            markers += (f"AWS TLS version={require_tls_version}",)
+            markers += (f"TLS handshake successful: version {require_tls_version}",)
         return markers
     raise ValueError(f"unsupported mode: {mode}")
 
@@ -115,18 +102,9 @@ def evaluate_log(
     if wifi_on_match and wifi_on_match.group(1) != "00000000":
         failures.append(f"whd_wifi_on failed: {wifi_on_match.group(1)}")
 
-    if mode == "mqtt":
-        for label in ("AWS TLS", "AWS MQTT"):
-            match = re.search(rf"{re.escape(label)}=(-?[0-9A-Fa-f]+)", text)
-            if match and match.group(1) != "0":
-                failures.append(f"{label} failed: {match.group(1)}")
-
-    if mode in ("mqtt", "mqtt-agent") and require_tls_version:
+    if mode == "mqtt" and require_tls_version:
         # The marker above makes one line of the required version a must; no line may name another version.
-        seen = TLS_HANDSHAKE_RE.findall(text)
-        if mode == "mqtt":
-            seen += AWS_TLS_VERSION_RE.findall(text)
-        for version in seen:
+        for version in TLS_HANDSHAKE_RE.findall(text):
             if version != require_tls_version:
                 failures.append(f"TLS handshake used {version}, not {require_tls_version}")
 
@@ -419,12 +397,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--port", required=True)
     parser.add_argument("--baud", type=int, default=921600)
     parser.add_argument("--timeout", type=float, default=300.0)
-    parser.add_argument("--mode", choices=("network", "mqtt", "mqtt-agent"), default="network")
+    parser.add_argument("--mode", choices=("network", "mqtt"), default="network")
     parser.add_argument(
         "--require-tls-version",
         choices=("TLSv1.2", "TLSv1.3"),
         default="",
-        help="Require the negotiated AWS IoT TLS version (every handshake line, and at least one) in mqtt or mqtt-agent mode.",
+        help="Require the negotiated AWS IoT TLS version (every handshake line, and at least one) in mqtt mode.",
     )
     parser.add_argument(
         "--require-f2-fault-injection",

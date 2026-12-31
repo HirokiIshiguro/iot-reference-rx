@@ -89,21 +89,9 @@
    "basis": ["aws-mqtt:MQTT Connect・Subscribe・Publish"],
    "checks": [
     {"id": "REQ-04-1", "title": "MQTT で接続する", "tests": ["*:mqtt"]},
-    {
-     "id": "REQ-04-2",
-     "title": "topic を購読する",
-     "tests": ["rx72n:*:mqtt", "rx65n:*:mqtt"],
-     "issue": "315",
-     "note": "RX671 の試験用のアプリは購読しない"
-    },
-    {
-     "id": "REQ-04-3",
-     "title": "publish する",
-     "tests": ["rx72n:*:mqtt", "rx65n:*:mqtt", "rx671:sw:*:mqtt"],
-     "issue": "315",
-     "note": "AWS に届いたことは見ない"
-    },
-    {"id": "REQ-04-4", "title": "届いた publish を受け取る", "tests": ["rx72n:*:mqtt"], "issue": "315", "note": "受け取った内容は見ない"}
+    {"id": "REQ-04-2", "title": "topic を購読する", "tests": ["*:mqtt"]},
+    {"id": "REQ-04-3", "title": "publish する", "tests": ["*:mqtt"]},
+    {"id": "REQ-04-4", "title": "届いた publish を受け取る", "tests": ["*:mqtt"]}
    ]
   },
   {
@@ -170,7 +158,13 @@
    "basis": ["etsi:5.3-9・5.3-10・5.7-1", "jcstar:S1.1-08", "ota-guide:OTAE2EUnsignedImage・OTAE2EUntrustedCertificate"],
    "checks": [
     {"id": "REQ-10-1", "title": "正しい署名のファームウェアを起動する", "tests": ["*:ota"], "note": "RX72N と RX65N は、新しい版で起動したことで確認する"},
-    {"id": "REQ-10-2", "title": "OTA で受信した、不正な署名のファームウェアを拒否する", "issue": "310", "note": "RX72N だけ、過去に IDT で確認した"},
+    {
+     "id": "REQ-10-2",
+     "title": "OTA で受信した、不正な署名のファームウェアを拒否する",
+     "tests": ["*:ota-reject"],
+     "configurations": ["sw:tls12", "tsip:tls13"],
+     "note": "署名の検証は TLS の版に関係しないので、software と TSIP の 1 構成ずつで確認する"
+    },
     {
      "id": "REQ-10-3",
      "title": "不正な署名のファームウェアを、ブートローダが起動しない",
@@ -201,8 +195,8 @@
    "title": "本物と確認できないサーバに接続しない",
    "basis": ["aws-tls:TLS Unsecure Server Cert・TLS Incorrect Subject Name", "aws-server"],
    "checks": [
-    {"id": "REQ-29-1", "title": "ホスト名が違うサーバへの接続を中止する", "tests": ["rx72n:tsip:tls12:mqtt"], "issue": "312"},
-    {"id": "REQ-29-2", "title": "ルート CA が違うサーバへの接続を中止する", "tests": ["rx72n:tsip:tls12:mqtt"], "issue": "312"}
+    {"id": "REQ-29-1", "title": "ホスト名が違うサーバへの接続を中止する", "tests": ["rx72n:*:mqtt", "rx65n:*:tls12:mqtt", "rx671:*:mqtt"], "issue": "312", "note": "RX65N の TLS 1.3 は、携帯網から試験用のサーバに届かないので確認できない"},
+    {"id": "REQ-29-2", "title": "ルート CA が違うサーバへの接続を中止する", "tests": ["*:mqtt"]}
    ]
   },
   {
@@ -212,7 +206,7 @@
    "basis": ["etsi:5.4-1", "aws-fleet"],
    "checks": [
     {"id": "REQ-13-1", "title": "Fleet Provisioning のログに出さない", "tests": ["*:fleet"], "note": "試験スクリプトが検出できる形式だけを見る"},
-    {"id": "REQ-13-2", "title": "MQTT と OTA のログに出さない", "issue": "315"}
+    {"id": "REQ-13-2", "title": "MQTT と OTA のログに出さない", "tests": ["*:mqtt", "*:ota"], "note": "秘密鍵・パスワード・トークンを見る。証明書は見ない"}
    ]
   },
   {
@@ -383,7 +377,7 @@
    "class": "NFUNC/PERF",
    "title": "OTA の時間を測定できる",
    "basis": ["readme"],
-   "checks": [{"id": "REQ-19-1", "title": "受信と更新の確定までの時間を記録する", "issue": "315", "note": "過去に、ソフトウェアの TLS 1.2 で 1 回ずつ測定した"}]
+   "checks": [{"id": "REQ-19-1", "title": "受信と更新の確定までの時間を記録する", "tests": ["OTA-TIME-*"], "configurations": [], "note": "合格の基準は無い"}]
   },
   {
    "id": "REQ-20",
@@ -391,13 +385,7 @@
    "title": "OTA の後も、メモリに余裕がある",
    "basis": ["readme"],
    "checks": [
-    {
-     "id": "REQ-20-1",
-     "title": "heap と通信用のバッファの余裕が、基準の値以上である",
-     "tests": ["rx671:*:ota"],
-     "issue": "315",
-     "note": "基準の値の根拠が、文書に無い"
-    }
+    {"id": "REQ-20-1", "title": "heap と通信用のバッファの余裕が、基準の値以上である", "tests": ["*:ota"], "note": "RX65N は FreeRTOS+TCP を使わないので、heap だけを見る"}
    ]
   },
   {

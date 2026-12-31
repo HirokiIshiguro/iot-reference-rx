@@ -42,7 +42,7 @@ APP_STARTUP_ERROR_MARKERS = (
 MQTT_SUCCESS_MARKERS = (
     "Successfully subscribed to topic",
     "Successfully sent QoS",
-    "---------Finish PubSub Demo Task",
+    "Received incoming publish message Task ",
 )
 MQTT_CONNECT_START_MARKER = "Creating a TLS connection"
 MQTT_REACHED_MARKERS = (
@@ -894,9 +894,7 @@ def verify_app_mqtt(
             if "Remaining retry count" in stripped:
                 cellular_state["remaining_retry"] = stripped
 
-        if "Successfully sent QoS" in detected and (
-            "Successfully subscribed to topic" in detected or "---------Finish PubSub Demo Task" in detected
-        ):
+        if detected.issuperset(MQTT_SUCCESS_MARKERS):
             if require_tls_version:
                 # At least one handshake line, and every handshake line seen so far is of the required version.
                 if not tls_versions or any(version != require_tls_version for version in tls_versions):

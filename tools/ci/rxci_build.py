@@ -12,7 +12,6 @@ directory, so a test job can take what it needs from the artifacts of the build 
   rx65n/software/fleet           the same with the Fleet Provisioning demo enabled
   rx65n/software/ota             OTA candidate payload, its signature and the code signing certificate
   rx72n|rx65n/tsip-<tls>/<kind>  the same three kinds built from the TSIP project; the TLS version is compiled in
-  rx671/software-<tls>/app       signed application with the Wi-Fi and device credentials compiled in
   rx671/software-<tls>/fleet     signed application with the Wi-Fi and claim credentials compiled in
   rx671/software-<tls>/ota       OTA bundle without credentials: provisioner, boot loader, baseline and candidate
   rx671/tsip-<tls>/ota           the same from the TSIP project (provisioner with tsipprov); the TSIP MQTT test uses it too
@@ -53,7 +52,8 @@ NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxc
                     "tools/ci/tests.json", "tools/ci/requirements.txt", "tools/ci/tests/",
                     # Benchmarks, unit tests, and how a job uses its runner.
                     "tools/ci/rxci_benchmark", "tools/ci/rxci_peer_capture.py", "tools/ci/capture_rx671_peer.sh",
-                    "tools/ci/test_rx", "tools/ci/rxci_results.py", "tools/ci/rxci_runner.py", "tools/ci/rxci_process.py", "tools/ci/rxci_sources.py",
+                    "tools/ci/test_rx", "tools/ci/rxci_results.py", "tools/ci/rxci_ota_times.py", "tools/ci/rxci_ota_memory.py",
+                    "tools/ci/rxci_secrets.py", "tools/ci/rxci_runner.py", "tools/ci/rxci_process.py", "tools/ci/rxci_sources.py",
                     "sbom.spdx", "tools/ci/generate_sbom.py", "tools/ci/sbom_gitlinks.json",
                     # Tools that no build calls.
                     "tools/qc-evidence",
@@ -64,9 +64,9 @@ NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxc
                     # Tools that run next to the board or talk to AWS; no build script uses them.
                     "tools/bg96_bootloader_integration.py", "tools/bg96_ota_monitor.py", "tools/bg96_ota_prepare.py",
                     "tools/create_bg96_ota_update.py", "tools/create_ota_update.py",
-                    "tools/manage_ephemeral_iot_thing.py", "tools/provision_rx72n.py",
+                    "tools/manage_ephemeral_iot_thing.py", "tools/provision_rx671_ota.py", "tools/provision_rx72n.py",
                     "tools/provision_tsip_over_uart.py", "tools/test_fleet_rx72n.py", "tools/test_mqtt_rx72n.py",
-                    "tools/test_ota.py", "tools/test_rx671_ota.py", "tools/test_tls_rejection_rx72n.py",
+                    "tools/test_ota.py", "tools/test_ota_rejection.py", "tools/test_rx671_ota.py", "tools/test_tls_rejection.py",
                     "tools/verify_ota_aws_state.py")
 
 
@@ -336,15 +336,10 @@ def build_rx65n_ota(registry: dict, backend: str, tls: str, out: Path) -> None:
 
 
 def build_rx671_app(registry: dict, backend: str, tls: str, kind: str, out: Path) -> None:
-    """Application of EK-RX671. The Wi-Fi and AWS credentials are compiled in from CI variables."""
+    """Fleet application of EK-RX671. The Wi-Fi and claim credentials are compiled in from CI variables."""
     board = registry["boards"]["rx671"]
-    required = ["SAFFTI_001_WIFI_SSID", "SAFFTI_001_WIFI_PASSPHRASE"]
-    if kind == "app":
-        required += ["RX671_EK_AWS_IOT_THING_NAME", "RX671_EK_AWS_IOT_CERT_PEM", "RX671_EK_AWS_IOT_PRIVATE_KEY_PEM"]
-    else:
-        required += [board["fleet_template_variable"], board["claim_certificate_variable"],
-                     board["claim_private_key_variable"]]
-    for name in required:
+    for name in ("SAFFTI_001_WIFI_SSID", "SAFFTI_001_WIFI_PASSPHRASE", board["fleet_template_variable"],
+                 board["claim_certificate_variable"], board["claim_private_key_variable"]):
         if not os.environ.get(name):
             raise SystemExit(f"CI variable {name} is not available to this job.")
     key = image_key(registry, "rx671", kind)
@@ -362,21 +357,17 @@ def build_rx671_app(registry: dict, backend: str, tls: str, kind: str, out: Path
     command = ["pwsh", "-NoProfile", "-File", "tools/build_headless_rx671_wifi.ps1", "-ProjectRoot", ROOT,
                "-E2Studio", cli, "-Workspace", work, "-LogFile", log, "-WlanAllowBusSleepDelayMs", "600000",
                "-UseLocalJoinConfig"]
-    build_env = None
     if backend == "tsip":
         command += ["-TlsBackend", "tsip"]
-    if kind == "app":
-        command += ["-UseAwsIotLocalConfig", "-AwsIotEndpoint", endpoint]
-    else:
-        # Heap size and SDIO clock are the values the Fleet image was proven with on this board.
-        # The TSIP project has more static RAM, so 250 KiB of heap does not fit in the 384 KiB of RAM.
-        heap_kb = "224" if backend == "tsip" else "250"
-        command += ["-SkipAwsIotConfig", "-FleetProvisioningEnable",
-                    "-FreeRtosHeapSizeKb", heap_kb, "-SdioRunClockDiv", "SDHI_DIV_8"]
-        build_env = {**os.environ, "RX671_EK_FLEET_ENDPOINT": endpoint,
-                     "RX671_EK_FLEET_TEMPLATE_NAME": os.environ[board["fleet_template_variable"]],
-                     "RX671_EK_FLEET_CLAIM_CERT_PEM": os.environ[board["claim_certificate_variable"]],
-                     "RX671_EK_FLEET_CLAIM_PRIVATE_KEY_PEM": os.environ[board["claim_private_key_variable"]]}
+    # Heap size and SDIO clock are the values the Fleet image was proven with on this board.
+    # The TSIP project has more static RAM, so 250 KiB of heap does not fit in the 384 KiB of RAM.
+    heap_kb = "224" if backend == "tsip" else "250"
+    command += ["-SkipAwsIotConfig", "-FleetProvisioningEnable",
+                "-FreeRtosHeapSizeKb", heap_kb, "-SdioRunClockDiv", "SDHI_DIV_8"]
+    build_env = {**os.environ, "RX671_EK_FLEET_ENDPOINT": endpoint,
+                 "RX671_EK_FLEET_TEMPLATE_NAME": os.environ[board["fleet_template_variable"]],
+                 "RX671_EK_FLEET_CLAIM_CERT_PEM": os.environ[board["claim_certificate_variable"]],
+                 "RX671_EK_FLEET_CLAIM_PRIVATE_KEY_PEM": os.environ[board["claim_private_key_variable"]]}
     if tls == "tls13":
         command += ["-RequireTlsVersion", "TLSv1.3"]
     try:
@@ -576,8 +567,6 @@ def build_from_source(registry: dict, variant: str, out: Path) -> None:
             return ota(registry, backend, tls, out)
     if board == "rx671" and name in ("software-tls12/ota", "software-tls13/ota", "tsip-tls12/ota", "tsip-tls13/ota"):
         return build_rx671_ota(registry, tls, out, backend)
-    if board == "rx671" and tls in ("tls12", "tls13") and (
-            (backend == "software" and kind in ("app", "fleet")) or
-            (backend == "tsip" and kind == "fleet")):
+    if board == "rx671" and backend in ("software", "tsip") and tls in ("tls12", "tls13") and kind == "fleet":
         return build_rx671_app(registry, backend, tls, kind, out)
     raise SystemExit(f"Build variant is not implemented yet: {variant}")

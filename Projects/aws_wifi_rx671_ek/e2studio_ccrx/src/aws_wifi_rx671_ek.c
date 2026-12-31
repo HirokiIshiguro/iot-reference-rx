@@ -68,6 +68,9 @@ extern void abort(void);
 #define OTA_START_TASK_PRIORITY             (tskIDLE_PRIORITY + 1U)
 #define OTA_MQTT_AGENT_STACK_SIZE           (6144U)
 #define OTA_MQTT_AGENT_PRIORITY             (tskIDLE_PRIORITY + 2U)
+#define PUBSUB_TASK_NUMBER                  (1U)    /* odd: QoS 1, so that AWS IoT acknowledges each publish */
+#define PUBSUB_TASK_STACK_SIZE              (1024U)
+#define PUBSUB_TASK_PRIORITY                (tskIDLE_PRIORITY + 1U)
 #define OTA_DHCP_LEASE_TIMEOUT_TICKS        pdMS_TO_TICKS(60000U)
 /* Stack depth is expressed in StackType_t words.  Private-key import reaches
  * mbedTLS entropy/DRBG frames, so keep this explicit rather than scaling the
@@ -86,6 +89,9 @@ extern void UserInitialization(void);
 #if (RX671_OTA_RUNTIME_ENABLE == 1) || \
     ((ENABLE_IDT_CLOUD_DEMO == 1) && (ENABLE_OTA_UPDATE_DEMO == 1))
 extern void vStartOtaDemo(void);
+#endif
+#if (RX671_OTA_RUNTIME_ENABLE == 1)
+extern void vSimpleSubscribePublishTask(void * pvParameters);
 #endif
 #if (ENABLE_IDT_CLOUD_DEMO == 1) && (ENABLE_OTA_UPDATE_DEMO != 1)
 extern void vStartSimplePubSubDemo(void);
@@ -180,6 +186,12 @@ static void ota_start_task(void * pvParameters)
     xSetMQTTAgentState(MQTT_AGENT_STATE_INITIALIZED);
     vStartMQTTAgent(OTA_MQTT_AGENT_STACK_SIZE, OTA_MQTT_AGENT_PRIORITY);
     vStartOtaDemo();
+    /* One task of Demos/SimplePubSub instead of two: this board has little RAM to spare. */
+    if (pdPASS != xTaskCreate(vSimpleSubscribePublishTask, "PUBSUB", PUBSUB_TASK_STACK_SIZE,
+                              (void *)PUBSUB_TASK_NUMBER, PUBSUB_TASK_PRIORITY, NULL))
+    {
+        debug_puts("RX671 PubSub task NG\r\n");
+    }
     debug_puts("RX671 OTA runtime started\r\n");
     vTaskDelete(NULL);
 }
@@ -368,6 +380,7 @@ static void idt_run(void)
 }
 #endif /* IDT_TEST_ENABLED */
 
+#if (RX671_OTA_RUNTIME_ENABLE != 1)
 static void diag_ping_task(void * pvParameters)
 {
     TickType_t last_wake = xTaskGetTickCount();
@@ -398,6 +411,7 @@ static void diag_ping_task(void * pvParameters)
         }
     }
 }
+#endif
 
 static void start_freertos_tcp_after_join(void)
 {
@@ -423,10 +437,12 @@ static void start_freertos_tcp_after_join(void)
     debug_puts((pdPASS == result) ? "FreeRTOS_IPInit OK\r\n" : "FreeRTOS_IPInit NG\r\n");
     if (pdPASS == result)
     {
+#if (RX671_OTA_RUNTIME_ENABLE != 1)
         g_diag_ping_heap_before_create = xPortGetFreeHeapSize();
         result = xTaskCreate(diag_ping_task, "DIAG_PING", 1024U, NULL, tskIDLE_PRIORITY + 1, NULL);
         g_diag_ping_task_create_result = (uint32_t)result;
         g_diag_ping_heap_after_create = xPortGetFreeHeapSize();
+#endif
 #if (RX671_OTA_RUNTIME_ENABLE == 1)
         result = xTaskCreate(ota_start_task,
                              "OTA_START",

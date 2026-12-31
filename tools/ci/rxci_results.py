@@ -46,10 +46,10 @@ def coverage(action: str, catalog: dict, *options) -> int:
     return with_catalog(catalog, ["coverage", action], *options)
 
 
-def write_command(number: str, junit: str = "") -> str:
-    """Last step of a job: the result of its test."""
+def write_command(number: str, junit: str = "", measured: str = "") -> str:
+    """Last step of a job: the result of its test, and the values that the test measured."""
     return (f"PYTHONPATH=tools/qc-evidence/src python3 -B -m qc_evidence results write --folder {FOLDER} --test {number}"
-            + (f" --junit {junit}" if junit else ""))
+            + (f" --junit {junit}" if junit else "") + (f" --measured {measured}" if measured else ""))
 
 
 def measurements(benchmarks: Path, number=str) -> dict:

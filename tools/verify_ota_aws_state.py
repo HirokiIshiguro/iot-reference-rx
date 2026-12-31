@@ -144,9 +144,9 @@ def load_meta(
             "OTA metadata is incomplete; missing: " + ", ".join(sorted(missing))
         )
     code_signing_mode = payload.get("code_signing_mode")
-    if code_signing_mode not in {"aws-signer", "custom"}:
+    if code_signing_mode not in {"aws-signer", "custom", "none"}:
         raise ValueError(
-            "OTA metadata code_signing_mode must be aws-signer or custom"
+            "OTA metadata code_signing_mode must be aws-signer, custom or none"
         )
     if code_signing_mode == "aws-signer" and not payload.get(
         "signed_prefix"
@@ -154,7 +154,7 @@ def load_meta(
         raise ValueError(
             "OTA metadata for aws-signer requires signed_prefix"
         )
-    if code_signing_mode == "custom" and payload.get("signed_prefix"):
+    if code_signing_mode != "aws-signer" and payload.get("signed_prefix"):
         raise ValueError(
             "OTA metadata for custom signing must not include signed_prefix"
         )
@@ -590,11 +590,11 @@ def validate_cleanup_metadata_identity(
             )
         ]
     code_signing_mode = meta.get("code_signing_mode")
-    if code_signing_mode not in {"aws-signer", "custom"}:
+    if code_signing_mode not in {"aws-signer", "custom", "none"}:
         return [
             metadata_identity_error(
                 "s3_signer_output_prefix",
-                "Metadata code_signing_mode must be aws-signer or custom",
+                "Metadata code_signing_mode must be aws-signer, custom or none",
             )
         ]
     if code_signing_mode == "aws-signer" and not meta.get(
@@ -606,7 +606,7 @@ def validate_cleanup_metadata_identity(
                 "AWS Signer metadata requires signed_prefix",
             )
         ]
-    if code_signing_mode == "custom" and meta.get("signed_prefix"):
+    if code_signing_mode != "aws-signer" and meta.get("signed_prefix"):
         return [
             metadata_identity_error(
                 "s3_signer_output_prefix",

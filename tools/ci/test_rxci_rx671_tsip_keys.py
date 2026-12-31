@@ -57,7 +57,7 @@ class PlanTests(unittest.TestCase):
         registry = rxci.load_registry()
         tests = {t["name"]: t for t in registry["tests"]}
         self.assertEqual(rxci.build_variants(tests["rx671:sw:tls12:mqtt"], registry),
-                         ["rx671/common", "rx671/software-tls12/app"])
+                         ["rx671/software-tls12/ota"])
         self.assertEqual(rxci.build_variants(tests["rx671:sw:tls13:ota"], registry), ["rx671/software-tls13/ota"])
         self.assertEqual(rxci.build_variants(tests["rx671:tsip:tls12:fleet"], registry),
                          ["rx671/common", "rx671/tsip-tls12/fleet"])
@@ -101,7 +101,7 @@ class BoardTests(unittest.TestCase):
         rxci_board = board_module()
         registry = rxci.load_registry()
         board = fake_board(registry)
-        test = {"backend": backend, "tls": "tls13", "name": f"rx671:{backend}:tls13:ota"}
+        test = {"backend": backend, "tls": "tls13", "feature": "ota", "name": f"rx671:{backend}:tls13:ota"}
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, self.environment(registry)), \
              mock.patch.object(rxci, "aws_session", return_value=object()), \
              mock.patch.object(rxci_aws, "environment", return_value={}), \
@@ -158,24 +158,80 @@ class BoardTests(unittest.TestCase):
             steps = [Path(str(call.args[0][1])).name for call in run.call_args_list]
             self.assertEqual(steps, ["verify_ota_aws_state.py"])
 
-    def test_tsip_mqtt_installs_the_baseline_and_erases_the_chip_at_the_end(self):
+    def test_mqtt_installs_the_baseline_and_erases_the_chip_at_the_end(self):
         rxci_board = board_module()
         registry = rxci.load_registry()
         board = fake_board(registry)
-        test = {"backend": "tsip", "tls": "tls12", "name": "rx671:tsip:tls12:mqtt"}
-        order = []
-        board.run.side_effect = lambda command, **kw: order.append(kw.get("label"))
-        board.download.side_effect = lambda *_: order.append("download")
-        with mock.patch.object(rxci_board, "provision_rx671_tsip", side_effect=lambda *_: order.append("provision")):
-            rxci_board.mqtt_rx671(registry, board, test, [Path("bundle")], Path("logs"))
-        self.assertEqual(order, ["erase chip", "provision", "download", "observe Wi-Fi and MQTT on the UART",
-                                 "erase chip (it holds credentials)"])
-        board.download.assert_called_once_with(Path("bundle") / "baseline.rsu", Path("logs"))
-        observe = board.run.call_args_list[1].args[0]
-        self.assertEqual(observe[observe.index("--mode") + 1], "mqtt-agent")
-        self.assertEqual(observe[observe.index("--require-tls-version") + 1], "TLSv1.2")
+        for backend in ("sw", "tsip"):
+            with self.subTest(backend=backend):
+                test = {"backend": backend, "tls": "tls12", "name": f"rx671:{backend}:tls12:mqtt"}
+                order = []
+                board.reset_mock()
+                board.run.side_effect = lambda command, **kw: order.append(kw.get("label"))
+                board.download.side_effect = lambda *_: order.append("download")
+                with mock.patch.object(rxci_board, "rx671_device", return_value=[]), \
+                     mock.patch.object(rxci_board, "provision_rx671", side_effect=lambda *_: order.append("provision")), \
+                     mock.patch.object(rxci_board, "refuse_unverified_server_rx671",
+                                       side_effect=lambda *_: order.append("refuse")):
+                    rxci_board.mqtt_rx671(registry, board, test, [Path("bundle")], Path("logs"))
+                self.assertEqual(order, ["erase chip", "provision", "download", "observe Wi-Fi and MQTT on the UART",
+                                         "refuse", "erase chip (it holds credentials)"])
+                board.download.assert_called_once_with(Path("bundle") / "baseline.rsu", Path("logs"))
+                observe = board.run.call_args_list[1].args[0]
+                self.assertEqual(observe[observe.index("--mode") + 1], "mqtt")
+                self.assertEqual(observe[observe.index("--require-tls-version") + 1], "TLSv1.2")
 
-    def test_tsip_mqtt_erases_the_chip_when_the_observation_fails(self):
+    def test_mqtt_uses_the_fixed_thing_of_the_board_and_never_echoes_its_name(self):
+        rxci_board = board_module()
+        board = fake_board(rxci.load_registry())
+        with mock.patch.object(rxci_board, "required_file", side_effect=lambda name: name), \
+             mock.patch.object(rxci_board, "tsip_thing", return_value=("TSIP_VARIABLE", THING)):
+            self.assertEqual(rxci_board.rx671_device(board, {"backend": "sw"}),
+                             ["--thing-name-env", "RX671_EK_AWS_IOT_THING_NAME", "--certificate",
+                              "RX671_EK_AWS_IOT_CERT_PEM", "--private-key", "RX671_EK_AWS_IOT_PRIVATE_KEY_PEM"])
+            self.assertEqual(rxci_board.rx671_device(board, {"backend": "tsip"}),
+                             ["--thing-name-env", "TSIP_VARIABLE", "--certificate",
+                              "RX671_TSIP_LANBENCH_CLIENT_CERT_PEM", "--tsip"])
+
+    def test_each_refusal_installs_the_board_with_one_wrong_setting(self):
+        rxci_board = board_module()
+        registry = rxci.load_registry()
+        rejection = mock.Mock()
+        rejection.other_name.side_effect = lambda endpoint, relay: f"wrong name, relay={relay}"
+        rejection.other_root_ca.return_value = "other CA"
+        for tls, relay in (("tls12", False), ("tls13", True)):
+            with self.subTest(tls=tls), tempfile.TemporaryDirectory() as folder, \
+                 mock.patch.dict(sys.modules, {"test_tls_rejection": rejection}), \
+                 mock.patch.object(rxci_board, "endpoint", return_value="fixture.invalid"), \
+                 mock.patch.object(rxci_board, "provision_rx671") as provision:
+                board = fake_board(registry)
+                rxci_board.refuse_unverified_server_rx671(
+                    registry, board, {"tls": tls}, ["device"], Path("bundle"), Path(folder))
+                name, root_ca = (call.kwargs for call in provision.call_args_list)
+                self.assertEqual(name, {"server": f"wrong name, relay={relay}"})
+                self.assertEqual(list(root_ca), ["root_ca"])
+                self.assertEqual(board.download.call_count, 2)
+                labels = [call.kwargs["label"] for call in board.run.call_args_list]
+                self.assertEqual(labels, ["erase chip", "refuse a server that cannot be verified (hostname)",
+                                          "erase chip", "refuse a server that cannot be verified (root-ca)"])
+                commands = [[str(part) for part in call.args[0]] for call in board.run.call_args_list[1::2]]
+                self.assertEqual([command[command.index("--case") + 1] for command in commands], ["hostname", "root-ca"])
+                self.assertEqual(["--relay" in command for command in commands], [relay, False])
+                self.assertTrue(all("--provisioned" in command for command in commands))
+
+    def test_another_root_ca_takes_the_place_of_the_code_signer_certificate(self):
+        rxci_board = board_module()
+        registry = rxci.load_registry()
+        for root_ca in (None, Path("other.pem")):
+            with self.subTest(root_ca=root_ca), mock.patch.object(rxci_board, "endpoint", return_value="fixture.invalid"):
+                board = fake_board(registry)
+                rxci_board.provision_rx671(registry, board, {"tls": "tls12"}, [], Path("bundle"), Path("logs"), root_ca=root_ca)
+                command = [str(part) for part in board.run.call_args.args[0]]
+                self.assertEqual(["--root-ca" in command, "--codesigner-certificate" in command],
+                                 [bool(root_ca), not root_ca])
+                self.assertIn("--codesigner-public-key", command)
+
+    def test_mqtt_erases_the_chip_when_the_observation_fails(self):
         rxci_board = board_module()
         registry = rxci.load_registry()
         board = fake_board(registry)
@@ -188,7 +244,8 @@ class BoardTests(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, command)
 
         board.run.side_effect = run
-        with mock.patch.object(rxci_board, "provision_rx671_tsip"):
+        with mock.patch.object(rxci_board, "provision_rx671"), \
+             mock.patch.object(rxci_board, "rx671_device", return_value=[]):
             with self.assertRaises(subprocess.CalledProcessError):
                 rxci_board.mqtt_rx671(registry, board, test, [Path("bundle")], Path("logs"))
         self.assertEqual(labels[-1], "erase chip (it holds credentials)")
@@ -316,33 +373,6 @@ class ProvisionerTests(unittest.TestCase):
                 tool.load_payloads(arguments)
         with mock.patch.dict(os.environ, {**fake, names[0]: "22" * 4, rx72n: "11" * 4}, clear=True):
             self.assertEqual(tool.load_payloads(arguments)[0][2], names[0])
-
-
-class AgentObserverTests(unittest.TestCase):
-    LOG = "\n".join(["whd_wifi_join=00000000", "WHD bring-up done", "FreeRTOS+TCP network up",
-                     "[MQTT] [INFO] (Network connection 1) TLS handshake successful: version TLSv1.2",
-                     "[MQTT] [INFO] Successfully connected to MQTT broker.",
-                     "[OTA_Agent] [INFO] Request Job Document event Received "])
-
-    def test_agent_mode_needs_the_connection_and_the_job_request(self):
-        import test_rx671_wifi_uart as observer
-        self.assertEqual(observer.evaluate_log(self.LOG, "mqtt-agent", "TLSv1.2"), ([], []))
-        missing, _ = observer.evaluate_log(self.LOG.replace("Successfully connected", "x"), "mqtt-agent")
-        self.assertEqual(missing, ["Successfully connected to MQTT broker."])
-
-    def test_agent_mode_rejects_another_tls_version(self):
-        import test_rx671_wifi_uart as observer
-        missing, failures = observer.evaluate_log(self.LOG, "mqtt-agent", "TLSv1.3")
-        self.assertEqual(missing, ["TLS handshake successful: version TLSv1.3"])
-        self.assertEqual(failures, ["TLS handshake used TLSv1.2, not TLSv1.3"])
-
-    def test_the_smoke_mode_is_unchanged(self):
-        import test_rx671_wifi_uart as observer
-        with self.assertRaises(ValueError):
-            observer.required_markers("mqtt", "TLSv1.1")
-        self.assertIn("AWS TLS=0", observer.required_markers("mqtt", "TLSv1.3"))
-        self.assertIn("AWS TLS=0", observer.required_markers("mqtt", "TLSv1.2"))
-        self.assertIn("AWS TLS version=TLSv1.2", observer.required_markers("mqtt", "TLSv1.2"))
 
 
 class CleanupFailureTests(unittest.TestCase):
