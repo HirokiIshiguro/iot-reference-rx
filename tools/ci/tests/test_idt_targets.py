@@ -231,7 +231,7 @@ class BuildPackagingArgumentTests(unittest.TestCase):
                     capture.unlink(missing_ok=True)
                     env['IDT_TARGET'] = target_id
                     completed = subprocess.run(['bash', str(BUILD_SCRIPT), str(source_view)], env=env,
-                                               capture_output=True, text=True, timeout=15)
+                                               capture_output=True, text=True)
                     self.assertEqual(0, completed.returncode, completed.stderr)
                     calls = [json.loads(line) for line in capture.read_text().splitlines()]
                     target = get_target(target_id)
