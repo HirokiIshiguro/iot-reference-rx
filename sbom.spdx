@@ -2,7 +2,7 @@ SPDXVersion: SPDX-2.3
 DataLicense: CC0-1.0
 SPDXID: SPDXRef-DOCUMENT
 DocumentName: iot-reference-rx-submodules
-DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/69e7c6b9a1b2bf6635e92f9abf4e47ddb5a7298d670738c01e0c4d1a64ae2eed
+DocumentNamespace: https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/spdx/a5472b42877a50c883f4937654a1ada5b17c8bff74bf5abb8b9bf730b56efa47
 Creator: Tool: tools/ci/generate_sbom.py
 Created: 2026-12-27T03:57:58Z
 DocumentComment: <text>Git submodule inventory for the source checkout, including nested test and example repositories. CONTAINS follows Git links. Vendored files and dependencies selected by individual firmware builds are outside this inventory.</text>
@@ -1361,9 +1361,9 @@ PackageLicenseDeclared: NOASSERTION
 PackageCopyrightText: NOASSERTION
 
 PackageName: submodule
-SPDXID: SPDXRef-d799f5215c52b82b0b38865f24aa730d05edc95c2a1a6acfcef32e78034c73ba
-PackageVersion: aec5b0eb48cffd1cb6546b6f1d1773bbd8184555
-PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule.git@aec5b0eb48cffd1cb6546b6f1d1773bbd8184555
+SPDXID: SPDXRef-2d42538b1323f588dbf081a73b1f73beba93b44eded56a40d5f206cca69e6738
+PackageVersion: ebc5f13b1d59c3e68846d4a23f07f37325a55643
+PackageDownloadLocation: git+https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule.git@ebc5f13b1d59c3e68846d4a23f07f37325a55643
 FilesAnalyzed: false
 PackageLicenseConcluded: NOASSERTION
 PackageLicenseDeclared: NOASSERTION
@@ -1651,6 +1651,9 @@ RelationshipComment: <text>test/unit-test/Unity</text>
 
 Relationship: SPDXRef-27d75d23e3b88bf3e16781e9ac04beced44063ccc1d4e1f92061ca47f61a407d CONTAINS SPDXRef-fef5700f6ff65942cd9af4e374fcb71df64ebdd35a17eb847c4cb030dbdb4760
 RelationshipComment: <text>test/unit-test/CMock</text>
+
+Relationship: SPDXRef-2d42538b1323f588dbf081a73b1f73beba93b44eded56a40d5f206cca69e6738 CONTAINS SPDXRef-3e4672b4746cfb9668b55e910d4f64e6400cc2046d99dec6ca15057dabeb27a8
+RelationshipComment: <text>tools/qc-evidence</text>
 
 Relationship: SPDXRef-2eba70706c5b65feef0957d6bebbfd22bcaedb058aff7e2aacd700029201d5a1 CONTAINS SPDXRef-001abe7314bbc6a720392e864b806e254bb58a84279be2d7f81c1e712a29d415
 RelationshipComment: <text>components/nghttp/nghttp2</text>
@@ -1955,9 +1958,6 @@ RelationshipComment: <text>ext/tinydtls</text>
 Relationship: SPDXRef-d0cefecad80c0ba88e5c0386000c4a7e3465b5844dc6aaf331b67f4e1eee0fe8 CONTAINS SPDXRef-548d96c90b2a6df366bc8697060e731954b36ab78d4e660c230edfaa4350297d
 RelationshipComment: <text>test/unit-test/Unity</text>
 
-Relationship: SPDXRef-d799f5215c52b82b0b38865f24aa730d05edc95c2a1a6acfcef32e78034c73ba CONTAINS SPDXRef-3e4672b4746cfb9668b55e910d4f64e6400cc2046d99dec6ca15057dabeb27a8
-RelationshipComment: <text>tools/qc-evidence</text>
-
 Relationship: SPDXRef-d7f064184bc358dd63f80a38013a34cfc462baa231f4ee9665fe3e53ddf878e5 CONTAINS SPDXRef-24436db1d35866fb2382cc9992f445b9a707722cae0a796b59389d31a0289bf8
 RelationshipComment: <text>test/cbmc/litani</text>
 
@@ -2060,6 +2060,9 @@ RelationshipComment: <text>Middleware/AWS/SigV4-for-AWS-IoT-embedded-sdk</text>
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-2c5d2d4b63707b07b88adc0801e3f04716d27c43a1769a5318d8d9750cc9485f
 RelationshipComment: <text>Middleware/AWS/Jobs-for-AWS-IoT-embedded-sdk</text>
 
+Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-2d42538b1323f588dbf081a73b1f73beba93b44eded56a40d5f206cca69e6738
+RelationshipComment: <text>Projects/boot_loader_ck_rx65n/e2studio_ccrx/lib/rx_bootloader, Projects/boot_loader_rx671_ek/e2studio_ccrx/lib/rx_bootloader, Projects/boot_loader_rx72n_envision_kit/e2studio_ccrx/lib/rx_bootloader</text>
+
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-360f37b88573e707459f0f8ebc73f18ab799474ccc73ea19f449c09f50da7129
 RelationshipComment: <text>Middleware/FreeRTOS/FreeRTOS-Kernel</text>
 
@@ -2128,9 +2131,6 @@ RelationshipComment: <text>Middleware/Renesas/r_sdio_rx</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-d3fc910de902d50b2d7a66e73d6471076b0451db82ced1fe5498feccdbe30807
 RelationshipComment: <text>Projects/aws_wifi_rx671_ek/external/type1yn-blobs/sources/firmware-wifi-host-driver, Projects/aws_wifi_rx671_ek_tsip/external/type1yn-blobs/sources/firmware-wifi-host-driver</text>
-
-Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-d799f5215c52b82b0b38865f24aa730d05edc95c2a1a6acfcef32e78034c73ba
-RelationshipComment: <text>Projects/boot_loader_ck_rx65n/e2studio_ccrx/lib/rx_bootloader, Projects/boot_loader_rx671_ek/e2studio_ccrx/lib/rx_bootloader, Projects/boot_loader_rx72n_envision_kit/e2studio_ccrx/lib/rx_bootloader</text>
 
 Relationship: SPDXRef-iot-reference-rx CONTAINS SPDXRef-df047855339a6801c7512b595812577779a1908f3f88bbdf4ea4f1363f70becd
 RelationshipComment: <text>Test/Unity</text>

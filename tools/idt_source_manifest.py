@@ -47,7 +47,7 @@ BOOT = {
     "rx65n-bg96": "Projects/boot_loader_ck_rx65n/e2studio_ccrx/lib/rx_bootloader",
     "rx671-wifi": "Projects/boot_loader_rx671_ek/e2studio_ccrx/lib/rx_bootloader",
 }
-BOOT_RX671_SHA = "aec5b0eb48cffd1cb6546b6f1d1773bbd8184555"
+BOOT_RX671_SHA = "ebc5f13b1d59c3e68846d4a23f07f37325a55643"
 
 PKCS11_RUNNER_FILE = "Test/FreeRTOS-Libraries-Integration-Tests/src/pkcs11/core_pkcs11_test.c"
 def dependency_paths(target_id: str) -> tuple[str, ...]:
