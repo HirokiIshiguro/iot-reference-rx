@@ -65,6 +65,10 @@ out the application messages. */
 #define ipconfigUSE_NETWORK_EVENT_HOOK    1
 #define ipconfigSUPPORT_NETWORK_DOWN_EVENT    1
 
+/* Check the link 1 s after the last received frame (default: 15 s). Moving the
+ * cable to another LAN takes longer than this, so the link loss is detected. */
+#define ipconfigPHY_LS_HIGH_CHECK_TIME_MS    1000
+
 /* Define the number of entries in the ARP cache table. */
 #define ipconfigARP_CACHE_ENTRIES    6
 

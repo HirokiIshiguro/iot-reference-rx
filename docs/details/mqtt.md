@@ -36,7 +36,7 @@
 - MQTT: PubSub の demo は 2 つの task で、topic `pubsub_demo/<thing の名前>/task_<番号>` を購読し、同じ topic へ 2 秒ごとに publish する（各 task 10 回。`Demos/SimplePubSub/simple_pub_sub_task.c`）。OTA の demo が、`$aws/things/` で始まる job の topic の publish を受け取る。
 - 複数の TLS 接続の demo も TLS の接続を張ります。その接続も、決まり 2 の版の決まりに従います。
 
-- 切断からの回復（決まり 9）: リンクの確認は約 15 秒ごとなので、切断に気付くまでに最大でこの時間がかかる。気付くと `FreeRTOS_NetworkDown()` を呼び、DNS の記録を消す（`freertos_ip_hook.c`）。MQTT agent は、IP が変わる前の接続での送受信をエラーにして接続を閉じ、DHCP が終わるのを待ってから接続し直す（`Demos/mqtt_agent/mqtt_agent_task.c`）。
+- 切断からの回復（決まり 9）: リンクは、フレームの受信が 1 秒途切れるたびに確認する（`ipconfigPHY_LS_HIGH_CHECK_TIME_MS`。既定は 15 秒）。既定の値では、別の LAN へのケーブルの短時間の差し替えを検出できないためである。切断を検出すると `FreeRTOS_NetworkDown()` を呼び、DNS の記録を消す（`freertos_ip_hook.c`）。MQTT agent は、IP が変わる前の接続での送受信をエラーにして接続を閉じ、DHCP が終わるのを待ってから接続し直す（`Demos/mqtt_agent/mqtt_agent_task.c`）。
 
 ### 3.2 CK-RX65N V1（BG96 の Cellular）
 
