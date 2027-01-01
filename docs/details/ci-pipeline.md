@@ -44,7 +44,7 @@ flowchart LR
 
 ## 試験の一覧
 
-試験の名前は `<基板>:<backend>:<tls>:<feature>` の形です。例は `rx72n:sw:tls12:mqtt` です。47 試験の番号・名前・確かめる事・合否の基準は、[試験仕様](../test-specification.md)にあります。
+試験の名前は `<基板>:<backend>:<tls>:<feature>` の形です。例は `rx72n:sw:tls12:mqtt` です。48 試験の番号・名前・確かめる事・合否の基準は、[試験仕様](../test-specification.md)にあります。
 
 - 一覧の正本は [`tools/ci/tests.json`](../../tools/ci/tests.json) で、`python3 tools/ci/rxci.py list` で番号と名前を確かめられます。
 - `PROFILE=smoke` で実行するのは、各基板の `sw:tls12:mqtt` の 3 試験です（`tests.json` の `smoke`）。
@@ -82,10 +82,10 @@ flowchart LR
 | 目的 | `PROFILE` | 他の変数 | 動く job |
 |---|---|---|---|
 | CI のスクリプトの単体試験だけ | `check` | なし | `check` |
-| 基板なしで試験用ファームウェアをビルド | `build` | なし | `check`、試験用 31 種類と互換方式の試作 1 種類の build |
+| 基板なしで試験用ファームウェアをビルド | `build` | なし | `check`、試験用 32 種類と互換方式の試作 1 種類の build |
 | 基板で少数の試験 | `smoke` | なし | `check`、build 5 本、基板の 3 試験、`sweep` |
-| 基板ですべての試験 | `full` | なし | `check`、試験用 31 種類のビルド、基板の 47 試験、ベンチマーク用 10 種類のビルドと 72 通りの測定、`sweep` |
-| 基板ですべての試験（ベンチマークなし） | `full` | `BENCHMARK=false` | `check`、全 31 種類の build、基板の 47 試験、`sweep` |
+| 基板ですべての試験 | `full` | なし | `check`、試験用 32 種類のビルド、基板の 48 試験、ベンチマーク用 10 種類のビルドと 72 通りの測定、`sweep` |
+| 基板ですべての試験（ベンチマークなし） | `full` | `BENCHMARK=false` | `check`、全 32 種類の build、基板の 48 試験、`sweep` |
 | ベンチマークだけ | `benchmark` | `BOARD=rx72n` など | `check`、その基板のベンチマーク |
 | 1 つの基板の試験 | `full` | `BOARD=rx671` | `check`、必要な build、その基板の 16 試験、通信速度の測定（`BENCHMARK=false` で省略）、`sweep` |
 | 1 種類の試験を全基板で | `full` | `FEATURE=ota`（`BACKEND`・`TLS` も同様） | `check`、必要な build、条件に合う試験、`sweep` |
