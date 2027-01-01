@@ -24,6 +24,8 @@ static BaseType_t prvLinkDown(void)
     return status != 0xffffU && (status & PHY_STATUS_LINK_UP) == 0;
 }
 
+#define rxciHOLD_MS(cycle) (20100U)
+
 /* RX runs above us and cannot be preempted by this task. Suspend scheduling
  * only during the synchronous MDIO transactions, never over a delay. */
 static BaseType_t prvCycleLink(unsigned long cycle, uint32_t hold_ms)

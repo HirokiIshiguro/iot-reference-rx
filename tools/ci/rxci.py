@@ -247,7 +247,7 @@ def build_variants(test: dict, registry: dict | None = None) -> list[str]:
     board = registry["boards"][test["board"]] if registry else {}
     ota = test["feature"] in ("ota", "ota-reject", "ota-rollback")
     if (ota and board.get("ota_is_self_contained")) or (
-            test["feature"] == "mqtt" and mqtt_from_ota_bundle(test, registry)):
+            test["feature"] in ("mqtt", "reconnect") and mqtt_from_ota_bundle(test, registry)):
         # One build holds everything of the OTA test: provisioner, boot loader, baseline and candidate.
         return [build_variant(test, registry)]
     variants = [f"{test['board']}/common", build_variant(test, registry)]

@@ -251,14 +251,15 @@ def build_rx65n_app(registry: dict, backend: str, tls: str, kind: str, out: Path
         cleanup(work)
 
 
-def build_rx671_ota(registry: dict, tls: str, out: Path, backend: str = "software") -> None:
+def build_rx671_ota(registry: dict, tls: str, out: Path, backend: str = "software", kind: str = "ota") -> None:
     """Everything the RX671 OTA test needs. Credentials are entered on the board, not compiled in.
 
     The TSIP backend builds the same bundle from the TSIP project; its provisioner also has the tsipprov CLI.
+    The reconnect test needs no candidate; its baseline contains the test.
     """
     board = registry["boards"]["rx671"]
     project = "aws_wifi_rx671_ek_tsip" if backend == "tsip" else "aws_wifi_rx671_ek"
-    work = workspace(registry, f"rx671-{backend}-{tls}-ota")
+    work = workspace(registry, f"rx671-{backend}-{tls}-{kind}")
     cli = os.environ.get("E2STUDIO_CLI") or registry["e2studio_cli"]
     bundle = ROOT / "build" / "rx671-ota"      # the only output folder the build script accepts
     baseline = f"baseline-{board['ota_baseline_version']}"
@@ -270,15 +271,17 @@ def build_rx671_ota(registry: dict, tls: str, out: Path, backend: str = "softwar
              "--candidate-version", board["ota_candidate_version"],
              "--tls-backend", backend, "--tls-version", "TLSv1.3" if tls == "tls13" else "TLSv1.2", "--e2studio", cli,
              "--workspace-root", work / "e2ws", "--signing-key", SIGNING_KEY,
-             "--e2studio-timeout-seconds", "1200"])      # provisioner, baseline and candidate
+             "--e2studio-timeout-seconds", "1200",      # provisioner, baseline and candidate
+             *(["--reconnect-test"] if kind == "reconnect" else [])])
         publish(out, {
             "provisioner.mot": bundle / "provisioner" / f"{project}.mot",
             "bootloader.mot": bundle / "bootloader" / "boot_loader_rx671_ek.mot",
             "baseline.rsu": bundle / baseline / "aws_wifi_rx671_ek.rsu",
             "signer.crt.pem": bundle / baseline / "rx671-ota-signer.crt.pem",
             "signer.pub.pem": bundle / baseline / "rx671-ota-signer.pub.pem",
-            "candidate.ota.bin": bundle / candidate / "aws_wifi_rx671_ek.ota.bin",
-            "candidate.ota-signature.der": bundle / candidate / "aws_wifi_rx671_ek.ota-signature.der",
+            **({} if kind == "reconnect" else {
+                "candidate.ota.bin": bundle / candidate / "aws_wifi_rx671_ek.ota.bin",
+                "candidate.ota-signature.der": bundle / candidate / "aws_wifi_rx671_ek.ota-signature.der"}),
         })
         # Memory layout of the baseline, to read when a test runs out of heap.
         for name in (f"{project}.map", "ota-layout-report.json"):
@@ -577,6 +580,8 @@ def build_from_source(registry: dict, variant: str, out: Path) -> None:
             return ota(registry, backend, tls, out)
     if board == "rx671" and name in ("software-tls12/ota", "software-tls13/ota", "tsip-tls12/ota", "tsip-tls13/ota"):
         return build_rx671_ota(registry, tls, out, backend)
+    if board == "rx671" and name == "software-tls12/reconnect":
+        return build_rx671_ota(registry, tls, out, backend, kind)
     if board == "rx671" and backend in ("software", "tsip") and tls in ("tls12", "tls13") and kind == "fleet":
         return build_rx671_app(registry, backend, tls, kind, out)
     raise SystemExit(f"Build variant is not implemented yet: {variant}")

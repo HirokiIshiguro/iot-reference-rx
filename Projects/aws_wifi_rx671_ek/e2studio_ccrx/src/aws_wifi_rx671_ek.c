@@ -22,6 +22,7 @@
 #include "sdio_host.h"
 #include "whd_join_config.h"
 #include "whd_bringup.h"
+#include "whd_port.h"
 #include "aws_iot_mqtt_smoke.h"
 #include "rx671_fleet_bootstrap.h"
 #include "rx671_fleet_config.h"
@@ -166,18 +167,20 @@ static BaseType_t ota_runtime_prepare(void)
 static void ota_start_task(void * pvParameters)
 {
     TickType_t started = xTaskGetTickCount();
+    bool reported = false;
 
     (void)pvParameters;
 
     while ((pdFALSE == FreeRTOS_IsNetworkUp()) ||
            (0U == g_freertos_tcp_dhcp_lease_acquired))
     {
-        if ((0U != g_freertos_tcp_dhcp_static_fallback) ||
-            ((xTaskGetTickCount() - started) >= OTA_DHCP_LEASE_TIMEOUT_TICKS))
+        /* Keep waiting: the access point or the DHCP server can start later. */
+        if ((!reported) &&
+            ((0U != g_freertos_tcp_dhcp_static_fallback) ||
+             ((xTaskGetTickCount() - started) >= OTA_DHCP_LEASE_TIMEOUT_TICKS)))
         {
             debug_puts("RX671 OTA startup retry: DHCP lease not acquired\r\n");
-            vTaskDelete(NULL);
-            return;
+            reported = true;
         }
         vTaskDelay(pdMS_TO_TICKS(100U));
     }
@@ -416,7 +419,12 @@ static void diag_ping_task(void * pvParameters)
 static void start_freertos_tcp_after_join(void)
 {
 #if WHD_JOIN_ENABLE
+#ifdef RXCI_RECONNECT
+    /* An address that is not in the network of the test bench (RFC 5737). */
+    static const uint8_t fallback_ip[4]      = { 192U, 0U, 2U, 114U };
+#else
     static const uint8_t fallback_ip[4]      = { 192U, 168U, 10U, 114U };
+#endif
     static const uint8_t netmask[4]          = { 255U, 255U, 255U, 0U };
     static const uint8_t gateway[4]          = { 192U, 168U, 10U, 1U };
     static const uint8_t dns[4]              = { 192U, 168U, 10U, 1U };
@@ -433,6 +441,12 @@ static void start_freertos_tcp_after_join(void)
         return;
     }
 
+#ifdef RXCI_RECONNECT
+    if (whd_bringup_is_lost())
+    {
+        configPRINTF(("RX263 START\n"));
+    }
+#endif
     result = FreeRTOS_IPInit(fallback_ip, netmask, gateway, dns, mac);
     debug_puts((pdPASS == result) ? "FreeRTOS_IPInit OK\r\n" : "FreeRTOS_IPInit NG\r\n");
     if (pdPASS == result)
@@ -510,9 +524,13 @@ void main_task(void *pvParameters)
 #endif
 
 #if WHD_BRINGUP_ENABLE
-    if (whd_bringup_run())
+    /* Without the access point, the loop below joins it when it is there. */
+    if (whd_bringup_run() || whd_bringup_is_started())
     {
         start_freertos_tcp_after_join();
+#ifdef RXCI_RECONNECT
+        (void)whd_bringup_test_access_point(true);
+#endif
     }
     else
     {
@@ -832,6 +850,13 @@ void main_task(void *pvParameters)
 
     /* WAIT_LOOP: 1 Hz heartbeat proves the console + scheduler are alive. */
     while(1) {
+#if WHD_BRINGUP_ENABLE
+        if (whd_bringup_is_lost())
+        {
+            whd_port_network_down();
+            whd_bringup_rejoin();
+        }
+#endif
         p = line;
         p = append_text(p, "alive tick=");
         p = append_dec32(p, tick);

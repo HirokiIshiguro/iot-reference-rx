@@ -6,6 +6,8 @@
 #include "FreeRTOS.h"
 #include "FreeRTOS_IP.h"
 #include "FreeRTOS_DHCP.h"
+#include "FreeRTOS_DNS_Cache.h"
+#include "freertos_network_id.h"
 
 #include "debug_uart.h"
 
@@ -63,6 +65,14 @@ volatile uint32_t g_iptrace_network_output_tcp;
 volatile uint32_t g_iptrace_network_output_last_length;
 volatile uint32_t g_iptrace_network_output_last_ethertype;
 volatile uint32_t g_iptrace_network_output_last_protocol;
+
+/* Only the IP task writes this aligned 32-bit value on RX. */
+static volatile uint32_t g_network_id;
+
+uint32_t ulFreeRTOSNetworkId(void)
+{
+    return g_network_id;
+}
 
 static uint32_t pack_be16(const uint8_t * p)
 {
@@ -253,8 +263,21 @@ static void log_dhcp_path_counts(void)
 
 void vApplicationIPNetworkEventHook(eIPCallbackEvent_t event)
 {
+    static uint32_t next_id = 1U;
+
     if (eNetworkUp == event)
     {
+        if (0U == g_network_id)
+        {
+            g_network_id = next_id++;
+#ifdef RXCI_RECONNECT
+            configPRINTF(("RX263 UP %lu\n", (unsigned long)g_network_id));
+#endif
+            if (0U == next_id)
+            {
+                next_id = 1U;
+            }
+        }
         FreeRTOS_GetAddressConfiguration((uint32_t *)&g_freertos_tcp_ip_address,
                                          (uint32_t *)&g_freertos_tcp_netmask,
                                          (uint32_t *)&g_freertos_tcp_gateway,
@@ -270,9 +293,15 @@ void vApplicationIPNetworkEventHook(eIPCallbackEvent_t event)
         debug_puts("FreeRTOS+TCP network up\r\n");
         log_dhcp_path_counts();
     }
-    else
+    /* Every failed retry of the network initialization calls the down hook too. */
+    else if (0U != g_network_id)
     {
         g_freertos_tcp_network_up = 0U;
+#ifdef RXCI_RECONNECT
+        configPRINTF(("RX263 DOWN %lu\n", (unsigned long)g_network_id));
+#endif
+        g_network_id = 0U;
+        FreeRTOS_dnsclear();
         debug_puts("FreeRTOS+TCP network down\r\n");
     }
 }

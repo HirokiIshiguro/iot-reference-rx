@@ -113,6 +113,13 @@ static void whd_secure_zero(void * p_data, uint32_t length)
     }
 }
 
+/* The cache of the store is cleared after each join, so read the data flash. */
+#if defined(RX671_WIFI_CREDENTIAL_KVS_ENABLE) && (RX671_WIFI_CREDENTIAL_KVS_ENABLE == 1)
+#define whd_read_credential             KVStore_xReadStoredValue
+#else
+#define whd_read_credential             xReadEntry
+#endif
+
 static bool whd_load_join_credentials(void)
 {
     size_t ssid_length;
@@ -123,12 +130,12 @@ static bool whd_load_join_credentials(void)
     g_whd_join_ssid_length = 0U;
     g_whd_join_passphrase_length = 0U;
 
-    ssid_length = xReadEntry(KVS_WIFI_SSID,
-                             g_whd_join_ssid,
-                             sizeof(g_whd_join_ssid));
-    passphrase_length = xReadEntry(KVS_WIFI_PASSPHRASE,
-                                   g_whd_join_passphrase,
-                                   sizeof(g_whd_join_passphrase));
+    ssid_length = whd_read_credential(KVS_WIFI_SSID,
+                                      g_whd_join_ssid,
+                                      sizeof(g_whd_join_ssid));
+    passphrase_length = whd_read_credential(KVS_WIFI_PASSPHRASE,
+                                            g_whd_join_passphrase,
+                                            sizeof(g_whd_join_passphrase));
 
     if ((0U == ssid_length) ||
         (ssid_length > sizeof(g_whd_join_ssid)) ||
@@ -393,6 +400,142 @@ static void whd_log_scan_result(uint32_t index, const whd_sync_scan_result_t * p
 }
 #endif
 
+#if WHD_JOIN_ENABLE
+#ifdef RXCI_RECONNECT
+/* The access point is also away at the start, as after a power failure. */
+static volatile bool g_test_access_point_away = true;
+
+bool whd_bringup_test_access_point(bool present)
+{
+    g_test_access_point_away = !present;
+    /* Not whd_wifi_leave(): WHD hears of the loss from the module, as when the access point goes away. */
+    return present || (WHD_SUCCESS == whd_wifi_set_ioctl_buffer(g_whd_ifp, 52U /* WLC_DISASSOC */, NULL, 0U));
+}
+#endif
+
+static bool whd_join_access_point(void)
+{
+    uint32_t result;
+    whd_ssid_t ssid;
+#if !WHD_JOIN_USE_KVS
+    const uint8_t passphrase[] = WHD_JOIN_PASSPHRASE;
+#endif
+
+    memset(&ssid, 0, sizeof(ssid));
+#if WHD_JOIN_USE_KVS
+    ssid.length = (uint8_t)g_whd_join_ssid_length;
+    memcpy(ssid.value, g_whd_join_ssid, ssid.length);
+#else
+    ssid.length = (uint8_t)(sizeof(WHD_JOIN_SSID) - 1U);
+    memcpy(ssid.value, WHD_JOIN_SSID, ssid.length);
+#endif
+
+#ifdef RXCI_RECONNECT
+    if (g_test_access_point_away)
+    {
+        ssid.value[0] ^= 1U;
+    }
+#endif
+
+    g_whd_bringup_join_result = 0xffffffffUL;
+    g_whd_bringup_ready_result = 0xffffffffUL;
+    whd_record_stage(80U, 0U);
+    debug_puts("WHD join start\r\n");
+#if WHD_SCAN_ENABLE && WHD_JOIN_USE_SCAN_RESULT
+    if (0U != g_whd_bringup_target_seen_count)
+    {
+        g_whd_bringup_join_mode = 2U;
+        result = whd_wifi_join_specific(g_whd_ifp, &g_target_ap,
+#if WHD_JOIN_USE_KVS
+                                        g_whd_join_passphrase,
+                                        (uint8_t)g_whd_join_passphrase_length);
+#else
+                                        passphrase, (uint8_t)(sizeof(passphrase) - 1U));
+#endif
+    }
+    else
+#endif
+    {
+        g_whd_bringup_join_mode = 1U;
+        result = whd_wifi_join(g_whd_ifp, &ssid, WHD_JOIN_SECURITY,
+#if WHD_JOIN_USE_KVS
+                               g_whd_join_passphrase,
+                               (uint8_t)g_whd_join_passphrase_length);
+#else
+                               passphrase, (uint8_t)(sizeof(passphrase) - 1U));
+#endif
+    }
+    g_whd_bringup_join_result = result;
+    whd_record_stage(81U, result);
+    whd_log_result("whd_wifi_join", result);
+    whd_log_sdio_diag("whd_wifi_join diag");
+    if (WHD_SUCCESS == result)
+    {
+        whd_mac_t bssid;
+
+        memset(&bssid, 0, sizeof(bssid));
+        result = whd_wifi_get_bssid(g_whd_ifp, &bssid);
+        whd_record_stage(82U, result);
+        whd_log_result("whd_wifi_get_bssid", result);
+        if (WHD_SUCCESS == result)
+        {
+            whd_record_mac(g_whd_bringup_ap_bssid, &bssid);
+            whd_log_mac("ap_bssid", &bssid);
+        }
+
+        result = whd_wifi_is_ready_to_transceive(g_whd_ifp);
+        g_whd_bringup_ready_result = result;
+        whd_record_stage(83U, result);
+        whd_log_result("whd_wifi_is_ready_to_transceive", result);
+
+        if (WHD_SUCCESS == result)
+        {
+            int32_t rssi = 0;
+            uint32_t channel = 0U;
+            uint32_t powersave_mode = 0xffffffffUL;
+
+#if WHD_JOIN_DISABLE_POWERSAVE
+            result = whd_wifi_get_powersave_mode(g_whd_ifp, &powersave_mode);
+            whd_record_stage(831U, result);
+            whd_log_powersave_mode("whd_wifi_get_powersave_mode(before)", result, powersave_mode);
+
+            result = whd_wifi_disable_powersave(g_whd_ifp);
+            whd_record_stage(832U, result);
+            whd_log_result("whd_wifi_disable_powersave", result);
+
+            powersave_mode = 0xffffffffUL;
+            result = whd_wifi_get_powersave_mode(g_whd_ifp, &powersave_mode);
+            whd_record_stage(833U, result);
+            whd_log_powersave_mode("whd_wifi_get_powersave_mode(after)", result, powersave_mode);
+#else
+            result = whd_wifi_get_powersave_mode(g_whd_ifp, &powersave_mode);
+            whd_record_stage(831U, result);
+            whd_log_powersave_mode("whd_wifi_get_powersave_mode", result, powersave_mode);
+#endif
+
+            result = whd_wifi_get_rssi(g_whd_ifp, &rssi);
+            whd_record_stage(84U, result);
+            whd_log_result("whd_wifi_get_rssi", result);
+            if (WHD_SUCCESS == result)
+            {
+                g_whd_bringup_rssi = rssi;
+            }
+
+            result = whd_wifi_get_channel(g_whd_ifp, &channel);
+            whd_record_stage(85U, result);
+            whd_log_result("whd_wifi_get_channel", result);
+            if (WHD_SUCCESS == result)
+            {
+                g_whd_bringup_channel = channel;
+            }
+        }
+    }
+
+    return (WHD_SUCCESS == g_whd_bringup_join_result) &&
+           (WHD_SUCCESS == g_whd_bringup_ready_result);
+}
+#endif
+
 #if WHD_JOIN_USE_KVS
 static bool whd_bringup_run_internal(void)
 #else
@@ -528,124 +671,13 @@ bool whd_bringup_run(void)
 #endif
 
 #if WHD_JOIN_ENABLE
-    {
-        whd_ssid_t ssid;
-#if !WHD_JOIN_USE_KVS
-        const uint8_t passphrase[] = WHD_JOIN_PASSPHRASE;
-#endif
-
-        memset(&ssid, 0, sizeof(ssid));
-#if WHD_JOIN_USE_KVS
-        ssid.length = (uint8_t)g_whd_join_ssid_length;
-        memcpy(ssid.value, g_whd_join_ssid, ssid.length);
-#else
-        ssid.length = (uint8_t)(sizeof(WHD_JOIN_SSID) - 1U);
-        memcpy(ssid.value, WHD_JOIN_SSID, ssid.length);
-#endif
-
-        whd_record_stage(80U, 0U);
-        debug_puts("WHD join start\r\n");
-#if WHD_SCAN_ENABLE && WHD_JOIN_USE_SCAN_RESULT
-        if (0U != g_whd_bringup_target_seen_count)
-        {
-            g_whd_bringup_join_mode = 2U;
-            result = whd_wifi_join_specific(g_whd_ifp, &g_target_ap,
-#if WHD_JOIN_USE_KVS
-                                            g_whd_join_passphrase,
-                                            (uint8_t)g_whd_join_passphrase_length);
-#else
-                                            passphrase, (uint8_t)(sizeof(passphrase) - 1U));
-#endif
-        }
-        else
-#endif
-        {
-            g_whd_bringup_join_mode = 1U;
-            result = whd_wifi_join(g_whd_ifp, &ssid, WHD_JOIN_SECURITY,
-#if WHD_JOIN_USE_KVS
-                                   g_whd_join_passphrase,
-                                   (uint8_t)g_whd_join_passphrase_length);
-#else
-                                   passphrase, (uint8_t)(sizeof(passphrase) - 1U));
-#endif
-        }
-        g_whd_bringup_join_result = result;
-        whd_record_stage(81U, result);
-        whd_log_result("whd_wifi_join", result);
-        whd_log_sdio_diag("whd_wifi_join diag");
-        if (WHD_SUCCESS == result)
-        {
-            whd_mac_t bssid;
-
-            memset(&bssid, 0, sizeof(bssid));
-            result = whd_wifi_get_bssid(g_whd_ifp, &bssid);
-            whd_record_stage(82U, result);
-            whd_log_result("whd_wifi_get_bssid", result);
-            if (WHD_SUCCESS == result)
-            {
-                whd_record_mac(g_whd_bringup_ap_bssid, &bssid);
-                whd_log_mac("ap_bssid", &bssid);
-            }
-
-            result = whd_wifi_is_ready_to_transceive(g_whd_ifp);
-            g_whd_bringup_ready_result = result;
-            whd_record_stage(83U, result);
-            whd_log_result("whd_wifi_is_ready_to_transceive", result);
-
-            if (WHD_SUCCESS == result)
-            {
-                int32_t rssi = 0;
-                uint32_t channel = 0U;
-                uint32_t powersave_mode = 0xffffffffUL;
-
-#if WHD_JOIN_DISABLE_POWERSAVE
-                result = whd_wifi_get_powersave_mode(g_whd_ifp, &powersave_mode);
-                whd_record_stage(831U, result);
-                whd_log_powersave_mode("whd_wifi_get_powersave_mode(before)", result, powersave_mode);
-
-                result = whd_wifi_disable_powersave(g_whd_ifp);
-                whd_record_stage(832U, result);
-                whd_log_result("whd_wifi_disable_powersave", result);
-
-                powersave_mode = 0xffffffffUL;
-                result = whd_wifi_get_powersave_mode(g_whd_ifp, &powersave_mode);
-                whd_record_stage(833U, result);
-                whd_log_powersave_mode("whd_wifi_get_powersave_mode(after)", result, powersave_mode);
-#else
-                result = whd_wifi_get_powersave_mode(g_whd_ifp, &powersave_mode);
-                whd_record_stage(831U, result);
-                whd_log_powersave_mode("whd_wifi_get_powersave_mode", result, powersave_mode);
-#endif
-
-                result = whd_wifi_get_rssi(g_whd_ifp, &rssi);
-                whd_record_stage(84U, result);
-                whd_log_result("whd_wifi_get_rssi", result);
-                if (WHD_SUCCESS == result)
-                {
-                    g_whd_bringup_rssi = rssi;
-                }
-
-                result = whd_wifi_get_channel(g_whd_ifp, &channel);
-                whd_record_stage(85U, result);
-                whd_log_result("whd_wifi_get_channel", result);
-                if (WHD_SUCCESS == result)
-                {
-                    g_whd_bringup_channel = channel;
-                }
-            }
-        }
-    }
-#else
-    debug_puts("WHD join skipped (WHD_JOIN_ENABLE=0)\r\n");
-#endif
-
-#if WHD_JOIN_ENABLE
-    if ((WHD_SUCCESS != g_whd_bringup_join_result) ||
-        (WHD_SUCCESS != g_whd_bringup_ready_result))
+    if (!whd_join_access_point())
     {
         debug_puts("WHD bring-up failed before network start\r\n");
         return false;
     }
+#else
+    debug_puts("WHD join skipped (WHD_JOIN_ENABLE=0)\r\n");
 #endif
 
     whd_record_stage(90U, 0U);
@@ -664,6 +696,40 @@ bool whd_bringup_run(void)
     return result;
 }
 #endif
+
+bool whd_bringup_is_started(void)
+{
+    /* The first step after the MAC address is 70, or 80 without a scan. */
+    return (NULL != g_whd_ifp) && (g_whd_bringup_stage >= 70U);
+}
+
+bool whd_bringup_is_lost(void)
+{
+#if WHD_JOIN_ENABLE
+    return whd_bringup_is_started() && (WHD_SUCCESS != whd_wifi_is_ready_to_transceive(g_whd_ifp));
+#else
+    return false;
+#endif
+}
+
+void whd_bringup_rejoin(void)
+{
+#if WHD_JOIN_ENABLE
+    debug_puts("WHD is not joined: trying again\r\n");
+    (void)whd_wifi_leave(g_whd_ifp);    /* WHD forgets how the last join went */
+    /* The access point can be on another channel now: search for its name. */
+    g_whd_bringup_target_seen_count = 0U;
+#if WHD_JOIN_USE_KVS
+    if (whd_load_join_credentials())
+#endif
+    {
+        (void)whd_join_access_point();
+    }
+#if WHD_JOIN_USE_KVS
+    whd_forget_join_credentials();
+#endif
+#endif
+}
 
 whd_interface_t whd_bringup_get_interface(void)
 {

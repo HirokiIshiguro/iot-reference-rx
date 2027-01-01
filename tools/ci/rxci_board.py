@@ -48,6 +48,8 @@ PROVISIONER_STEP_SECONDS = 900 + 4 * rxci.RFP_HOST_LOCK_WAIT_SECONDS
 DOWNLOAD_STEP_SECONDS = 700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS
 # One reset of the UART observers: the lock wait, then the observer's own limit (its --reset-timeout default).
 MQTT_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 180    # tools/test_mqtt_rx72n.py
+# The last message of the reconnect test comes after 325 s on RX72N. RX671 joins the access point each time, and waits 70 s longer once.
+RECONNECT_SECONDS = 900
 FLEET_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 180   # tools/test_fleet_rx72n.py, once per attempt
 OTA_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 300     # tools/test_ota.py
 # tools/test_ota_rejection.py: one reset at the start, and one more each time the communication module does not start.
@@ -343,6 +345,14 @@ def refuse_unverified_server(registry: dict, board: Board, test: dict, logs: Pat
               log=logs / "tls_rejection.log")
 
 
+def observe_reconnect(board: Board, test: dict, logs: Path) -> None:
+    """The application of the reconnect test runs by itself; its UART log is judged by rxci_reconnect.py."""
+    board.run([sys.executable, TOOLS / "test_mqtt_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
+               "--timeout", RECONNECT_SECONDS, "--reset-cmd", board.reset_command(), "--reset-timeout", MQTT_RESET_SECONDS,
+               *require_tls(test), "--reconnect"], timeout=RECONNECT_SECONDS + 100 + rxci.RFP_HOST_LOCK_WAIT_SECONDS,
+              label="observe the reconnections on the UART", log=logs / "observe.log")
+
+
 def mqtt_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
     common, app = builds
     board.install(common, app, logs)
@@ -361,14 +371,15 @@ def mqtt_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
                   timeout=600, label="provision the TSIP key update slots")
     else:
         provision_tsip_keys(board, test, reset_after=True)
+    if test["feature"] == "reconnect":
+        observe_reconnect(board, test, logs)
+        return
     observe = [sys.executable, TOOLS / "test_mqtt_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
                "--timeout", 600, "--reset-cmd", board.reset_command(), "--reset-timeout", MQTT_RESET_SECONDS]
     observe += require_tls(test)
-    if test["feature"] == "reconnect":
-        observe.append("--reconnect")
     board.run(observe, timeout=700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS, label="observe MQTT on the UART",
               log=logs / "observe.log")
-    if test["backend"] != "compat" and test["feature"] == "mqtt":
+    if test["backend"] != "compat":
         refuse_unverified_server(registry, board, test, logs)
 
 
@@ -970,6 +981,9 @@ def mqtt_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Pat
     device = rx671_device(board, test)
     try:
         install_rx671_baseline(registry, board, test, device, bundle, logs)
+        if test["feature"] == "reconnect":
+            observe_reconnect(board, test, logs)
+            return
         observe = [sys.executable, TOOLS / "ci" / "test_rx671_wifi_uart.py", "--port", board.uart, "--baud", board.baud,
                    "--timeout", WIFI_UART_SECONDS, "--mode", "mqtt", "--reset-cmd", board.reset_command(),
                    "--reset-timeout", WIFI_UART_RESET_SECONDS, "--startup-retries", WIFI_UART_ATTEMPTS - 1,
@@ -1011,7 +1025,7 @@ def refuse_unverified_server_rx671(registry: dict, board: Board, test: dict, dev
 
 RECIPES = {("rx72n", "mqtt"): mqtt_rx72n, ("rx72n", "reconnect"): mqtt_rx72n, ("rx72n", "fleet"): fleet_rx72n, ("rx72n", "ota"): ota_rx72n,
            ("rx65n", "mqtt"): mqtt_rx65n, ("rx65n", "fleet"): fleet_rx65n, ("rx65n", "ota"): ota_rx65n,
-           ("rx671", "mqtt"): mqtt_rx671, ("rx671", "fleet"): fleet_rx671, ("rx671", "ota"): ota_rx671,
+           ("rx671", "mqtt"): mqtt_rx671, ("rx671", "reconnect"): mqtt_rx671, ("rx671", "fleet"): fleet_rx671, ("rx671", "ota"): ota_rx671,
            ("rx72n", "ota-reject"): ota_rx72n, ("rx65n", "ota-reject"): ota_rx65n, ("rx671", "ota-reject"): ota_rx671,
            ("rx72n", "ota-rollback"): ota_rx72n, ("rx65n", "ota-rollback"): ota_rx65n, ("rx671", "ota-rollback"): ota_rx671}
 

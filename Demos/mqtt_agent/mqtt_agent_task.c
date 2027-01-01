@@ -63,11 +63,11 @@
 #include "task.h"
 #include "event_groups.h"
 #include "platform.h"
-#if defined(BSP_MCU_RX72N)
+#if defined(BSP_MCU_RX72N) || defined(BSP_MCU_RX671)
 #include "FreeRTOSIPConfig.h"
 #if (ipconfigSUPPORT_NETWORK_DOWN_EVENT != 0) && (ipconfigUSE_NETWORK_EVENT_HOOK != 0)
-#include "onchip_rx_ether/freertos_ip_hook.h"
-#define MQTT_AGENT_TRACK_ETHERNET_LINK
+#include "freertos_network_id.h"
+#define MQTT_AGENT_TRACK_NETWORK
 #endif
 #endif
 
@@ -206,7 +206,7 @@
 /**
  * @brief Socket send timeouts to use.  Specified in milliseconds.
  */
-#ifdef MQTT_AGENT_TRACK_ETHERNET_LINK
+#ifdef MQTT_AGENT_TRACK_NETWORK
 /* Bound one blocking send. coreMQTT retries a zero-byte TLS result within
  * its own send deadline, checking the connection before each attempt. */
 #define mqttexampleTRANSPORT_SEND_TIMEOUT_MS (1000U)
@@ -414,22 +414,22 @@ struct NetworkContext
 
 static NetworkContext_t xNetworkContext;
 
-#ifdef MQTT_AGENT_TRACK_ETHERNET_LINK
+#ifdef MQTT_AGENT_TRACK_NETWORK
 static uint32_t ulNetworkIdAtConnect;
 
 /* Let the agent own TLS cleanup and use its normal error/reconnect path. */
-static int32_t prvEthernetSend(NetworkContext_t *ctx, const void *data, size_t size)
+static int32_t prvNetworkSend(NetworkContext_t *ctx, const void *data, size_t size)
 {
-    if (ulNetworkIdAtConnect != ulEthernetNetworkId())
+    if (ulNetworkIdAtConnect != ulFreeRTOSNetworkId())
     {
         return -1;
     }
     return TLS_FreeRTOS_send(ctx, data, size);
 }
 
-static int32_t prvEthernetRecv(NetworkContext_t *ctx, void *data, size_t size)
+static int32_t prvNetworkRecv(NetworkContext_t *ctx, void *data, size_t size)
 {
-    if (ulNetworkIdAtConnect != ulEthernetNetworkId())
+    if (ulNetworkIdAtConnect != ulFreeRTOSNetworkId())
     {
         return -1;
     }
@@ -507,9 +507,9 @@ static MQTTStatus_t prvMQTTInit(void)
 
     /* Fill in Transport Interface send and receive function pointers. */
     xTransport.pNetworkContext = &xNetworkContext;
-#ifdef MQTT_AGENT_TRACK_ETHERNET_LINK
-    xTransport.send = prvEthernetSend;
-    xTransport.recv = prvEthernetRecv;
+#ifdef MQTT_AGENT_TRACK_NETWORK
+    xTransport.send = prvNetworkSend;
+    xTransport.recv = prvNetworkRecv;
 #else
     xTransport.send = TLS_FreeRTOS_send;
     xTransport.recv = TLS_FreeRTOS_recv;
@@ -694,13 +694,13 @@ static BaseType_t prvCreateTLSConnection(NetworkContext_t *pxNetworkContext)
     uint32_t ulRandomNum = 0;
     do
     {
-#ifdef MQTT_AGENT_TRACK_ETHERNET_LINK
+#ifdef MQTT_AGENT_TRACK_NETWORK
         /* Do not consume the reconnect backoff while DHCP is still running. */
-        ulNetworkIdAtConnect = ulEthernetNetworkId();
+        ulNetworkIdAtConnect = ulFreeRTOSNetworkId();
         while (ulNetworkIdAtConnect == 0U)
         {
             vTaskDelay(pdMS_TO_TICKS(100U));
-            ulNetworkIdAtConnect = ulEthernetNetworkId();
+            ulNetworkIdAtConnect = ulFreeRTOSNetworkId();
         }
 #endif
         LogInfo(("Creating a TLS connection to %s:%u.",
@@ -1065,7 +1065,7 @@ void prvMQTTAgentTask(void *pvParameters)
 
             pMqttContext->connectStatus = MQTTNotConnected;
             prvSetMQTTAgentState(MQTT_AGENT_STATE_DISCONNECTED);
-#ifdef RXCI_RX72N_RECONNECT
+#ifdef RXCI_RECONNECT
             configPRINTF(("RX263 DISCONNECTED %lu\n", (unsigned long)ulConnectionGeneration));
 #endif
 
@@ -1299,7 +1299,7 @@ static void prvSetMQTTAgentState(MQTTAgentState_t xAgentState)
         (MQTT_AGENT_STATE_CONNECTED != xState))
     {
         ulConnectionGeneration++;
-#ifdef RXCI_RX72N_RECONNECT
+#ifdef RXCI_RECONNECT
         configPRINTF(("RX263 MQTT %lu\n", (unsigned long)ulConnectionGeneration));
 #endif
     }

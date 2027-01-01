@@ -215,7 +215,7 @@ def _replace_once(text: str, old: str, new: str, label: str) -> str:
 
 
 def make_ota_cproject(
-    text: str, version: Version, tls_version: str = "TLSv1.2"
+    text: str, version: Version, tls_version: str = "TLSv1.2", reconnect_test: bool = False
 ) -> str:
     tls_version = parse_tls_version(tls_version)
     existing_version_defines = re.findall(
@@ -264,6 +264,8 @@ def make_ota_cproject(
         '<listOptionValue builtIn="false" value="-define=WHD_JOIN_USE_KVS=1"/>',
         '<listOptionValue builtIn="false" value="-define=CONFIG_USE_PERCEPIO_TRACE_RECORDER=0"/>',
     )
+    if reconnect_test:
+        defines += ('<listOptionValue builtIn="false" value="-define=RXCI_RECONNECT=1"/>',)
     insertion = DEFINE_ANCHOR + "".join(
         "\n\t\t\t\t\t\t\t\t\t" + define for define in defines
     )
@@ -364,7 +366,7 @@ class TemporaryOtaProfile:
             for relative in PROFILE_PATHS
         }
 
-    def apply(self, version: Version, tls_version: str = "TLSv1.2") -> None:
+    def apply(self, version: Version, tls_version: str = "TLSv1.2", reconnect_test: bool = False) -> None:
         cproject = self.snapshots[Path(".cproject")].decode("utf-8")
         fwup = self.snapshots[Path("src/frtos_config/rx_ota_config.h")].decode(
             "utf-8"
@@ -373,7 +375,7 @@ class TemporaryOtaProfile:
             Path("src/smc_gen/r_config/r_bsp_config.h")
         ].decode("utf-8")
         (self.project_dir / ".cproject").write_text(
-            make_ota_cproject(cproject, version, tls_version),
+            make_ota_cproject(cproject, version, tls_version, reconnect_test),
             encoding="utf-8",
             newline="",
         )
@@ -1243,6 +1245,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--e2studio-timeout-seconds", type=int, default=600)
     parser.add_argument("--provisioner-only", action="store_true",
                         help="Build only the credential-free dual-bank provisioner and public signer material; no board or AWS operation")
+    parser.add_argument("--reconnect-test", action="store_true",
+                        help="Build the provisioner and the baseline of the reconnect test (RXCI_RECONNECT), and no candidate")
     parser.add_argument(
         "--allow-dirty",
         action="store_true",
@@ -1323,8 +1327,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"RX671 public IDT bootstrap inputs: {output_root}")
             return 0
         with TemporaryOtaProfile(project_dir) as profile:
-            for label, version in versions:
-                profile.apply(version, tls_version)
+            for label, version in versions[:1] if args.reconnect_test else versions:
+                profile.apply(version, tls_version, args.reconnect_test)
                 artifact_dir = output_root / f"{label}-{version.text}"
                 _build_one(
                     repo_root=repo_root,

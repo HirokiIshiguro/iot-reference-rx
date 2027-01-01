@@ -12,9 +12,15 @@
 #define ipconfigHAS_PRINTF                        1
 
 #define ipconfigUSE_NETWORK_EVENT_HOOK            1
+#define ipconfigSUPPORT_NETWORK_DOWN_EVENT        1
 #define ipconfigUSE_DHCP                          1
 #define ipconfigUSE_DHCP_HOOK                     1
 #define ipconfigDHCP_REGISTER_HOSTNAME            1
+/* When no DHCP server replies, the default IP address is used. Look for a
+ * server again every 60 s, e.g. a router that starts later. */
+#define ipconfigDHCP_RETRY_PERIOD_MS              60000
+/* Repeat an unanswered DHCP message after 1 s, 2 s, 4 s, ... (default: from 5 s). */
+#define dhcpINITIAL_DHCP_TX_PERIOD                pdMS_TO_TICKS( 1000U )
 
 #define ipconfigUSE_IPv4                          1
 #define ipconfigUSE_IPv6                          0
@@ -80,9 +86,21 @@ void vWifiRx671IpTraceDhcpStaticFallback(uint32_t ip_address);
     vWifiRx671IpTraceIcmpPacketReceived()
 #define iptraceSENDING_PING_REPLY(ulIPAddress) \
     vWifiRx671IpTraceSendingPingReply((uint32_t)(ulIPAddress))
+#ifdef RXCI_RECONNECT
+#include "rxci_reconnect_dhcp.h"
+#else
+#define rxciDHCP_SUCCEEDED()          do { } while( 0 )
+#define rxciDHCP_DEFAULT_ADDRESS()    do { } while( 0 )
+#endif
 #define iptraceDHCP_SUCCEEDED(ulOfferedIPAddress) \
-    vWifiRx671IpTraceDhcpSucceeded((uint32_t)(ulOfferedIPAddress))
+    do { \
+        vWifiRx671IpTraceDhcpSucceeded((uint32_t)(ulOfferedIPAddress)); \
+        rxciDHCP_SUCCEEDED(); \
+    } while( 0 )
 #define iptraceDHCP_REQUESTS_FAILED_USING_DEFAULT_IP_ADDRESS(ulIPAddress) \
-    vWifiRx671IpTraceDhcpStaticFallback((uint32_t)(ulIPAddress))
+    do { \
+        vWifiRx671IpTraceDhcpStaticFallback((uint32_t)(ulIPAddress)); \
+        rxciDHCP_DEFAULT_ADDRESS(); \
+    } while( 0 )
 
 #endif /* FREERTOS_IP_CONFIG_H */
