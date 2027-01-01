@@ -16,9 +16,10 @@
 | 6 | AWS IoT から届いた publish を受け取る | 全基板 |
 | 7 | 本物と確認できないサーバ（証明書の名前が違う、ルート CA が違う）への接続を中止する | 全基板 |
 | 8 | TSIP の構成では、TLS の秘密鍵を平文で基板へ送らない。TSIP 用に包んだ鍵を、基板の固定の証明書と組で送る | 全基板の TSIP |
-| 9 | Ethernet のリンクが切れて戻った時は、DHCP で IP アドレスを取り直し、AWS IoT Core に接続し直す | RX72N |
-| 10 | DHCP サーバの応答が無い時は、固定の IP アドレスを使いながら、応答があるまで DHCP を試す。応答があれば、そのアドレスに切り替えて接続し直す | RX72N |
-| 11 | DHCP のリースを更新できない時は、期限まで今の IP アドレスを使い、更新を繰り返す | RX72N |
+| 9 | 通信路（Ethernet のリンク、Wi-Fi のアクセスポイントとの接続）が切れて戻った時は、DHCP で IP アドレスを取り直し、AWS IoT Core に接続し直す | RX72N、RX671 |
+| 10 | DHCP サーバの応答が無い時は、固定の IP アドレスを使いながら、応答があるまで DHCP を試す。応答があれば、そのアドレスに切り替えて接続し直す | RX72N、RX671 |
+| 11 | DHCP のリースを更新できない時は、期限まで今の IP アドレスを使い、更新を繰り返す | RX72N、RX671 |
+| 12 | 起動の時にアクセスポイントに接続できなくても、再起動せずに接続を試し続ける | RX671 |
 
 ## 2. 共通の流れ
 
@@ -56,6 +57,10 @@
 - 認証情報: provisioner の CLI で、Wi-Fi の情報、接続先、基板に固定の thing と証明書、署名者の公開鍵を入れる。software は秘密鍵も CLI で入れ、TSIP は包んだ鍵を `tsipprov` で送る（決まり 8）。そのあと、基準のアプリを UART で boot loader へ送る。
 - 通信路: SDIO で Type 1YN を起動し、WHD でアクセスポイントに join し、FreeRTOS+TCP を起動する。
 - MQTT: PubSub の demo は RX72N と同じ処理で、task を 1 つだけ、QoS 1 で起動する（`src/aws_wifi_rx671_ek.c`）。RAM の余裕が少ないので、スタックは 1,024 ワードとし、調査用の ping の task をこのアプリでは起動しない。
+- 切断からの回復（決まり 9・12）: `main_task` が、アクセスポイントとの接続を 1 秒ごとに確認する。切れていれば、`FreeRTOS_NetworkDown()` を呼んでから接続し直す（`src/whd_bringup.c` の `whd_bringup_rejoin()`）。アクセスポイントが見つからない時は、1 回の試行に約 7 秒かかり、その 1 秒後にもう一度試す。回数の上限は無い。接続すると、IP タスクが 3 秒以内に DHCP を始める。その後の処理は RX72N と同じである。
+- パスフレーズは、接続のたびに data flash から読み、接続の処理が終わると RAM から消去する。
+- アクセスポイントが停止した時は、無線モジュールが切断を知らせるまで、接続中のままに見える。同じモジュールを使う openai-live では、約 25 秒かかった（[記録](https://gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/example/rx72n_envision_kit/openai-live/openai-live/-/blob/main/docs/design/wifi.md)）。
+- DHCP の応答が無い時とリースの更新（決まり 10・11）: RX72N と同じ設定と処理を使う。MQTT agent は、DHCP で IP アドレスを取得してから起動する。
 
 ## 4. UART に出す行
 
@@ -84,7 +89,7 @@
 | 6 | `IREF-MQTT-001`〜`004` | 受け取った中身と、送った中身の比較 |
 | 7 | `IREF-MQTT-001`〜`004` | RX65N の TLS 1.3 での、証明書の名前が違うサーバ |
 | 8 | `IREF-MQTT-003`・`004` | CI のスクリプトが平文の鍵を送らない事で守る。基板の側で平文の鍵を拒む事は見ない |
-| 9 | `IREF-MQTT-005` | 別の LAN への、実際のケーブルの差し替え |
+| 9・12 | `IREF-MQTT-005` | 別の LAN への、実際のケーブルの差し替え。本物のアクセスポイントの停止 |
 | 10・11 | `IREF-MQTT-005`、FreeRTOS-Plus-TCP の fork の単体試験 `FreeRTOS_DHCP_DiffConfig` | DHCP サーバの実際の停止。サーバが更新を拒否した時は、単体試験だけで確認する |
 
 ## 6. 確かめていない事

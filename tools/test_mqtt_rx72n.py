@@ -79,6 +79,7 @@ BOOT_MARKERS = [
 ]
 
 APP_START_MARKERS = [
+    "=== aws_wifi_rx671_ek boot ===",
     "FreeRTOS command server.",
     "Press CLI and enter to switch to CLI mode",
     "IP Address:",
