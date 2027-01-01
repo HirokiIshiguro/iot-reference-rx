@@ -14,6 +14,9 @@
 /*Connection retry limit*/
 #define USER_RECONNECT_TRIES 		3
 
+/*Start the module again after this number of failed connections to the server in a row*/
+#define USER_CONNECT_FAILURE_TRIES	5
+
 /*Socket closing retry limit*/
 #define USER_CLOSE_SOCKET_TRIES		3
 

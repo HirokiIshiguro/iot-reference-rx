@@ -1,9 +1,22 @@
-"""Evidence for one boot of the dedicated RX72N software TLS 1.2 application."""
+"""Evidence for one boot of the reconnect test image (software TLS 1.2)."""
 import re
 
 
 class ReconnectTrace:
-    def __init__(self):
+    def __init__(self, cellular=False):
+        self.index = 0
+        self.nonce = None
+        self.error = None
+        if cellular:
+            # The module has the IP stack: no events of the network and of DHCP.
+            self.expected = ["START"]
+            for cycle in range(5):
+                if cycle:
+                    self.expected += [f"HOLD {cycle}", f"DISCONNECTED {cycle}", f"RESTORE {cycle}"]
+                self.expected += ["TLSv1.2", f"MQTT {cycle + 1}", *(["SUB"] if cycle == 0 else []),
+                                  *(f"{kind} {cycle}" for kind in ("PUB", "ACK", "RX"))]
+            self.expected.append("PASS")
+            return
         # No DHCP reply after the start: the default IP address, and later a lease.
         self.expected = ["START", "UP 1", "DOWN 1"]
         for cycle in range(5):
@@ -17,9 +30,6 @@ class ReconnectTrace:
         # No DHCP reply to the renewals: the lease is used until it ends.
         self.expected += ["STOP", "PUB 5", "ACK 5", "RX 5", "DOWN 6", "DISCONNECTED 5",
                           "DHCP", "UP 7", "TLSv1.2", "MQTT 6", "PUB 6", "ACK 6", "RX 6", "PASS"]
-        self.index = 0
-        self.nonce = None
-        self.error = None
 
     @property
     def passed(self):

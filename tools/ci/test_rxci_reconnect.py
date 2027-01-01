@@ -1,4 +1,4 @@
-"""MQTT reconnect of RX72N and RX671: opt-in build, UART ordering and negative cases."""
+"""MQTT reconnect: opt-in build, UART ordering and negative cases."""
 from pathlib import Path
 import sys
 import unittest
@@ -31,8 +31,20 @@ def transcript():
     return lines + ["RX263 PASS"]
 
 
-def result(lines):
-    trace = ReconnectTrace()
+def cellular_transcript():
+    lines = ["RX263 START"]
+    for i in range(5):
+        if i:
+            lines += [f"RX263 HOLD {i}", f"RX263 DISCONNECTED {i}", f"RX263 RESTORE {i}"]
+        lines += ["(Network connection 1234) TLS handshake successful: version TLSv1.2", f"RX263 MQTT {i + 1}"]
+        if i == 0:
+            lines.append("RX263 SUB")
+        lines += [f"RX263 {k} RX263-cafebabe-{i}" for k in ("PUB", "ACK", "RX")]
+    return lines + ["RX263 PASS"]
+
+
+def result(lines, cellular=False):
+    trace = ReconnectTrace(cellular)
     for line in lines:
         trace.feed("12 345 [PUBSUB] " + line)
     return trace
@@ -42,6 +54,16 @@ class ReconnectTests(unittest.TestCase):
     def test_complete_single_boot(self):
         trace = result(transcript())
         self.assertTrue(trace.passed, trace.error)
+
+    def test_cellular_board(self):
+        lines = cellular_transcript()
+        self.assertTrue(result(lines, True).passed, result(lines, True).error)
+        self.assertFalse(result(lines).passed)
+        self.assertFalse(result(transcript(), True).passed)
+        for i, line in enumerate(lines):
+            with self.subTest(i=i, line=line):
+                self.assertFalse(result(lines[:i], True).passed)
+                self.assertFalse(result(lines[:i] + lines[i + 1:], True).passed)
 
     def test_only_the_first_connection_may_be_repeated(self):
         lines = transcript()
@@ -82,6 +104,7 @@ class ReconnectTests(unittest.TestCase):
         registry = rxci.load_registry()
         for board, build, needs in (
                 ("rx72n", "build rx72n/software/reconnect", ["build rx72n/common", "build rx72n/software/reconnect"]),
+                ("rx65n", "build rx65n/software/reconnect", ["build rx65n/common", "build rx65n/software/reconnect"]),
                 ("rx671", "build rx671/software-tls12/reconnect", ["build rx671/software-tls12/reconnect"])):
             name = f"{board}:sw:tls12:reconnect"
             for profile, tested, built in (("smoke", False, False), ("build", False, True), ("full", True, True)):
@@ -97,11 +120,12 @@ class ReconnectTests(unittest.TestCase):
             test = next(t for t in registry["tests"] if t["name"] == name)
             observe = next(c for c in commands_of(test, registry) if "--reconnect" in c)
             self.assertEqual(observe[observe.index("--require-tls-version") + 1], "TLSv1.2")
+            self.assertEqual("--cellular" in observe, board == "rx65n")
             baseline = next(t for t in registry["tests"] if t["name"] == f"{board}:sw:tls12:mqtt")
             self.assertFalse([c for c in commands_of(baseline, registry) if "--reconnect" in c])
 
     def test_compiler_switch_only_for_test_build(self):
-        for variant in ("rx72n/software/reconnect", "rx72n/software/app", "rx72n/tsip-tls12/app",
+        for variant in ("rx72n/software/reconnect", "rx65n/software/reconnect", "rx65n/software/app", "rx72n/software/app", "rx72n/tsip-tls12/app",
                         "rx72n/compat-tls12/app"):
             with self.subTest(variant=variant), mock.patch.object(rxci_build, "workspace"), \
                     mock.patch.object(rxci_build, "cleanup"), mock.patch.object(rxci_build, "publish"), \
@@ -181,7 +205,7 @@ static int R_ETHER_ReadPHY(int ch,int reg,uint16_t *v){
 static int R_ETHER_WritePHY(int ch,int reg,uint16_t v){
     assert(locked && !ch && !reg);control=v;return 0;
 }
-static int xApplicationGetRandomNumber(uint32_t *n){*n=0x1234;return 1;}
+static int xPkcs11GenerateRandomNumber(uint8_t *n,size_t size){memset(n,0x12,size);return pdPASS;}
 static unsigned lease,leases;
 /* Without a reply the lease of 120 s ends. With a reply there is a new network. */
 static int lost(void);
@@ -224,5 +248,5 @@ int main(void){
     assert(held==4);
     return 0;
 }
-""",headers={name: "" for name in ("FreeRTOS_IP.h","FreeRTOS_Routing.h","platform.h","r_ether_rx_if.h",
+""",headers={name: "" for name in ("FreeRTOS_IP.h","FreeRTOS_Routing.h","platform.h","pkcs11_helpers.h","r_ether_rx_if.h",
                                       "freertos_network_id.h")})

@@ -9,4 +9,8 @@ bool RCellular_IsOpen(void);
 /* Native IDT installs a copied profile only after its KVS commit succeeds. */
 bool RCellular_SetRuntimeApConfig(const st_cellular_ap_cfg_t * config);
 void RCellular_NetworkCleanup(void);
+#ifdef RXCI_RECONNECT
+/* False: the radio stops, and the module does not connect until the call with true. */
+bool RCellular_TestNetwork(bool present);
+#endif
 #endif

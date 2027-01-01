@@ -68,10 +68,10 @@ def commands_of(test: dict, registry: dict) -> list[list[str]]:
 
 
 class ObservedVersionTests(unittest.TestCase):
-    def test_all_47_tests_ask_their_observing_tool_for_the_version_in_their_name(self):
+    def test_all_48_tests_ask_their_observing_tool_for_the_version_in_their_name(self):
         registry = rxci.load_registry()
         tests = [test for test in registry["tests"] if test["ready"]]
-        self.assertEqual(len(tests), 47)
+        self.assertEqual(len(tests), 48)
         for test in tests:
             with self.subTest(test=test["name"]):
                 wanted = {"tls12": "TLSv1.2", "tls13": "TLSv1.3"}[test["tls"]]

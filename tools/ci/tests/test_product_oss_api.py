@@ -212,7 +212,11 @@ void *pvPortMalloc(size_t);void vPortFree(void *);
 #include "r_cellular_if.h"
 #include "tcp_sockets_wrapper.h"
 st_cellular_ctrl_t cellular_ctrl;
-static unsigned created,closed,allocated,freed;
+static unsigned created,closed,allocated,freed,resets;
+static bool network=true;
+bool Connect2AP(void) { if(network)cellular_ctrl.system_state=CELLULAR_SYSTEM_CONNECT;return network; }
+e_cellular_err_t R_CELLULAR_HardwareReset(st_cellular_ctrl_t *const ctrl) { assert(ctrl==&cellular_ctrl);resets++;return CELLULAR_SUCCESS; }
+e_cellular_err_t R_CELLULAR_Close(st_cellular_ctrl_t *const ctrl) { ctrl->system_state=CELLULAR_SYSTEM_CLOSE;return CELLULAR_SUCCESS; }
 static int failAllocation,failDns,failConnect,receiveResult=4,sendResult=4;
 void *pvPortMalloc(size_t size) { if(failAllocation)return NULL;allocated++;return malloc(size); }
 void vPortFree(void *value) { assert(value);freed++;free(value); }
@@ -258,7 +262,21 @@ int main(void) {
  failConnect=1;before=closed;assert(TCP_Sockets_Connect(&socket,"example.test",8883,17,23)!=0 && !socket);
  assert(closed==before+1 && allocated==freed);failConnect=0;
  failAllocation=1;before=closed;assert(TCP_Sockets_Connect(&socket,"example.test",8883,17,23)!=0 && !socket);
- assert(closed==before+1 && allocated==freed && created==4);
+ assert(closed==before+1 && allocated==freed && created==4);failAllocation=0;
+ /* Without the network there is no socket, and the next call tries again. */
+ assert(TCP_Sockets_Connect(&socket,"example.test",8883,17,23)==0);TCP_Sockets_Disconnect(socket);
+ network=false;before=created;
+ assert(TCP_Sockets_Connect(&socket,"example.test",8883,17,23)==CELLULAR_ERR_NOT_CONNECT && !socket && created==before);
+ network=true;assert(TCP_Sockets_Connect(&socket,"example.test",8883,17,23)==0 && socket);TCP_Sockets_Disconnect(socket);
+ /* The network ended the data connection, and the driver does not know: start the module again. */
+ failConnect=1;assert(resets==0);
+ for(before=1;before<=10;before++) {
+  assert(TCP_Sockets_Connect(&socket,"example.test",8883,17,23)!=0 && resets==before/5);
+  assert((cellular_ctrl.system_state==CELLULAR_SYSTEM_CLOSE)==(before%5==0));
+ }
+ /* A module that is not open is not reset. */
+ network=false;
+ for(before=1;before<=10;before++)assert(TCP_Sockets_Connect(&socket,"example.test",8883,17,23)!=0 && resets==2);
  return 0;
 }
 ''', headers, [ROOT / "Middleware/network_transport/sockets_wrapper/ports/cellular_ryz014a/sockets_wrapper.c"],

@@ -1,19 +1,31 @@
 /* Compiled only in the test images that define RXCI_RECONNECT. */
+#include "platform.h"
+#include "pkcs11_helpers.h"
+#if defined(BSP_MCU_RX65N)
+/* The cellular module has the IP stack: no network ID, and no DHCP. */
+#include "rx65n_link_cycle.h"
+#define rxciIN_NETWORK(id) (1)
+#define rxciWAIT_MS (300000U)
+#else
 #include "FreeRTOS_IP.h"
 #include "FreeRTOS_Routing.h"
 #include "freertos_network_id.h"
-#include "platform.h"
+#define rxciIN_NETWORK(id) (ulFreeRTOSNetworkId() == (id))
+#define rxciWAIT_MS (90000U)
 #if defined(BSP_MCU_RX671)
 #include "rx671_link_cycle.h"
 #else
 #include "rx72n_link_cycle.h"
 #endif
+#endif
 
 static char cExpectedTopic[mqttexampleOUTPUT_TOPIC_BUFFER_LENGTH];
 static char cExpectedPayload[mqttexampleSTRING_BUFFER_LENGTH];
 static volatile BaseType_t xLoopbackReceived;
+#ifndef BSP_MCU_RX65N
 /* See rxci_reconnect_dhcp.h. */
 volatile BaseType_t xRxciDhcpStopped = pdTRUE;
+#endif
 
 static void prvMatchLoopback(const MQTTPublishInfo_t *msg)
 {
@@ -38,11 +50,12 @@ static BaseType_t prvExchange(char *topic, size_t length, uint32_t run, unsigned
     TickType_t start = xTaskGetTickCount();
     int size;
 
-    while (ulFreeRTOSNetworkId() != network ||
+    (void)network;
+    while (!rxciIN_NETWORK(network) ||
            xGetMQTTAgentConnectionInfo(&connection) != pdPASS ||
            connection.ulConnectionGeneration != generation)
     {
-        if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(90000U)) return pdFAIL;
+        if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(rxciWAIT_MS)) return pdFAIL;
         vTaskDelay(pdMS_TO_TICKS(100U));
     }
 
@@ -65,13 +78,14 @@ static BaseType_t prvExchange(char *topic, size_t length, uint32_t run, unsigned
         if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(15000U)) return pdFAIL;
         vTaskDelay(pdMS_TO_TICKS(50U));
     }
-    if (ulFreeRTOSNetworkId() != network ||
+    if (!rxciIN_NETWORK(network) ||
         xGetMQTTAgentConnectionInfo(&connection) != pdPASS ||
         connection.ulConnectionGeneration != generation) return pdFAIL;
     configPRINTF(("RX263 RX %s\n", payload));
     return pdPASS;
 }
 
+#ifndef BSP_MCU_RX65N
 /* Use the lease until 10 s before its end, while the DHCP server is stopped. */
 static BaseType_t prvWaitForLeaseEnd(void)
 {
@@ -86,22 +100,10 @@ static BaseType_t prvWaitForLeaseEnd(void)
     return pdPASS;
 }
 
-/* Network 1 had the default IP address, because the DHCP server was stopped at the start. */
-static BaseType_t prvRunReconnectTest(char *topic, size_t length)
+static BaseType_t prvStopDhcp(char *topic, size_t length, uint32_t run)
 {
     MQTTAgentConnectionInfo_t connection;
     TickType_t start;
-    uint32_t run;
-    unsigned long cycle;
-    if (length >= sizeof(cExpectedTopic) || xApplicationGetRandomNumber(&run) != pdTRUE)
-        return pdFAIL;
-
-    for (cycle = 0; cycle <= 4; cycle++)
-    {
-        /* The last cycle is short, like moving the cable to another LAN. */
-        if (cycle && prvCycleLink(cycle, cycle == 4 ? 3000U : rxciHOLD_MS(cycle)) != pdPASS) return pdFAIL;
-        if (prvExchange(topic, length, run, cycle, cycle + 2, cycle + 1) != pdPASS) return pdFAIL;
-    }
 
     xRxciDhcpStopped = pdTRUE;
     configPRINTF(("RX263 STOP\n"));
@@ -118,4 +120,26 @@ static BaseType_t prvRunReconnectTest(char *topic, size_t length)
     }
     xRxciDhcpStopped = pdFALSE;
     return prvExchange(topic, length, run, 6, 7, 6);
+}
+#endif
+
+/* Network 1 had the default IP address, because the DHCP server was stopped at the start. */
+static BaseType_t prvRunReconnectTest(char *topic, size_t length)
+{
+    uint32_t run;
+    unsigned long cycle;
+    if (length >= sizeof(cExpectedTopic) || xPkcs11GenerateRandomNumber((uint8_t *)&run, sizeof(run)) != pdPASS)
+        return pdFAIL;
+
+    for (cycle = 0; cycle <= 4; cycle++)
+    {
+        /* The last cycle is short, like moving the cable to another LAN. */
+        if (cycle && prvCycleLink(cycle, cycle == 4 ? 3000U : rxciHOLD_MS(cycle)) != pdPASS) return pdFAIL;
+        if (prvExchange(topic, length, run, cycle, cycle + 2, cycle + 1) != pdPASS) return pdFAIL;
+    }
+#ifdef BSP_MCU_RX65N
+    return pdPASS;
+#else
+    return prvStopDhcp(topic, length, run);
+#endif
 }

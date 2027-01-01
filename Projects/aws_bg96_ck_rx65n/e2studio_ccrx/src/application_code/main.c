@@ -318,11 +318,13 @@ void main_task(void)
     r_cellular APIs are called to connect to AP. */
     if( !Connect2AP())
     {
-
         configPRINTF( ( "Cellular init failed" ) );
-
+#ifdef RXCI_RECONNECT
+        configPRINTF( ( "RX263 START\n" ) );
+#endif
     }
-    else
+
+    /* Without the network, TCP_Sockets_Connect() tries again until it is there. */
     {
 
         vTaskDelay(300);
@@ -346,6 +348,15 @@ void main_task(void)
             #endif
 
             vStartSimplePubSubDemo ();
+#ifdef RXCI_RECONNECT
+            {
+                extern bool RCellular_TestNetwork(bool present);
+
+                /* The agent has failed to connect by now. */
+                vTaskDelay(pdMS_TO_TICKS(10000U));
+                (void)RCellular_TestNetwork(true);
+            }
+#endif
         #endif
     }
 #if (ENABLE_CREDENTIAL_BY_CLI == 1)

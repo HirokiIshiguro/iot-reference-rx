@@ -401,7 +401,8 @@
     "rx65n:sw:tls12:ota-rollback",
     "rx671:sw:tls12:ota-rollback",
     "rx72n:sw:tls12:reconnect",
-    "rx671:sw:tls12:reconnect"
+    "rx671:sw:tls12:reconnect",
+    "rx65n:sw:tls12:reconnect"
   ],
   "smoke": [
     "rx72n:sw:tls12:mqtt",
