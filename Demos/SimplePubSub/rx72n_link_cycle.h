@@ -26,7 +26,7 @@ static BaseType_t prvLinkDown(void)
 
 /* RX runs above us and cannot be preempted by this task. Suspend scheduling
  * only during the synchronous MDIO transactions, never over a delay. */
-static BaseType_t prvCycleLink(unsigned long cycle)
+static BaseType_t prvCycleLink(unsigned long cycle, uint32_t hold_ms)
 {
     uint16_t original, control;
     BaseType_t ok, restored;
@@ -54,7 +54,7 @@ static BaseType_t prvCycleLink(unsigned long cycle)
     if (ok)
     {
         configPRINTF(("RX263 HOLD %lu\n", cycle));
-        vTaskDelay(pdMS_TO_TICKS(20100U));
+        vTaskDelay(pdMS_TO_TICKS(hold_ms));
     }
 
     /* Restore even on a failed status check. */

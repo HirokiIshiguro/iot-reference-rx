@@ -29,12 +29,13 @@ static BaseType_t prvRunReconnectTest(char *topic, size_t length)
     if (length >= sizeof(cExpectedTopic) || xApplicationGetRandomNumber(&run) != pdTRUE)
         return pdFAIL;
 
-    for (cycle = 0; cycle <= 3; cycle++)
+    for (cycle = 0; cycle <= 4; cycle++)
     {
         TickType_t start;
         char payload[mqttexampleSTRING_BUFFER_LENGTH];
         int size;
-        if (cycle && prvCycleLink(cycle) != pdPASS) return pdFAIL;
+        /* The last cycle is as short as moving the cable to another LAN. */
+        if (cycle && prvCycleLink(cycle, cycle == 4 ? 3000U : 20100U) != pdPASS) return pdFAIL;
         start = xTaskGetTickCount();
         while (ulEthernetNetworkId() != cycle + 1 ||
                xGetMQTTAgentConnectionInfo(&connection) != pdPASS ||

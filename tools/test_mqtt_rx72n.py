@@ -164,7 +164,7 @@ def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0,
         else:
             from ci.rxci_reconnect import ReconnectTrace
         trace = ReconnectTrace()
-        results = {"MQTT link recovery (3 cycles)": False}
+        results = {"MQTT link recovery (4 cycles)": False}
     infos = []
     errors = []
     tls_versions = []
@@ -218,7 +218,7 @@ def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0,
 
                     if trace:
                         trace.feed(line)
-                        results["MQTT link recovery (3 cycles)"] = trace.passed
+                        results["MQTT link recovery (4 cycles)"] = trace.passed
                     for marker in (() if trace else MARKERS):
                         if not results[marker["name"]] and marker["pattern"] in line:
                             results[marker["name"]] = True

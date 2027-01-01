@@ -225,7 +225,7 @@ CI の `check` job は、次のどれかがあると失敗します。
 | `IREF-MQTT-001`〜`004` | RX72N | Ethernet から AWS IoT Core へ接続し、topic を購読して publish し、届いた publish を受け取る | 4 つの行（IP Address・購読・publish・受信）がそろう。最後に、本物と確認できないサーバへの接続を中止する（[M1](#m1-rx72n-の-mqtt)・[M4](#m4-本物と確認できないサーバへの接続の中止)） | エラーの行 | `mqtt_rx72n` |
 | `IREF-MQTT-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT Core へ接続し、topic を購読して publish し、届いた publish を受け取る | 購読・publish・受信の行がある。最後に、本物と確認できないサーバへの接続を中止する（[M2](#m2-rx65n-の-mqtt)・[M4](#m4-本物と確認できないサーバへの接続の中止)） | — | `mqtt_rx65n` |
 | `IREF-MQTT-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から AWS IoT Core へ接続し、topic を購読して publish し、届いた publish を受け取る | Wi-Fi の join、network、MQTT の接続、購読・publish・受信の行がそろう。最後に、本物と確認できないサーバへの接続を中止する（[M3](#m3-rx671-の-mqtt)・[M4](#m4-本物と確認できないサーバへの接続の中止)） | — | `mqtt_rx671` |
-| `IREF-MQTT-005` | RX72N | Ethernet のリンクが切れて戻った後に、IP アドレスを取り直し、AWS IoT Core に接続し直して、送受信する。これを 3 回繰り返す | 3 回とも、新しい接続で送ったメッセージが戻る（[M5](#m5-通信路の切断からの回復)） | RX65N・RX671（[#313](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/313)） | `mqtt_rx72n` |
+| `IREF-MQTT-005` | RX72N | Ethernet のリンクが切れて戻った後に、IP アドレスを取り直し、AWS IoT Core に接続し直して、送受信する。これを 4 回繰り返し、4 回目は短い切断にする | 4 回とも、新しい接続で送ったメッセージが戻る（[M5](#m5-通信路の切断からの回復)） | RX65N・RX671（[#313](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/313)） | `mqtt_rx72n` |
 | `IREF-OTA-001`〜`004` | RX72N | Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する（[O1](#o1-rx72n-の-ota)） | AWS 側の job の状態 | `ota_rx72n` |
 | `IREF-OTA-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | 5 つの印と受理の印があり、更新後の版 0.9.99 で起動し、O2 に挙げた致命のエラー文字列が無い（再試行の対象の `Cellular init failed`・`Cellular Open Failed` は除く）（[O2](#o2-rx65n-の-ota)） | AWS 側の job の状態。更新後の資源の余裕 | `ota_rx65n` |
 | `IREF-OTA-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | boot loader の印、OTA の判定（共通）と完了の印、更新前後の handshake、更新後の資源の余裕の閾値を満たし、版 0.1.1 で起動する（[O3](#o3-rx671-の-ota)） | AWS 側の job の状態 | `ota_rx671` |
@@ -338,9 +338,9 @@ CI の `check` job は、次のどれかがあると失敗します。
 
 `rx72n:sw:tls12:reconnect` の判定です。
 
-- 切断の方法: 試験用のファームウェア（`build rx72n/software/reconnect`）が、Ethernet の PHY を Power Down にしてリンクを約 20 秒切り、元に戻す。これを 3 回繰り返す。試験用の処理は `RXCI_RX72N_RECONNECT` を定義した build だけに入り、製品の build には入らない。TLS の接続の行を数え間違えないように、この build では 2 つ目の TLS 接続の demo を起動しない。
+- 切断の方法: 試験用のファームウェア（`build rx72n/software/reconnect`）が、Ethernet の PHY を Power Down にしてリンクを切り、元に戻す。これを 4 回繰り返す。切る時間は、1〜3 回目が約 20 秒、4 回目が約 3 秒。4 回目では、別の LAN へのケーブルの短時間の差し替えを想定する。試験用の処理は `RXCI_RX72N_RECONNECT` を定義した build だけに入り、製品の build には入らない。TLS の接続の行を数え間違えないように、この build では 2 つ目の TLS 接続の demo を起動しない。
 - 観測: [`tools/test_mqtt_rx72n.py`](../tools/test_mqtt_rx72n.py) の `--reconnect` が、最大 600 秒、UART を読む。
-- 合格: 最初の接続と、3 回の切断のそれぞれで、次の行が順に出る（`RX263` の行）。
+- 合格: 最初の接続と、4 回の切断のそれぞれで、次の行が順に出る（`RX263` の行）。
   1. リンクの切断、MQTT の切断、リンクの復帰（最初の接続には無い）
   2. DHCP での IP アドレスの取得、要求した版での TLS の接続、新しい MQTT の接続
   3. QoS 1 で送ったメッセージの PUBACK と、同じメッセージの受信。メッセージは、起動ごとの乱数と回数で見分ける

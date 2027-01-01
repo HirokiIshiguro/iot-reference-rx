@@ -13,7 +13,7 @@ from test_rxci_tls_version import commands_of
 
 def transcript():
     lines = ["RX263 START"]
-    for i in range(4):
+    for i in range(5):
         if i:
             lines += [f"RX263 HOLD {i}", f"RX263 DOWN {i}", f"RX263 DISCONNECTED {i}",
                       f"RX263 RESTORE {i}"]
@@ -141,7 +141,7 @@ static int xTaskResumeAll(void){assert(locked);locked=0;return 0;}
 static unsigned xTaskGetTickCount(void){return tick;}
 static void vTaskDelay(unsigned ms){
     assert(!locked);tick+=ms;
-    if(ms==20100){assert(control==6144);held++;generation++;}
+    if(ms==20100 || ms==3000){assert(control==6144);held++;generation++;}
 }
 static int R_ETHER_ReadPHY(int ch,int reg,uint16_t *v){
     assert(locked && !ch);*v=reg ? (fault ? 4 : 0) : control;return 0;
@@ -169,11 +169,11 @@ static int prvPublishToTopic(int qos,char *topic,size_t n,uint8_t *payload,size_
 }
 int main(void){
     assert(prvRunReconnectTest("topic",5)==pdPASS);
-    assert(held==3 && publishes==4 && control==4096 && !locked);
-    fault=1;assert(prvCycleLink(1)==pdFAIL);assert(control==4096 && !locked);
+    assert(held==4 && publishes==5 && control==4096 && !locked);
+    fault=1;assert(prvCycleLink(1,20100)==pdFAIL);assert(control==4096 && !locked);
     generation=1;stale=1;
     assert(prvRunReconnectTest("topic",5)==pdFAIL);
-    assert(held==3);
+    assert(held==4);
     return 0;
 }
 """,headers={name: "" for name in ("FreeRTOS_IP.h","platform.h","r_ether_rx_if.h",

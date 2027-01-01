@@ -5,7 +5,7 @@ import re
 class ReconnectTrace:
     def __init__(self):
         self.expected = ["START"]
-        for cycle in range(4):
+        for cycle in range(5):
             if cycle:
                 self.expected += [f"HOLD {cycle}", f"DOWN {cycle}", f"DISCONNECTED {cycle}",
                                   f"RESTORE {cycle}"]
@@ -37,7 +37,7 @@ class ReconnectTrace:
         if not tls and not marker:
             return
         actual = tls[1] if tls else marker[1]
-        payload = re.fullmatch(r"(PUB|ACK|RX) RX263-([0-9a-fA-F]{8})-([0-3])", actual)
+        payload = re.fullmatch(r"(PUB|ACK|RX) RX263-([0-9a-fA-F]{8})-([0-4])", actual)
         if payload:
             if self.nonce is None and actual.startswith("PUB "):
                 self.nonce = payload[2]
