@@ -1,11 +1,14 @@
 /* Compiled only in the dedicated RX72N software TLS 1.2 test image. */
 #include "FreeRTOS_IP.h"
+#include "FreeRTOS_Routing.h"
 #include "onchip_rx_ether/freertos_ip_hook.h"
 #include "rx72n_link_cycle.h"
 
 static char cExpectedTopic[mqttexampleOUTPUT_TOPIC_BUFFER_LENGTH];
 static char cExpectedPayload[mqttexampleSTRING_BUFFER_LENGTH];
 static volatile BaseType_t xLoopbackReceived;
+/* See FreeRTOSIPConfig.h. */
+volatile BaseType_t xRxciDhcpStopped;
 
 static void prvMatchLoopback(const MQTTPublishInfo_t *msg)
 {
@@ -21,9 +24,68 @@ static void prvMatchLoopback(const MQTTPublishInfo_t *msg)
     taskEXIT_CRITICAL();
 }
 
+/* Wait for a network and an MQTT connection, and exchange a fresh message over them. */
+static BaseType_t prvExchange(char *topic, size_t length, uint32_t run, unsigned long number,
+                              uint32_t network, uint32_t generation)
+{
+    MQTTAgentConnectionInfo_t connection;
+    char payload[mqttexampleSTRING_BUFFER_LENGTH];
+    TickType_t start = xTaskGetTickCount();
+    int size;
+
+    while (ulEthernetNetworkId() != network ||
+           xGetMQTTAgentConnectionInfo(&connection) != pdPASS ||
+           connection.ulConnectionGeneration != generation)
+    {
+        if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(90000U)) return pdFAIL;
+        vTaskDelay(pdMS_TO_TICKS(100U));
+    }
+
+    size = snprintf(payload, sizeof(payload), "RX263-%08lx-%lu", (unsigned long)run, number);
+    if (size <= 0 || (size_t)size >= sizeof(payload)) return pdFAIL;
+    taskENTER_CRITICAL();
+    memcpy(cExpectedTopic, topic, length + 1);
+    memcpy(cExpectedPayload, payload, (size_t)size + 1);
+    xLoopbackReceived = pdFALSE;
+    taskEXIT_CRITICAL();
+
+    configPRINTF(("RX263 PUB %s\n", payload));
+    if (prvPublishToTopic(MQTTQoS1, topic, length, (uint8_t *)payload, (size_t)size, 0) != MQTTSuccess)
+        return pdFAIL;
+    configPRINTF(("RX263 ACK %s\n", payload));
+    /* The broker's loopback can precede PUBACK. */
+    start = xTaskGetTickCount();
+    while (!xLoopbackReceived)
+    {
+        if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(15000U)) return pdFAIL;
+        vTaskDelay(pdMS_TO_TICKS(50U));
+    }
+    if (ulEthernetNetworkId() != network ||
+        xGetMQTTAgentConnectionInfo(&connection) != pdPASS ||
+        connection.ulConnectionGeneration != generation) return pdFAIL;
+    configPRINTF(("RX263 RX %s\n", payload));
+    return pdPASS;
+}
+
+/* Use the lease until 10 s before its end, while the DHCP server is stopped. */
+static BaseType_t prvWaitForLeaseEnd(void)
+{
+    const DHCPData_t *dhcp = &FreeRTOS_FirstEndPoint(NULL)->xDHCPData;
+    TickType_t start = xTaskGetTickCount();
+
+    while (xTaskGetTickCount() - dhcp->xLeaseStart < pdMS_TO_TICKS(110000U))
+    {
+        if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(130000U)) return pdFAIL;
+        vTaskDelay(pdMS_TO_TICKS(100U));
+    }
+    return pdPASS;
+}
+
+/* Network 1 had the default IP address, because the DHCP server was stopped at the start. */
 static BaseType_t prvRunReconnectTest(char *topic, size_t length)
 {
     MQTTAgentConnectionInfo_t connection;
+    TickType_t start;
     uint32_t run;
     unsigned long cycle;
     if (length >= sizeof(cExpectedTopic) || xApplicationGetRandomNumber(&run) != pdTRUE)
@@ -31,43 +93,24 @@ static BaseType_t prvRunReconnectTest(char *topic, size_t length)
 
     for (cycle = 0; cycle <= 4; cycle++)
     {
-        TickType_t start;
-        char payload[mqttexampleSTRING_BUFFER_LENGTH];
-        int size;
         /* The last cycle is as short as moving the cable to another LAN. */
         if (cycle && prvCycleLink(cycle, cycle == 4 ? 3000U : 20100U) != pdPASS) return pdFAIL;
-        start = xTaskGetTickCount();
-        while (ulEthernetNetworkId() != cycle + 1 ||
-               xGetMQTTAgentConnectionInfo(&connection) != pdPASS ||
-               connection.ulConnectionGeneration != cycle + 1)
-        {
-            if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(90000U)) return pdFAIL;
-            vTaskDelay(pdMS_TO_TICKS(100U));
-        }
-
-        size = snprintf(payload, sizeof(payload), "RX263-%08lx-%lu", (unsigned long)run, cycle);
-        if (size <= 0 || (size_t)size >= sizeof(payload)) return pdFAIL;
-        taskENTER_CRITICAL();
-        memcpy(cExpectedTopic, topic, length + 1);
-        memcpy(cExpectedPayload, payload, (size_t)size + 1);
-        xLoopbackReceived = pdFALSE;
-        taskEXIT_CRITICAL();
-
-        configPRINTF(("RX263 PUB %s\n", payload));
-        if (prvPublishToTopic(MQTTQoS1, topic, length, (uint8_t *)payload, (size_t)size, 0) != MQTTSuccess)
-            return pdFAIL;
-        configPRINTF(("RX263 ACK %s\n", payload));
-        /* The broker's loopback can precede PUBACK. */
-        start = xTaskGetTickCount();
-        while (!xLoopbackReceived)
-        {
-            if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(15000U)) return pdFAIL;
-            vTaskDelay(pdMS_TO_TICKS(50U));
-        }
-        if (ulEthernetNetworkId() != cycle + 1 ||
-            xGetMQTTAgentConnectionInfo(&connection) != pdPASS ||
-            connection.ulConnectionGeneration != cycle + 1) return pdFAIL;
-        configPRINTF(("RX263 RX %s\n", payload));
+        if (prvExchange(topic, length, run, cycle, cycle + 2, cycle + 1) != pdPASS) return pdFAIL;
     }
-    return pdPASS;
+
+    xRxciDhcpStopped = pdTRUE;
+    configPRINTF(("RX263 STOP\n"));
+    if (prvWaitForLeaseEnd() != pdPASS) return pdFAIL;
+    /* The same network and the same connection. */
+    if (prvExchange(topic, length, run, 5, 6, 5) != pdPASS) return pdFAIL;
+
+    /* The lease ends. Start the DHCP server when the connection is closed. */
+    start = xTaskGetTickCount();
+    while (ulEthernetNetworkId() == 6 || xGetMQTTAgentConnectionInfo(&connection) == pdPASS)
+    {
+        if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(30000U)) return pdFAIL;
+        vTaskDelay(pdMS_TO_TICKS(50U));
+    }
+    xRxciDhcpStopped = pdFALSE;
+    return prvExchange(topic, length, run, 6, 7, 6);
 }

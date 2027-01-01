@@ -398,7 +398,8 @@
    "basis": ["etsi:5.9-1・5.9-3", "aws-mqtt:MQTT Connect Jitter Retries"],
    "checks": [
     {"id": "REQ-31-1", "title": "通信路の切断から回復する", "tests": ["*:reconnect"], "configurations": ["sw:tls12"], "issue": "313", "note": "RX72N の Ethernet のリンクの切断を確認する。RX65N と RX671 の試験は無い。RX671 には既知の不具合がある"},
-    {"id": "REQ-31-2", "title": "サーバからの切断の後に、間隔を延ばしながら接続し直す", "issue": "313"}
+    {"id": "REQ-31-2", "title": "サーバからの切断の後に、間隔を延ばしながら接続し直す", "issue": "313"},
+    {"id": "REQ-31-3", "title": "DHCP サーバの応答が無い状態から回復する", "tests": ["rx72n:*:reconnect"], "columns": ["rx72n"], "configurations": ["sw:tls12"], "note": "サーバの停止は、試験用のファームウェアが応答を無視することで再現する。RX671 の試験は無い"}
    ]
   },
   {

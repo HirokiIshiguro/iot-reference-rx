@@ -12,17 +12,22 @@ from test_rxci_tls_version import commands_of
 
 
 def transcript():
-    lines = ["RX263 START"]
+    lines = ["RX263 START", "RX263 UP 1", "IP Address: 192.0.2.114", "RX263 DOWN 1"]
     for i in range(5):
         if i:
-            lines += [f"RX263 HOLD {i}", f"RX263 DOWN {i}", f"RX263 DISCONNECTED {i}",
+            lines += [f"RX263 HOLD {i}", f"RX263 DOWN {i + 1}", f"RX263 DISCONNECTED {i}",
                       f"RX263 RESTORE {i}"]
-        lines += ["RX263 DHCP", f"RX263 UP {i + 1}", "IP Address: 192.0.2.4",
+        lines += ["RX263 DHCP", f"RX263 UP {i + 2}", "IP Address: 192.0.2.4",
                   "(Network connection 1234) TLS handshake successful: version TLSv1.2",
                   f"RX263 MQTT {i + 1}"]
         if i == 0:
             lines.append("RX263 SUB")
         lines += [f"RX263 {k} RX263-cafebabe-{i}" for k in ("PUB", "ACK", "RX")]
+    lines += ["RX263 STOP", "DHCP: lease not renewed, 29 s left"]
+    lines += [f"RX263 {k} RX263-cafebabe-5" for k in ("PUB", "ACK", "RX")]
+    lines += ["RX263 DOWN 6", "RX263 DISCONNECTED 5", "RX263 DHCP", "RX263 UP 7",
+              "(Network connection 1234) TLS handshake successful: version TLSv1.2", "RX263 MQTT 6"]
+    lines += [f"RX263 {k} RX263-cafebabe-6" for k in ("PUB", "ACK", "RX")]
     return lines + ["RX263 PASS"]
 
 
@@ -38,17 +43,24 @@ class ReconnectTests(unittest.TestCase):
         trace = result(transcript())
         self.assertTrue(trace.passed, trace.error)
 
+    def test_only_the_first_connection_may_be_repeated(self):
+        lines = transcript()
+        tls = [i for i, line in enumerate(lines) if "TLS handshake" in line]
+        for number, i in enumerate(tls):
+            with self.subTest(number=number):
+                self.assertEqual(number == 0, result(lines[:i] + [lines[i]] + lines[i:]).passed)
+
     def test_no_early_pass_or_missing_evidence(self):
         lines = transcript()
         for i, line in enumerate(lines):
             with self.subTest(i=i, line=line):
                 self.assertFalse(result(lines[:i]).passed)
-                if not line.startswith("IP Address"):
+                if not line.startswith(("IP Address", "DHCP: ")):
                     self.assertFalse(result(lines[:i] + lines[i + 1:]).passed)
 
     def test_wrong_session_payload_order_reset_or_tls(self):
         for value, wrong in [
-                ("UP 3", "UP 2"), ("MQTT 3", "MQTT 2"), ("HOLD 3", "HOLD 2"),
+                ("UP 3", "UP 2"), ("STOP", "DHCP"), ("MQTT 3", "MQTT 2"), ("HOLD 3", "HOLD 2"),
                 ("RX RX263-cafebabe-2", "RX RX263-cafebabe-1"),
                 ("ACK RX263-cafebabe-1", "ACK RX263-deadbeef-1"),
                 ("TLSv1.2", "TLSv1.3"), ("DOWN 2", "FAIL"), ("DOWN 3", "START")]:
@@ -150,12 +162,28 @@ static int R_ETHER_WritePHY(int ch,int reg,uint16_t v){
     assert(locked && !ch && !reg);control=v;return 0;
 }
 static int xApplicationGetRandomNumber(uint32_t *n){*n=0x1234;return 1;}
-static unsigned ulEthernetNetworkId(void){return generation;}
+static unsigned lease,leases;
+/* Without a reply the lease of 120 s ends. With a reply there is a new network. */
+static int lost(void);
+static unsigned ulEthernetNetworkId(void){return lost() ? 0 : generation+1;}
 static int xGetMQTTAgentConnectionInfo(MQTTAgentConnectionInfo_t *c){
+    if(lost())return pdFAIL;
     c->ulConnectionGeneration=generation;return pdPASS;
 }
 static int prvPublishToTopic(int,char*,size_t,uint8_t*,size_t,int);
+typedef struct { TickType_t xLeaseStart; } DHCPData_t;
+typedef struct { DHCPData_t xDHCPData; } NetworkEndPoint_t;
+static NetworkEndPoint_t endpoint;
+static NetworkEndPoint_t *FreeRTOS_FirstEndPoint(void *i){(void)i;return &endpoint;}
 #include "Demos/SimplePubSub/rx72n_reconnect.inc"
+static int lost(void){
+    if(tick-lease>=120000){
+        if(xRxciDhcpStopped)return 1;
+        generation++;leases++;
+    }
+    if(!xRxciDhcpStopped)endpoint.xDHCPData.xLeaseStart=lease=tick;
+    return 0;
+}
 static int prvPublishToTopic(int qos,char *topic,size_t n,uint8_t *payload,size_t size,int retries){
     MQTTPublishInfo_t msg={1,n,size,topic,payload};
     assert(qos==1 && !retries);
@@ -169,12 +197,12 @@ static int prvPublishToTopic(int qos,char *topic,size_t n,uint8_t *payload,size_
 }
 int main(void){
     assert(prvRunReconnectTest("topic",5)==pdPASS);
-    assert(held==4 && publishes==5 && control==4096 && !locked);
+    assert(held==4 && publishes==7 && leases==1 && generation==6 && control==4096 && !locked);
     fault=1;assert(prvCycleLink(1,20100)==pdFAIL);assert(control==4096 && !locked);
     generation=1;stale=1;
     assert(prvRunReconnectTest("topic",5)==pdFAIL);
     assert(held==4);
     return 0;
 }
-""",headers={name: "" for name in ("FreeRTOS_IP.h","platform.h","r_ether_rx_if.h",
+""",headers={name: "" for name in ("FreeRTOS_IP.h","FreeRTOS_Routing.h","platform.h","r_ether_rx_if.h",
                                       "onchip_rx_ether/freertos_ip_hook.h")})
