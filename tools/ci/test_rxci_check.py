@@ -23,7 +23,7 @@ class CheckJobTests(unittest.TestCase):
     def test_the_catalog_has_every_test_and_measurement(self):
         registry = rxci.load_registry()
         catalog = rxci.test_catalog(registry)
-        self.assertEqual({test["id"] for test in registry["tests"]} | {"CHECK"}, {test["id"] for test in catalog["tests"]})
+        self.assertEqual({test["id"] for test in registry["tests"] if test["ready"]} | {"CHECK"}, {test["id"] for test in catalog["tests"]})
         self.assertEqual({rxci.measurement_id(condition) for entry in registry["benchmarks"] for condition in entry["conditions"]},
                          {item["id"] for item in catalog["measurements"][0]["items"]})
         board = {rxci.measurement_id(condition): entry["board"] for entry in registry["benchmarks"] for condition in entry["conditions"]}

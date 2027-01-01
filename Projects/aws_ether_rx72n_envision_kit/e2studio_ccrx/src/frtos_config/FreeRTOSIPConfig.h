@@ -63,6 +63,15 @@ out the application messages. */
  * the network goes up and when it goes down.  See also FREERTOS_IP.h for further
  * explanation. */
 #define ipconfigUSE_NETWORK_EVENT_HOOK    1
+#define ipconfigSUPPORT_NETWORK_DOWN_EVENT    1
+
+/* Check the link 1 s after the last received frame (default: 15 s). Moving the
+ * cable to another LAN takes longer than this, so the link loss is detected. */
+#define ipconfigPHY_LS_HIGH_CHECK_TIME_MS    1000
+
+#ifdef RXCI_RX72N_RECONNECT
+    #define iptraceDHCP_SUCCEEDED( address )    configPRINTF( ( "RX263 DHCP\n" ) )
+#endif
 
 /* Define the number of entries in the ARP cache table. */
 #define ipconfigARP_CACHE_ENTRIES    6

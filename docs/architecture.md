@@ -10,7 +10,7 @@
 |---|---|
 | [README.md](../README.md) | repo の入口。対応ターゲット、代表性能、検証状態 |
 | [docs/details/mqtt.md](details/mqtt.md)、[ota.md](details/ota.md)、[fleet-provisioning.md](details/fleet-provisioning.md) | 機能ごとの実装仕様書（2 節） |
-| [docs/test-specification.md](test-specification.md) | 15 項目（3 基板で 45 件）のテスト番号、期待値、合否の基準 |
+| [docs/test-specification.md](test-specification.md) | 16 項目（3 基板で 46 件）のテスト番号、期待値、合否の基準 |
 | [docs/details/ci-pipeline.md](details/ci-pipeline.md) | CI の流れ、pipeline を起動する時に指定する変数、基板ごとの試験の流れ |
 | [docs/details/cellular/rx65n-cellular.md](details/cellular/rx65n-cellular.md) | RX65N の Cellular 通信の実装 |
 | [Changelog.md](../Changelog.md) | リリースごとの変更 |

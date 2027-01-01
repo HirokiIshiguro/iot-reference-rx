@@ -53,6 +53,7 @@ NOT_BUILD_INPUTS = ("docs/", ".gitlab-ci.yml", "tools/ci/rxci.py", "tools/ci/rxc
                     # Benchmarks, unit tests, and how a job uses its runner.
                     "tools/ci/rxci_benchmark", "tools/ci/rxci_peer_capture.py", "tools/ci/capture_rx671_peer.sh",
                     "tools/ci/test_rx", "tools/ci/rxci_results.py", "tools/ci/rxci_ota_times.py", "tools/ci/rxci_ota_memory.py",
+                    "tools/ci/rxci_reconnect.py",
                     "tools/ci/rxci_secrets.py", "tools/ci/rxci_runner.py", "tools/ci/rxci_process.py", "tools/ci/rxci_sources.py",
                     "sbom.spdx", "tools/ci/generate_sbom.py", "tools/ci/sbom_gitlinks.json",
                     # Tools that no build calls.
@@ -415,6 +416,8 @@ def build_rx72n_app(registry: dict, backend: str, tls: str, kind: str, out: Path
     try:
         script = "tools/build_headless_rx72n_fleet.ps1" if kind == "fleet" else "tools/build_headless_rx72n.ps1"
         extra = ["-FleetDemoId", registry["boards"]["rx72n"]["thing"] + "-fp"] if kind == "fleet" else []
+        if kind == "reconnect":
+            extra.append("-MqttReconnectTest")
         run(["pwsh", "-NoProfile", "-File", script, "-ProjectRoot", ROOT,
              "-E2Studio", cli, "-Workspace", work, "-LogFile", log, "-E2StudioTimeoutSeconds", "1200",
              "-TlsBackend", backend, *tls_arguments(backend, tls, "-RequireTlsVersion"), *extra,
@@ -563,7 +566,7 @@ def build_from_source(registry: dict, variant: str, out: Path) -> None:
     flavor, _, kind = name.partition("/")
     backend, _, tls = flavor.partition("-")
     # RX72N and RX65N: "software" serves both TLS versions; "tsip-tls12" and "tsip-tls13" differ.
-    if (board, flavor, kind) == ("rx72n", "compat-tls12", "app"):
+    if (board, flavor, kind) in (("rx72n", "compat-tls12", "app"), ("rx72n", "software", "reconnect")):
         build_rx72n_app(registry, backend, tls, kind, out)
         return
     if board in ("rx72n", "rx65n") and (flavor == "software" or (backend == "tsip" and tls in ("tls12", "tls13"))):

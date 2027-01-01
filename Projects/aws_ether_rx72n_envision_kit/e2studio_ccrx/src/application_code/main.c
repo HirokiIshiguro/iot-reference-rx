@@ -341,6 +341,9 @@ void main_task(void *pvParameters)
             }
         }
 
+#ifdef RXCI_RX72N_RECONNECT
+        configPRINTF(("RX263 START\n"));
+#endif
         FreeRTOS_IPInit(ucIPAddress,
                         ucNetMask,
                         ucGatewayAddress,
@@ -378,7 +381,8 @@ void main_task(void *pvParameters)
 
                 vStartMQTTAgent (appmainMQTT_AGENT_TASK_STACK_SIZE, appmainMQTT_AGENT_TASK_PRIORITY);
 
-                #if defined(ENABLE_MULTI_TLS_DEMO) && (ENABLE_MULTI_TLS_DEMO == 1)
+                /* Only the primary agent may supply TLS handshake evidence. */
+                #if defined(ENABLE_MULTI_TLS_DEMO) && (ENABLE_MULTI_TLS_DEMO == 1) && !defined(RXCI_RX72N_RECONNECT)
                     vStartMultiTlsDemo();
                     prvDisplayWrite("Multi TLS demo start\r\n");
                 #endif

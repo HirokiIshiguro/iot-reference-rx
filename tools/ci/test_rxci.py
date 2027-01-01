@@ -28,24 +28,24 @@ def registry(ready=()):
 
 
 class RegistryTests(unittest.TestCase):
-    def test_release_set_is_three_boards_times_fifteen(self):
+    def test_release_set_is_three_boards_times_sixteen(self):
         tests = rxci.load_registry()["tests"]
-        self.assertEqual(len(tests), 45)
-        self.assertEqual(len({test["name"] for test in tests}), 45)
-        self.assertEqual(len({test["id"] for test in tests}), 45)
+        self.assertEqual(len(tests), 48)
+        self.assertEqual(len({test["name"] for test in tests}), 48)
+        self.assertEqual(len({test["id"] for test in tests}), 48)
         for board in ("rx72n", "rx65n", "rx671"):
-            self.assertEqual(sum(test["board"] == board for test in tests), 15)
+            self.assertEqual(sum(test["board"] == board for test in tests), 16)
 
     def test_test_numbers_are_fixed_in_tests_json(self):
         """A number is IREF-<key>-<3 digits>, the same on every board, and never derived from the axes."""
         data = rxci.load_registry()
         self.assertEqual(set(data["ids"]), {test["name"].split(":", 1)[1] for test in data["tests"]})
         for test in data["tests"]:
-            key = {"mqtt": "MQTT", "ota": "OTA", "ota-reject": "OTA", "ota-rollback": "OTA", "fleet": "FLEET"}[test["feature"]]
+            key = {"mqtt": "MQTT", "ota": "OTA", "ota-reject": "OTA", "ota-rollback": "OTA", "reconnect": "MQTT", "fleet": "FLEET"}[test["feature"]]
             self.assertRegex(test["id"], rf"^IREF-{key}-\d{{3}}@{test['board'].upper()}$")
         self.assertEqual(sorted(data["ids"].values()),
                          sorted([f"IREF-{key}-{number:03d}" for key in ("MQTT", "OTA", "FLEET") for number in range(1, 5)]
-                                + ["IREF-OTA-013", "IREF-OTA-014", "IREF-OTA-015"]))   # 005 to 012 are retired
+                                + ["IREF-OTA-013", "IREF-OTA-014", "IREF-OTA-015", "IREF-MQTT-005"]))   # 005 to 012 are retired
         fixed = {test["name"]: test["id"] for test in data["tests"]}
         self.assertEqual(fixed["rx72n:sw:tls12:mqtt"], "IREF-MQTT-001@RX72N")
         self.assertEqual(fixed["rx65n:sw:tls12:ota"], "IREF-OTA-001@RX65N")
@@ -145,7 +145,7 @@ class PlanTests(unittest.TestCase):
         ready = ["rx72n:sw:tls12:mqtt"]
         _, summary = rxci.child_pipeline(registry(ready), "full", "", 1)
         self.assertEqual(summary["tests"], ready)
-        self.assertEqual(len(summary["not_implemented"]), 44)
+        self.assertEqual(len(summary["not_implemented"]), 47)
 
     def test_selecting_only_unimplemented_tests_is_an_error(self):
         with self.assertRaises(SystemExit):

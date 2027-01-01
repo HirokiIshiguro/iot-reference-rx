@@ -221,7 +221,8 @@ def build_variant(test: dict, registry: dict | None = None) -> str:
         backend = f"software-{test['tls']}" if per_tls else "software"
     else:
         backend = f"{test['backend']}-{test['tls']}"
-    kind = {"mqtt": "app", "ota": "ota", "ota-reject": "ota", "ota-rollback": "ota", "fleet": "fleet"}[test["feature"]]
+    kind = {"mqtt": "app", "ota": "ota", "ota-reject": "ota", "ota-rollback": "ota", "fleet": "fleet",
+            "reconnect": "reconnect"}[test["feature"]]
     if test["feature"] == "mqtt" and mqtt_from_ota_bundle(test, registry):
         kind = "ota"
     return f"{test['board']}/{backend}/{kind}"
@@ -828,7 +829,8 @@ def command_check(args: argparse.Namespace) -> int:
 FEATURES = {"mqtt": "MQTT で AWS IoT Core に接続し、送受信する", "ota": "OTA で新しい版に更新する",
             "fleet": "Fleet Provisioning で証明書を受け取り、接続し直す",
             "ota-reject": "OTA で受信した、署名の不正な更新と、同じ版・古い版の更新を拒否する",
-            "ota-rollback": "OTA で受信した、正しく動かない新しい版から、元の版に戻る"}
+            "ota-rollback": "OTA で受信した、正しく動かない新しい版から、元の版に戻る",
+            "reconnect": "通信路が切れて戻った後に、AWS IoT Core に接続し直す"}
 
 
 MEASUREMENTS = tuple(itertools.product(("TCP", "TLS 1.2", "TLS 1.3"), ("送信", "受信"), ("1", "2")))
@@ -851,7 +853,7 @@ def previous_ids() -> dict[str, str]:
 def test_catalog(registry: dict) -> dict:
     """Every test and measurement, in the form that qc_evidence reads (docs/test-coverage.json maps the requirements)."""
     tests = [{"id": test["id"], "name": test["name"], "title": FEATURES[test["feature"]], "column": test["board"],
-              "configuration": f"{test['backend']}:{test['tls']}"} for test in registry["tests"]]
+              "configuration": f"{test['backend']}:{test['tls']}"} for test in registry["tests"] if test["ready"]]
     tests.append({"id": "CHECK", "name": "check", "title": "CI のスクリプトの単体試験"})
     items = []
     for board in registry["axes"]["board"]:
@@ -892,7 +894,7 @@ def main(argv: list[str] | None = None) -> int:
     plan.add_argument("--board", default="all", help="all, or the board of the tests to run")
     plan.add_argument("--backend", default="all", help="all, sw or tsip")
     plan.add_argument("--tls", default="all", help="all, tls12 or tls13")
-    plan.add_argument("--feature", default="all", help="all, mqtt, ota, fleet, ota-reject or ota-rollback")
+    plan.add_argument("--feature", default="all", help="all, mqtt, ota, fleet, ota-reject, ota-rollback or reconnect")
     plan.add_argument("--test", default="", help="regular expression of test names, instead of the four lists")
     plan.add_argument("--repeat", type=int, default=1)
     plan.add_argument("--keep", default="false", choices=("true", "false"),

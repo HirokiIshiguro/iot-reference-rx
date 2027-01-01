@@ -364,9 +364,11 @@ def mqtt_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
     observe = [sys.executable, TOOLS / "test_mqtt_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
                "--timeout", 600, "--reset-cmd", board.reset_command(), "--reset-timeout", MQTT_RESET_SECONDS]
     observe += require_tls(test)
+    if test["feature"] == "reconnect":
+        observe.append("--reconnect")
     board.run(observe, timeout=700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS, label="observe MQTT on the UART",
               log=logs / "observe.log")
-    if test["backend"] != "compat":
+    if test["backend"] != "compat" and test["feature"] == "mqtt":
         refuse_unverified_server(registry, board, test, logs)
 
 
@@ -1007,7 +1009,7 @@ def refuse_unverified_server_rx671(registry: dict, board: Board, test: dict, dev
                       label=f"refuse a server that cannot be verified ({case})", log=case_logs / "tls_rejection.log")
 
 
-RECIPES = {("rx72n", "mqtt"): mqtt_rx72n, ("rx72n", "fleet"): fleet_rx72n, ("rx72n", "ota"): ota_rx72n,
+RECIPES = {("rx72n", "mqtt"): mqtt_rx72n, ("rx72n", "reconnect"): mqtt_rx72n, ("rx72n", "fleet"): fleet_rx72n, ("rx72n", "ota"): ota_rx72n,
            ("rx65n", "mqtt"): mqtt_rx65n, ("rx65n", "fleet"): fleet_rx65n, ("rx65n", "ota"): ota_rx65n,
            ("rx671", "mqtt"): mqtt_rx671, ("rx671", "fleet"): fleet_rx671, ("rx671", "ota"): ota_rx671,
            ("rx72n", "ota-reject"): ota_rx72n, ("rx65n", "ota-reject"): ota_rx65n, ("rx671", "ota-reject"): ota_rx671,
@@ -1067,7 +1069,7 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
         unexpected = error
     finally:
         try:
-            if test["board"] == "rx72n" and test.get("backend") == "compat":
+            if test["board"] == "rx72n" and (test.get("backend") == "compat" or test["feature"] == "reconnect"):
                 board.park()
             else:
                 board.rest()
