@@ -4,9 +4,9 @@
 
 [[_TOC_]]
 
-この repo の CI は、3 種類の基板（RX72N・RX65N・RX671）に実際にファームウェアを書き込み、AWS IoT Core へつないで 45 件の試験（15 項目 × 3 基板）を行います。この文書は、15 項目のテスト番号と、基板ごとの内容、期待値、対象外、確かめる試験と、合否の基準を定めます。運用（pipeline を起動する時に指定する変数、失敗した時に見る file）は [CI/CD 運用](details/ci-pipeline.md)にあります。
+この repo の CI は、3 種類の基板（RX72N・RX65N・RX671）に実際にファームウェアを書き込み、AWS IoT Core へつないで 46 件の試験（15 項目 × 3 基板と、RX72N だけの 1 項目）を行います。この文書は、16 項目のテスト番号と、基板ごとの内容、期待値、対象外、確かめる試験と、合否の基準を定めます。運用（pipeline を起動する時に指定する変数、失敗した時に見る file）は [CI/CD 運用](details/ci-pipeline.md)にあります。
 
-- 試験は、機能 3 種（MQTT・OTA・Fleet Provisioning）× TLS の実装 2 種（software・TSIP）× TLS の版 2 種（1.2・1.3）の 12 項目と、OTA で不正な更新を拒否する 2 項目、正しく動かない新しい版から元の版に戻る 1 項目です。3 種の基板で実行し、合わせて 45 件です。機能の決め方は[機能仕様書](architecture.md#2-機能と実装仕様書)にあります。
+- 試験は、機能 3 種（MQTT・OTA・Fleet Provisioning）× TLS の実装 2 種（software・TSIP）× TLS の版 2 種（1.2・1.3）の 12 項目と、OTA で不正な更新を拒否する 2 項目、正しく動かない新しい版から元の版に戻る 1 項目を、3 種の基板で実行します。通信路の切断から接続し直す 1 項目は、RX72N だけで実行します。合わせて 46 件です。機能の決め方は[機能仕様書](architecture.md#2-機能と実装仕様書)にあります。
 - テスト番号は `IREF-MQTT-001` の形です。一覧は[テスト項目の一覧](#テスト項目の一覧)にあります。
 - どの要求をどの試験で確認しているか、試験の無い項目はどれかは、[要求と確認項目](#要求と確認項目)にあります。
 - 合否は、基板の UART に出るログの行で決めます。AWS 側の状態（OTA の job の状態、thing の登録内容）は、合否に使いません。AWS 側では試験用の資源を作成し、試験終了時に削除するだけです。
@@ -29,7 +29,7 @@
 ## 位置づけ
 
 - 試験項目は、[機能仕様書](architecture.md)の要求と、機能ごとの実装仕様書（[MQTT](details/mqtt.md)・[OTA](details/ota.md)・[Fleet Provisioning](details/fleet-provisioning.md)）の決まりから導きます。決まりごとに、どのテスト番号で確かめるか、試験対象外の項目は何かを、各実装仕様書の「決まりと試験の対応」に書きます。
-- 対象は、`tools/ci/tests.json` の `ready` に載る 45 件です。1 件は、`tools/ci/rxci.py` の `test` が行う 1 回の流れ（書き込み・設定・観測・後処理）で、GitLab の pipeline では、名前が同じ 1 つの job です。
+- 対象は、`tools/ci/tests.json` の `ready` に載る 46 件です。1 件は、`tools/ci/rxci.py` の `test` が行う 1 回の流れ（書き込み・設定・観測・後処理）で、GitLab の pipeline では、名前が同じ 1 つの job です。
 - 流れを定めるのは [`tools/ci/rxci_board.py`](../tools/ci/rxci_board.py) の `RECIPES`（基板 × 試験の種類の 12 通り）です。観測して合否を決めるプログラムは、`RECIPES` が起動する別の試験スクリプトです。
 - 子 pipeline の `check` job は、CI のスクリプト自体と、CI が起動するスクリプトの単体試験（`tools/ci/test_rxci*.py` と、`rxci.py` の `CHECK_TESTS` に書いた `tools/ci/tests/` の試験）です。基板も AWS も使わず、この 42 件には数えません。
 - この repo のコンポーネントコードは `IREF` です。この repo の試験仕様書は、この文書 1 つです。
@@ -52,9 +52,9 @@ flowchart TB
 
 | 色 | 区分 | 部品 | 個別の試験 | 問題が出たときの最初の動き |
 |---|---|---|---|---|
-| 緑 | 自社開発 | この repo のアプリ、移植層、CI のスクリプト | この文書の 15 項目（45 件）。CI のスクリプトは単体試験 | 自分たちで調べる |
-| 紫 | OSS・中を確かめた | 修正して OSS の repo に固定した部品 | `r_cellular` には専用の試験リポジトリがある。ほかは、この文書の 15 項目（45 件）で結合して確かめる | 自分たちで中を調べる |
-| 灰 | ブラックボックス | 上流の OSS をそのまま使う部品、ベンダの部品、MCU と通信モジュール | 持たない。この文書の 15 項目（45 件）で結合して確かめる | 上流またはベンダに問い合わせる |
+| 緑 | 自社開発 | この repo のアプリ、移植層、CI のスクリプト | この文書の 16 項目（46 件）。CI のスクリプトは単体試験 | 自分たちで調べる |
+| 紫 | OSS・中を確かめた | 修正して OSS の repo に固定した部品 | `r_cellular` には専用の試験リポジトリがある。ほかは、この文書の 16 項目（46 件）で結合して確かめる | 自分たちで中を調べる |
+| 灰 | ブラックボックス | 上流の OSS をそのまま使う部品、ベンダの部品、MCU と通信モジュール | 持たない。この文書の 16 項目（46 件）で結合して確かめる | 上流またはベンダに問い合わせる |
 
 部品の一覧は [`.gitmodules`](../.gitmodules) と、[機能仕様書のコードの地図](architecture.md#8-コードの地図c4-の-4-段目)にあります。
 
@@ -92,8 +92,8 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 | 機能: 安全の制約 | 11 | 1 | 1 | 1 | 0 |
 | 非機能: 内部処理 | 5 | 0 | 0 | 2 | 1 |
 | 非機能: 診断 | 3 | 0 | 0 | 0 | 2 |
-| 非機能: 性能と信頼性 | 3 | 0 | 1 | 4 | 0 |
-| 合計 | 38 | 1 | 2 | 8 | 3 |
+| 非機能: 性能と信頼性 | 3 | 1 | 1 | 3 | 0 |
+| 合計 | 38 | 2 | 2 | 7 | 3 |
 
 <!-- coverage:summary:end -->
 
@@ -148,7 +148,7 @@ RX72N Envision Kit の HardwareDebug をクリーンビルドし、生成した 
 | `REQ-18-1` | TCP・TLS 1.2・TLS 1.3 の送信と受信の速度を測定する | 1 / 1 | 1 / 1 | 1 / 1 | ✓ 全構成で確認 | 合格の下限値は、RX671 の TSIP の 1 接続だけにある |
 | `REQ-19-1` | 受信と更新の確定までの時間を記録する | 1 / 1 | 1 / 1 | 1 / 1 | ✓ 全構成で確認 | 合格の基準は無い |
 | `REQ-20-1` | heap と通信用のバッファの余裕が、基準の値以上である | 4 / 4 | 4 / 4 | 4 / 4 | ✓ 全構成で確認 | RX65N は FreeRTOS+TCP を使わないので、heap だけを見る |
-| `REQ-31-1` | 通信路の切断から回復する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 既知の不具合が RX72N と RX671 にある。試験の追加: [#313](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/313) |
+| `REQ-31-1` | 通信路の切断から回復する | 1 / 1 | 0 / 1 | 0 / 1 | △ 一部の構成だけ | RX72N の Ethernet のリンクの切断を確認する。RX65N と RX671 の試験は無い。RX671 には既知の不具合がある。試験の追加: [#313](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/313) |
 | `REQ-31-2` | サーバからの切断の後に、間隔を延ばしながら接続し直す | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#313](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/313) |
 | `REQ-32-1` | 設定の保存中の電源断から起動する | 0 / 4 | 0 / 4 | 0 / 4 | ✕ 試験なし | 試験の追加: [#314](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/314) |
 | `REQ-32-2` | ファームウェアの更新中の電源断から起動する | – | – | – | ◇ 部品の試験 | 部品の試験: `RXBL-HIL-004`。試験の追加: [#314](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/314) |
@@ -195,7 +195,7 @@ CI の `check` job は、次のどれかがあると失敗します。
 
 ## テスト項目の一覧
 
-15 項目を 3 基板で実行し、合わせて 45 件です。すべて実装済み（`ready`）で、状態は「正式」です。大分類は `FUNC` です。中分類は、`IREF-OTA-013`〜`015` が `LIMIT`（安全の制約）、ほかは `OP` です。
+15 項目を 3 基板で、1 項目を RX72N だけで実行し、合わせて 46 件です。すべて実装済み（`ready`）で、状態は「正式」です。大分類は `FUNC` です。中分類は、`IREF-OTA-013`〜`015` が `LIMIT`（安全の制約）、ほかは `OP` です。
 
 ### 構成とテスト番号
 
@@ -212,6 +212,8 @@ CI の `check` job は、次のどれかがあると失敗します。
 
 正しく動かない新しい版から元の版に戻る試験（`ota-rollback`）は、`sw:tls12` の `IREF-OTA-015` です。戻る処理は TLS の実装と版に関係しないので、1 構成で行います。
 
+通信路の切断から接続し直す試験（`reconnect`）は、`sw:tls12` の `IREF-MQTT-005` です。今は RX72N だけにあります。
+
 `smoke` では、`IREF-MQTT-001` を 3 基板で実行します。
 
 ### 基板ごとの内容と期待値
@@ -223,6 +225,7 @@ CI の `check` job は、次のどれかがあると失敗します。
 | `IREF-MQTT-001`〜`004` | RX72N | Ethernet から AWS IoT Core へ接続し、topic を購読して publish し、届いた publish を受け取る | 4 つの行（IP Address・購読・publish・受信）がそろう。最後に、本物と確認できないサーバへの接続を中止する（[M1](#m1-rx72n-の-mqtt)・[M4](#m4-本物と確認できないサーバへの接続の中止)） | エラーの行 | `mqtt_rx72n` |
 | `IREF-MQTT-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT Core へ接続し、topic を購読して publish し、届いた publish を受け取る | 購読・publish・受信の行がある。最後に、本物と確認できないサーバへの接続を中止する（[M2](#m2-rx65n-の-mqtt)・[M4](#m4-本物と確認できないサーバへの接続の中止)） | — | `mqtt_rx65n` |
 | `IREF-MQTT-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から AWS IoT Core へ接続し、topic を購読して publish し、届いた publish を受け取る | Wi-Fi の join、network、MQTT の接続、購読・publish・受信の行がそろう。最後に、本物と確認できないサーバへの接続を中止する（[M3](#m3-rx671-の-mqtt)・[M4](#m4-本物と確認できないサーバへの接続の中止)） | — | `mqtt_rx671` |
+| `IREF-MQTT-005` | RX72N | Ethernet のリンクが切れて戻った後に、IP アドレスを取り直し、AWS IoT Core に接続し直して、送受信する。これを 3 回繰り返す | 3 回とも、新しい接続で送ったメッセージが戻る（[M5](#m5-通信路の切断からの回復)） | RX65N・RX671（[#313](https://gitlab.saffti.jp/oss/import/github/renesas/iot-reference-rx/-/work_items/313)） | `mqtt_rx72n` |
 | `IREF-OTA-001`〜`004` | RX72N | Ethernet から AWS IoT の OTA で新しい版を受け取り、その版で起動する | OTA の判定（共通）の 4 つの証明のどれかが成り立ち、更新後の版 0.9.3 で起動する（[O1](#o1-rx72n-の-ota)） | AWS 側の job の状態 | `ota_rx72n` |
 | `IREF-OTA-001`〜`004` | RX65N | Cellular（BG96）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | 5 つの印と受理の印があり、更新後の版 0.9.99 で起動し、O2 に挙げた致命のエラー文字列が無い（再試行の対象の `Cellular init failed`・`Cellular Open Failed` は除く）（[O2](#o2-rx65n-の-ota)） | AWS 側の job の状態。更新後の資源の余裕 | `ota_rx65n` |
 | `IREF-OTA-001`〜`004` | RX671 | Wi-Fi（Type 1YN）から AWS IoT の OTA で新しい版を受け取り、その版で起動する | boot loader の印、OTA の判定（共通）と完了の印、更新前後の handshake、更新後の資源の余裕の閾値を満たし、版 0.1.1 で起動する（[O3](#o3-rx671-の-ota)） | AWS 側の job の状態 | `ota_rx671` |
@@ -262,7 +265,7 @@ CI の `check` job は、次のどれかがあると失敗します。
 
 ### TLS の版の見方
 
-45 試験の全部が、名前の TLS の版で handshake した事を合否に使います。版は、試験の名前（`tls12`・`tls13`）から `rxci_board.py` の `require_tls` が作り（`TLSv1.2`・`TLSv1.3`）、観測のスクリプトに `--require-tls-version` で渡します。接続先も同じ版から決めます。TLS 1.2 は CI 変数 `AWS_IOT_ENDPOINT`、TLS 1.3 は `tests.json` の `endpoints` の値です。決め方は `rxci.py` の `endpoint` の 1 か所で、build（RX671 の app・Fleet を含む）と試験が同じ関数を使います。
+46 試験の全部が、名前の TLS の版で handshake した事を合否に使います。版は、試験の名前（`tls12`・`tls13`）から `rxci_board.py` の `require_tls` が作り（`TLSv1.2`・`TLSv1.3`）、観測のスクリプトに `--require-tls-version` で渡します。接続先も同じ版から決めます。TLS 1.2 は CI 変数 `AWS_IOT_ENDPOINT`、TLS 1.3 は `tests.json` の `endpoints` の値です。決め方は `rxci.py` の `endpoint` の 1 か所で、build（RX671 の app・Fleet を含む）と試験が同じ関数を使います。
 
 共通の判定は、「UART のログに、handshake の版の行が 1 件以上あり、すべてが要求した版」です。要求した版と違う版の行が 1 件でもあれば不合格で、版の行が 1 件も無い場合も不合格です。版の行は、ファームウェアが出す `TLS handshake successful: version …` です。
 
@@ -330,6 +333,18 @@ CI の `check` job は、次のどれかがあると失敗します。
 - 不合格: `TLS handshake successful` が先に出る。制限時間に達する。
 - RX72N と RX65N は、最後に、接続先とルート CA を元の設定に戻してリセットし、もう一度接続する。制限時間の間に `TLS handshake successful` が出れば合格。上の確認が不合格の時も、設定は元に戻す。RX671 は、試験の終わりに全消去するので、元に戻さない。
 - RX65N の TLS 1.3 では、ルート CA だけを確認する。AWS IoT は名前を指定しない TLS 1.3 の接続を切断し、携帯網の RX65N は Raspberry Pi の中継に届かないため。
+
+#### M5 通信路の切断からの回復
+
+`rx72n:sw:tls12:reconnect` の判定です。
+
+- 切断の方法: 試験用のファームウェア（`build rx72n/software/reconnect`）が、Ethernet の PHY を Power Down にしてリンクを約 20 秒切り、元に戻す。これを 3 回繰り返す。試験用の処理は `RXCI_RX72N_RECONNECT` を定義した build だけに入り、製品の build には入らない。TLS の接続の行を数え間違えないように、この build では 2 つ目の TLS 接続の demo を起動しない。
+- 観測: [`tools/test_mqtt_rx72n.py`](../tools/test_mqtt_rx72n.py) の `--reconnect` が、最大 600 秒、UART を読む。
+- 合格: 最初の接続と、3 回の切断のそれぞれで、次の行が順に出る（`RX263` の行）。
+  1. リンクの切断、MQTT の切断、リンクの復帰（最初の接続には無い）
+  2. DHCP での IP アドレスの取得、要求した版での TLS の接続、新しい MQTT の接続
+  3. QoS 1 で送ったメッセージの PUBACK と、同じメッセージの受信。メッセージは、起動ごとの乱数と回数で見分ける
+- 合格: 途中で基板が再起動しない。
 
 ### Fleet Provisioning
 
@@ -516,7 +531,7 @@ UART の出力行と試験スクリプトの終了コード だけで合否を�
 ## 通信性能のベンチマークの条件の一覧
 
 夜の定期実行（`PROFILE=full`）では、次の 12 条件を、3 基板で、software と TSIP の両構成で測ります。
-計 72 通りの測定は、AWS IoT の機能を確かめる 45 試験とは別に数えます。
+計 72 通りの測定は、AWS IoT の機能を確かめる 46 試験とは別に数えます。
 
 - 基板は RX72N（Ethernet）、RX65N（Cellular、BG96）、RX671（Wi-Fi、Type 1YN）の 3 種類です。
 - 通信は TCP、TLS 1.2、TLS 1.3 の 3 種類です。TCP でも構成ごとにファームウェアが異なります。
@@ -579,7 +594,7 @@ TLS の版ごとに分けます。TCP は TLS 1.2 を含むビルドで測りま
   BENCH-09〜12 を測り、[178][bench-178] と比較できます。全基板を選んだ場合は比較用の 1 ビルド・4 件を含め、
   11 ビルドで 76 件を記録します。条件数は増えません。
 - RX72N の [TSIP 互換方式][bench-282] は、上表の TSIP 保護方式とは別のプロジェクトです。夜の 72 通りには含めません。
-- 通常の MR（`PROFILE=build`）では、試験用 31 種類と RX72N の TSIP 互換方式の試作 1 種類をビルドします。
+- 通常の MR（`PROFILE=build`）では、試験用 32 種類と RX72N の TSIP 互換方式の試作 1 種類をビルドします。
   通信速度のベンチマークはビルドも測定も行いません。
 
 ### OTA の時間

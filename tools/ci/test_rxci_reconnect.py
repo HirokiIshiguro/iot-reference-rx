@@ -70,10 +70,9 @@ class ReconnectTests(unittest.TestCase):
         registry = rxci.load_registry()
         name = "rx72n:sw:tls12:reconnect"
         build = "build rx72n/software/reconnect"
-        for profile in ("smoke", "build", "full"):
+        for profile, tested, built in (("smoke", False, False), ("build", False, True), ("full", True, True)):
             jobs, _ = rxci.child_pipeline(registry, profile, "", 1)
-            self.assertNotIn(name, jobs)
-            self.assertNotIn(build, jobs)
+            self.assertEqual((tested, built), (name in jobs, build in jobs), profile)
         jobs, _ = rxci.child_pipeline(registry, "full", "^rx72n:sw:tls12:mqtt$", 1)
         self.assertNotIn(build, jobs)
         jobs, summary = rxci.child_pipeline(registry, "full", f"^{name}$", 1)
@@ -81,10 +80,7 @@ class ReconnectTests(unittest.TestCase):
         self.assertEqual([need["job"] for need in jobs[name]["needs"]], ["build rx72n/common", build])
         self.assertEqual(jobs[name]["resource_group"], registry["boards"]["rx72n"]["resource_group"])
         self.assertFalse(jobs[name]["interruptible"])
-        jobs, summary = rxci.child_pipeline(registry, "build", f"^{name}$", 1)
-        self.assertIn(build, jobs)
-        self.assertEqual(summary["tests"], [])
-        test = next(t for t in registry["experimental_tests"] if t["name"] == name)
+        test = next(t for t in registry["tests"] if t["name"] == name)
         observe = commands_of(test, registry)[-1]
         self.assertIn("--reconnect", observe)
         self.assertEqual(observe[observe.index("--require-tls-version") + 1], "TLSv1.2")
@@ -96,7 +92,8 @@ class ReconnectTests(unittest.TestCase):
                         "rx72n/compat-tls12/app"):
             with self.subTest(variant=variant), mock.patch.object(rxci_build, "workspace"), \
                     mock.patch.object(rxci_build, "cleanup"), mock.patch.object(rxci_build, "publish"), \
-                    mock.patch.object(rxci_build, "run") as run, mock.patch.object(rxci_build, "ROOT", Path("dummy")):
+                    mock.patch.object(rxci_build, "run") as run, mock.patch.object(rxci_build, "ROOT", Path("dummy")), \
+                    mock.patch.object(rxci_build, "application_release", return_value=1):
                 rxci_build.build_from_source(rxci.load_registry(), variant, Path("out"))
                 self.assertEqual("-MqttReconnectTest" in run.call_args_list[0].args[0], variant.endswith("/reconnect"))
 

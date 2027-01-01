@@ -1,6 +1,6 @@
 """Every test of tools/ci/tests.json connects to the endpoint of its TLS version and must see that version.
 
-The board side builds one observing command per test. These tests run all 45 flows with a board that only records
+The board side builds one observing command per test. These tests run all 46 flows with a board that only records
 its commands, and check that the command of the observing tool names the TLS version of the test.
 """
 import collections
@@ -68,10 +68,11 @@ def commands_of(test: dict, registry: dict) -> list[list[str]]:
 
 
 class ObservedVersionTests(unittest.TestCase):
-    def test_all_45_tests_ask_their_observing_tool_for_the_version_in_their_name(self):
+    def test_all_46_tests_ask_their_observing_tool_for_the_version_in_their_name(self):
         registry = rxci.load_registry()
-        self.assertEqual(len(registry["tests"]), 45)
-        for test in registry["tests"]:
+        tests = [test for test in registry["tests"] if test["ready"]]
+        self.assertEqual(len(tests), 46)
+        for test in tests:
             with self.subTest(test=test["name"]):
                 wanted = {"tls12": "TLSv1.2", "tls13": "TLSv1.3"}[test["tls"]]
                 versions = [command[command.index("--require-tls-version") + 1]

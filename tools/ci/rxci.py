@@ -158,10 +158,7 @@ def assume_role(sts, sleep=None, **request) -> dict:
 
 
 RX72N_COMPAT_MQTT = "rx72n:compat:tls12:mqtt"
-RX72N_RECONNECT = "rx72n:sw:tls12:reconnect"
 RX72N_COMPAT_PATTERN = f"^{RX72N_COMPAT_MQTT}$"
-RX72N_RECONNECT_PATTERN = f"^{RX72N_RECONNECT}$"
-EXACT_EXPERIMENTS = (RX72N_COMPAT_PATTERN, RX72N_RECONNECT_PATTERN)
 
 
 def load_registry(path: Path | None = None) -> dict:
@@ -191,10 +188,6 @@ def load_registry(path: Path | None = None) -> dict:
     registry["experimental_tests"] = [{
         "id": "IREF-EXP-226", "name": RX72N_COMPAT_MQTT, "board": "rx72n",
         "backend": "compat", "tls": "tls12", "feature": "mqtt", "ready": True, "smoke": False,
-    }, {
-        "id": "IREF-EXP-263", "name": RX72N_RECONNECT, "board": "rx72n",
-        "backend": "sw", "tls": "tls12", "feature": "mqtt", "ready": True, "smoke": False,
-        "reconnect": True,
     }]
     return registry
 
@@ -223,14 +216,13 @@ def build_variant(test: dict, registry: dict | None = None) -> str:
     A software build serves both TLS versions unless the board compiles the version in
     (software_build_per_tls in tests.json).
     """
-    if test.get("reconnect"):
-        return "rx72n/software/reconnect"
     per_tls = bool(registry and registry["boards"][test["board"]].get("software_build_per_tls"))
     if test["backend"] == "sw":
         backend = f"software-{test['tls']}" if per_tls else "software"
     else:
         backend = f"{test['backend']}-{test['tls']}"
-    kind = {"mqtt": "app", "ota": "ota", "ota-reject": "ota", "ota-rollback": "ota", "fleet": "fleet"}[test["feature"]]
+    kind = {"mqtt": "app", "ota": "ota", "ota-reject": "ota", "ota-rollback": "ota", "fleet": "fleet",
+            "reconnect": "reconnect"}[test["feature"]]
     if test["feature"] == "mqtt" and mqtt_from_ota_bundle(test, registry):
         kind = "ota"
     return f"{test['board']}/{backend}/{kind}"
@@ -267,8 +259,8 @@ def build_variants(test: dict, registry: dict | None = None) -> list[str]:
 def select(registry: dict, profile: str, pattern: str) -> tuple[list[dict], list[dict]]:
     """Return (tests to run, tests that matched but are not implemented yet)."""
     tests = registry["tests"]
-    if pattern in EXACT_EXPERIMENTS:
-        return [t for t in registry["experimental_tests"] if pattern == f"^{t['name']}$"], []
+    if pattern == RX72N_COMPAT_PATTERN:
+        return registry.get("experimental_tests", []), []
     if pattern:
         regex = re.compile(pattern)
         matched = [test for test in tests if regex.search(test["name"])]
@@ -479,7 +471,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         names = ", ".join(test["name"] for test in pending)
         raise SystemExit(f"Selected tests are not implemented yet: {names}")
 
-    if profile == "build" and pattern in EXACT_EXPERIMENTS:
+    if profile == "build" and pattern == RX72N_COMPAT_PATTERN:
         variants = [build_variant(test, registry) for test in run]
     elif pattern or profile == "smoke":
         variants = sorted({variant for test in run for variant in build_variants(test, registry)})
@@ -492,8 +484,7 @@ def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,
         # A focused build checks the experiment before any board reservation.
         run = []
         if not pattern:
-            variants.extend(build_variant(test, registry) for test in registry.get("experimental_tests", [])
-                            if not test.get("reconnect"))
+            variants.extend(build_variant(test, registry) for test in registry.get("experimental_tests", []))
 
     bench_entries = [entry for entry in benchmark_entries(registry, profile) if entry["board"] in (benchmarks or [])]
     shared_builds = {variant for entry in bench_entries for variant in benchmark_parent_builds(entry["board"])}
@@ -702,7 +693,7 @@ def command_plan(args: argparse.Namespace) -> int:
             raise SystemExit("PROFILE=benchmark runs the benchmarks of whole boards: choose them with BOARD, "
                              "and leave BACKEND, TLS and FEATURE at all and TEST empty.")
         pattern = ""
-    elif pattern and args.profile != "full" and not (args.profile == "build" and pattern in EXACT_EXPERIMENTS):
+    elif pattern and args.profile != "full" and not (args.profile == "build" and pattern == RX72N_COMPAT_PATTERN):
         raise SystemExit(f"BOARD/BACKEND/TLS/FEATURE or TEST select tests, and only PROFILE=full runs a "
                          f"selection (got PROFILE={args.profile}). Set PROFILE=full, or clear the selection.")
     if args.benchmark not in ("true", "false"):
@@ -838,7 +829,8 @@ def command_check(args: argparse.Namespace) -> int:
 FEATURES = {"mqtt": "MQTT で AWS IoT Core に接続し、送受信する", "ota": "OTA で新しい版に更新する",
             "fleet": "Fleet Provisioning で証明書を受け取り、接続し直す",
             "ota-reject": "OTA で受信した、署名の不正な更新と、同じ版・古い版の更新を拒否する",
-            "ota-rollback": "OTA で受信した、正しく動かない新しい版から、元の版に戻る"}
+            "ota-rollback": "OTA で受信した、正しく動かない新しい版から、元の版に戻る",
+            "reconnect": "通信路が切れて戻った後に、AWS IoT Core に接続し直す"}
 
 
 MEASUREMENTS = tuple(itertools.product(("TCP", "TLS 1.2", "TLS 1.3"), ("送信", "受信"), ("1", "2")))
@@ -861,7 +853,7 @@ def previous_ids() -> dict[str, str]:
 def test_catalog(registry: dict) -> dict:
     """Every test and measurement, in the form that qc_evidence reads (docs/test-coverage.json maps the requirements)."""
     tests = [{"id": test["id"], "name": test["name"], "title": FEATURES[test["feature"]], "column": test["board"],
-              "configuration": f"{test['backend']}:{test['tls']}"} for test in registry["tests"]]
+              "configuration": f"{test['backend']}:{test['tls']}"} for test in registry["tests"] if test["ready"]]
     tests.append({"id": "CHECK", "name": "check", "title": "CI のスクリプトの単体試験"})
     items = []
     for board in registry["axes"]["board"]:
@@ -902,7 +894,7 @@ def main(argv: list[str] | None = None) -> int:
     plan.add_argument("--board", default="all", help="all, or the board of the tests to run")
     plan.add_argument("--backend", default="all", help="all, sw or tsip")
     plan.add_argument("--tls", default="all", help="all, tls12 or tls13")
-    plan.add_argument("--feature", default="all", help="all, mqtt, ota, fleet, ota-reject or ota-rollback")
+    plan.add_argument("--feature", default="all", help="all, mqtt, ota, fleet, ota-reject, ota-rollback or reconnect")
     plan.add_argument("--test", default="", help="regular expression of test names, instead of the four lists")
     plan.add_argument("--repeat", type=int, default=1)
     plan.add_argument("--keep", default="false", choices=("true", "false"),

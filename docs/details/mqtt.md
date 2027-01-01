@@ -2,7 +2,7 @@
 
 [[_TOC_]]
 
-この文書は、[機能仕様書](../architecture.md#2-機能と実装仕様書)の機能「AWS IoT Core への接続」の実装仕様書です。仕様書キーは `MQTT` で、試験は `IREF-MQTT-001`〜`IREF-MQTT-004` です（[試験仕様](../test-specification.md)）。
+この文書は、[機能仕様書](../architecture.md#2-機能と実装仕様書)の機能「AWS IoT Core への接続」の実装仕様書です。仕様書キーは `MQTT` で、試験は `IREF-MQTT-001`〜`IREF-MQTT-005` です（[試験仕様](../test-specification.md)）。
 
 ## 1. 決まり
 
@@ -16,6 +16,7 @@
 | 6 | AWS IoT から届いた publish を受け取る | 全基板 |
 | 7 | 本物と確認できないサーバ（証明書の名前が違う、ルート CA が違う）への接続を中止する | 全基板 |
 | 8 | TSIP の構成では、TLS の秘密鍵を平文で基板へ送らない。TSIP 用に包んだ鍵を、基板の固定の証明書と組で送る | 全基板の TSIP |
+| 9 | Ethernet のリンクが切れて戻った時は、DHCP で IP アドレスを取り直し、AWS IoT Core に接続し直す | RX72N |
 
 ## 2. 共通の流れ
 
@@ -34,6 +35,8 @@
 - 通信路: FreeRTOS+TCP と `r_ether_rx`。DHCP で address を得る。
 - MQTT: PubSub の demo は 2 つの task で、topic `pubsub_demo/<thing の名前>/task_<番号>` を購読し、同じ topic へ 2 秒ごとに publish する（各 task 10 回。`Demos/SimplePubSub/simple_pub_sub_task.c`）。OTA の demo が、`$aws/things/` で始まる job の topic の publish を受け取る。
 - 複数の TLS 接続の demo も TLS の接続を張ります。その接続も、決まり 2 の版の決まりに従います。
+
+- 切断からの回復（決まり 9）: リンクの確認は約 15 秒ごとなので、切断に気付くまでに最大でこの時間がかかる。気付くと `FreeRTOS_NetworkDown()` を呼び、DNS の記録を消す（`freertos_ip_hook.c`）。MQTT agent は、IP が変わる前の接続での送受信をエラーにして接続を閉じ、DHCP が終わるのを待ってから接続し直す（`Demos/mqtt_agent/mqtt_agent_task.c`）。
 
 ### 3.2 CK-RX65N V1（BG96 の Cellular）
 

@@ -21,7 +21,7 @@ class ResultTests(unittest.TestCase):
         self.assertEqual([{"when": "always"}], store["rules"])
         self.assertNotIn("needs", store)
         self.assertEqual({"CI_PIPELINE_ID": "7"}, json.loads(store["variables"]["RXCI_RUN"]))
-        self.assertEqual(1 + 45 + 10, len(store["dependencies"]))
+        self.assertEqual(1 + 46 + 10, len(store["dependencies"]))
         for name in store["dependencies"]:
             with self.subTest(name=name):
                 self.assertTrue(any(path == "out/results/" or path.endswith("records.json")
