@@ -83,6 +83,57 @@ class JudgementTests(unittest.TestCase):
         self.assertIn("fewer than 4", judge(GOOD[:1] + GOOD[2:])["failure"])
 
 
+TAKEN_BACK = ["the update did not confirm itself. return to the previous firmware.", "RX secure boot program",
+              "bank1(temporary area) on code flash integrity check...(the update was taken back) OK",
+              "RX secure boot program", *START, "[ERROR] OTA is failed!"]
+NEW = "Application version 0.9.4"
+
+
+def started(*lines):
+    return ["[INFO] Received OTA Job.", "[INFO] Activate Image event Received", "RX secure boot program", *lines, *TAKEN_BACK]
+
+
+STOPS = started(*(f"bank0(execute area) is on trial. start {number} of 3." for number in (1, 2, 3)))
+OFFLINE = started("bank0(execute area) is on trial. start 1 of 3.", NEW)
+RETURNED = [*START, *STOPS, *OFFLINE, "[INFO] No pending jobs."]
+
+
+def judge_rollback(lines):
+    observer = tool.RollbackObserver("0.9.4", "TLSv1.3")
+    for number, line in enumerate(lines):
+        observer.consume_line(line, number)
+    return observer.summary()
+
+
+class RollbackTests(unittest.TestCase):
+    def test_the_device_returns_from_both_updates(self):
+        summary = judge_rollback(RETURNED)
+        self.assertTrue(summary["success"], summary["failure"])
+        self.assertEqual(["0.9.3", "0.9.3", "0.9.4", "0.9.3"], summary["versions_seen"])
+
+    def test_every_step_is_needed(self):
+        for index, line in enumerate(RETURNED):
+            if line != "RX secure boot program":
+                with self.subTest(missing=index, line=line):
+                    self.assertFalse(judge_rollback(RETURNED[:index] + RETURNED[index + 1:])["success"])
+
+    def test_the_update_can_start_again_before_it_gives_up(self):
+        index = RETURNED.index(NEW) + 1
+        again = ["RX secure boot program", "bank0(execute area) is on trial. start 2 of 3.", NEW]
+        self.assertTrue(judge_rollback(RETURNED[:index] + again + RETURNED[index:])["success"])
+
+    def test_an_accepted_update_fails(self):
+        index = RETURNED.index(NEW) + 1
+        for line in ("[INFO] New image has higher version than current image, accepted!", "[INFO] The new image is permanent."):
+            self.assertIn("accepted the update", judge_rollback(RETURNED[:index] + [line] + RETURNED[index:])["failure"])
+
+    def test_the_versions_must_be_the_expected_ones(self):
+        last = len(RETURNED) - 1 - RETURNED[::-1].index(START[0])
+        for index, version in ((last, "0.9.4"), (RETURNED.index(NEW), "0.9.3"), (RETURNED.index(START[0], 1), "0.9.4")):
+            lines = RETURNED[:index] + [f"Application version {version}"] + RETURNED[index + 1:]
+            self.assertIn("started instead of", judge_rollback(lines)["failure"])
+
+
 class Port:
     in_waiting = 0
 
@@ -160,8 +211,8 @@ class UpdateTests(unittest.TestCase):
             raw = image[0x2C:0x6C]
             self.assertTrue(signed(utils.encode_dss_signature(*(int.from_bytes(raw[i:i + 32], "big") for i in (0, 32))), new))
 
-            rxci_board.create_rejected_updates(board, logs, "thing", payload, older, logs / "signer.pem", "0.9.3", version,
-                                               "bucket", "role", "prefix", {})
+            rxci_board.create_failing_updates(board, logs, "thing", payload, older, logs / "signer.pem", "0.9.3", version,
+                                              "bucket", "role", "prefix", {})
             values = [dict(zip(command, command[1:])) for command in commands]
             self.assertEqual([True, False, False, False], ["--unsigned" in command for command in commands])
             self.assertEqual(["0.9.3", "0.9.3", "0.9.3", "0.9.2"], [value["--file-version"] for value in values])
@@ -180,7 +231,7 @@ class UpdateTests(unittest.TestCase):
                 for name, job in zip(rxci_board.REJECTED_FOLDERS, statuses):
                     (Path(folder) / name).mkdir()
                     (Path(folder) / name / "ota_job_meta.json").write_text(json.dumps({"aws_iot_job_id": job}), encoding="utf-8")
-                rxci_board.require_failed_jobs(Path(folder), session, "thing")
+                rxci_board.require_failed_jobs(Path(folder), session, "thing", rxci_board.REJECTED_FOLDERS)
         jobs = dict.fromkeys(("one", "two", "three", "four"), "FAILED")
         check(jobs)
         with self.assertRaisesRegex(RuntimeError, "as IN_PROGRESS"):

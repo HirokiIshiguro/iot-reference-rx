@@ -87,6 +87,7 @@ APP_START_MARKERS = [
 ]
 
 ERROR_PATTERNS = [
+    "Restarted by the watchdog",
     "Failed to connect to MQTT broker",
     "Connection to the broker failed, all attempts exhausted",
     "Failed to subscribe to topic",

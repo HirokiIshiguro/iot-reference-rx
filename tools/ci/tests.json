@@ -114,11 +114,13 @@
       "mqtt",
       "ota",
       "fleet",
-      "ota-reject"
+      "ota-reject",
+      "ota-rollback"
     ]
   },
   "partial_features": [
-    "ota-reject"
+    "ota-reject",
+    "ota-rollback"
   ],
   "ids": {
     "sw:tls12:mqtt": "IREF-MQTT-001",
@@ -131,6 +133,7 @@
     "tsip:tls13:ota": "IREF-OTA-004",
     "sw:tls12:ota-reject": "IREF-OTA-013",
     "tsip:tls13:ota-reject": "IREF-OTA-014",
+    "sw:tls12:ota-rollback": "IREF-OTA-015",
     "sw:tls12:fleet": "IREF-FLEET-001",
     "sw:tls13:fleet": "IREF-FLEET-002",
     "tsip:tls12:fleet": "IREF-FLEET-003",
@@ -390,7 +393,10 @@
     "rx65n:sw:tls12:ota-reject",
     "rx65n:tsip:tls13:ota-reject",
     "rx671:sw:tls12:ota-reject",
-    "rx671:tsip:tls13:ota-reject"
+    "rx671:tsip:tls13:ota-reject",
+    "rx72n:sw:tls12:ota-rollback",
+    "rx65n:sw:tls12:ota-rollback",
+    "rx671:sw:tls12:ota-rollback"
   ],
   "smoke": [
     "rx72n:sw:tls12:mqtt",

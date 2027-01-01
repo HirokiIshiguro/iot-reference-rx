@@ -19,6 +19,7 @@
 #include "task.h"
 
 #include "ota_pal.h"
+#include "ota_trial.h"
 #include "MQTTFileDownloader_config.h"
 
 #include "platform.h"
@@ -429,6 +430,18 @@ OtaPalStatus_t otaPal_EraseArea(uint8_t area)
     return (pdTRUE == prvEraseBufferArea()) ? OtaPalSuccess : OtaPalEraseFailed;
 }
 
+OtaPalStatus_t otaPal_CommitImage(void)
+{
+    if ((pdTRUE != prvEnsureFlashResources()) || (pdTRUE != prvWaitForFlashQueueDrained()) || (pdTRUE != prvEraseBufferArea()))
+    {
+        LogError(("otaPal_CommitImage: the previous image could not be erased"));
+        return OtaPalEraseFailed;
+    }
+    OtaTrial_Confirm();
+    LogInfo(("The new image is permanent."));
+    return OtaPalSuccess;
+}
+
 static BaseType_t prvEnsureFlashResources(void)
 {
     e_commonapi_err_t commonApiError = R_Demo_Common_API_Flash_Open();
@@ -552,6 +565,7 @@ static BaseType_t prvEraseBufferArea(void)
     uint32_t numBlocks = RX_OTA_CFG_AREA_SIZE / RX_OTA_CFG_CF_BLK_SIZE;
     uint32_t eraseAddr = RX_OTA_CFG_BUF_AREA_ADDR_L + (RX_OTA_CFG_CF_BLK_SIZE * (numBlocks - 1U));
     flash_err_t flashError;
+    BaseType_t xErased;
 
     LogInfo(("prvEraseBufferArea: enter addr=%08x blocks=%u",
              (unsigned int)eraseAddr,
@@ -573,9 +587,14 @@ static BaseType_t prvEraseBufferArea(void)
     {
         LogInfo(("prvEraseBufferArea: waiting for erase completion callback"));
         xSemaphoreTake(xSemaphoreFlashAccess, portMAX_DELAY);
+        xErased = (DATA_FLASH_UPDATE_STATE_ERROR != update_data_flash_control_block.status) ? pdTRUE : pdFALSE;
         LogInfo(("prvEraseBufferArea: erase completion callback observed"));
         xSemaphoreGive(xSemaphoreFlashAccess);
-        return pdTRUE;
+        if (pdTRUE != xErased)
+        {
+            LogError(("prvEraseBufferArea: the flash reported an erase error"));
+        }
+        return xErased;
     }
 
     xSemaphoreGive(xSemaphoreFlashAccess);

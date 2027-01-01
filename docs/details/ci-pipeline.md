@@ -1,8 +1,8 @@
 # CI/CD 運用
 
-この repo の CI は、3 種類の基板（RX72N・RX65N・RX671）に実際にファームウェアを書き込み、AWS IoT Core へつないで 42 通りの試験を自動で行います。
+この repo の CI は、3 種類の基板（RX72N・RX65N・RX671）に実際にファームウェアを書き込み、AWS IoT Core へつないで 45 通りの試験を自動で行います。
 
-- 試験は 42 通りです。基板 3 種 × TLS の実装 2 種（software と TSIP）× TLS 1.2 / 1.3 × 機能 3 種（MQTT・OTA・Fleet Provisioning）の 36 通りと、OTA で不正な署名の更新を拒否する 6 通り（基板 3 種 × TLS の実装 2 種）です。
+- 試験は 45 通りです。基板 3 種 × TLS の実装 2 種（software と TSIP）× TLS 1.2 / 1.3 × 機能 3 種（MQTT・OTA・Fleet Provisioning）の 36 通りと、OTA で不正な署名の更新を拒否する 6 通り、OTA で正しく動かない新しい版から元の版に戻る 3 通り（基板 3 種 × TLS の実装 2 種）です。
 - pipeline を手動で起動する時に、変数で実行する試験を選びます。何も選ばなければ、CI のスクリプトの単体試験だけが動きます。基板は使いません。
 - 全体は親 pipeline と子 pipeline の 2 段です。親が子の定義を作って起動し、子がビルド、基板の試験、通信速度の測定、後処理を行います。
 - 基板は 1 枚ずつ専用に使います。同じ基板の試験は同時に 1 本しか動きません。
@@ -44,7 +44,7 @@ flowchart LR
 
 ## 試験の一覧
 
-試験の名前は `<基板>:<backend>:<tls>:<feature>` の形です。例は `rx72n:sw:tls12:mqtt` です。42 試験の番号・名前・確かめる事・合否の基準は、[試験仕様](../test-specification.md)にあります。
+試験の名前は `<基板>:<backend>:<tls>:<feature>` の形です。例は `rx72n:sw:tls12:mqtt` です。45 試験の番号・名前・確かめる事・合否の基準は、[試験仕様](../test-specification.md)にあります。
 
 - 一覧の正本は [`tools/ci/tests.json`](../../tools/ci/tests.json) で、`python3 tools/ci/rxci.py list` で番号と名前を確かめられます。
 - `PROFILE=smoke` で実行するのは、各基板の `sw:tls12:mqtt` の 3 試験です（`tests.json` の `smoke`）。
@@ -59,7 +59,7 @@ flowchart LR
 | `BOARD` | `all` | `all` / `rx72n` / `rx65n` / `rx671` | 試験する基板（`PROFILE=benchmark` では、ベンチマークを実行する基板） |
 | `BACKEND` | `all` | `all` / `sw` / `tsip` | TLS の実装 |
 | `TLS` | `all` | `all` / `tls12` / `tls13` | TLS の版 |
-| `FEATURE` | `all` | `all` / `mqtt` / `ota` / `fleet` / `ota-reject` | 試験の種類 |
+| `FEATURE` | `all` | `all` / `mqtt` / `ota` / `fleet` / `ota-reject` / `ota-rollback` | 試験の種類 |
 | `REPEAT` | `1` | `1` / `2` / `3` / `5` / `10` | 選んだ各試験を何回実行するか。1 回ごとに 1 job |
 | `REBUILD` | `false` | `false` / `true` | `true`: すべてのファームウェアを作り直す。`false`: 入力が同じ build を再利用する |
 | `BENCHMARK` | `true` | `true` / `false` | `true`: `PROFILE=full` で、選んだ基板の速度のベンチマークも実行する（`BACKEND`・`TLS`・`FEATURE` が `all` で `TEST` が空の時だけ）。`false`: 試験だけ |
@@ -84,8 +84,8 @@ flowchart LR
 | CI のスクリプトの単体試験だけ | `check` | なし | `check` |
 | 基板なしで試験用ファームウェアをビルド | `build` | なし | `check`、試験用 31 種類と互換方式の試作 1 種類の build |
 | 基板で少数の試験 | `smoke` | なし | `check`、build 5 本、基板の 3 試験、`sweep` |
-| 基板ですべての試験 | `full` | なし | `check`、試験用 31 種類のビルド、基板の 42 試験、ベンチマーク用 10 種類のビルドと 72 通りの測定、`sweep` |
-| 基板ですべての試験（ベンチマークなし） | `full` | `BENCHMARK=false` | `check`、全 31 種類の build、基板の 42 試験、`sweep` |
+| 基板ですべての試験 | `full` | なし | `check`、試験用 31 種類のビルド、基板の 45 試験、ベンチマーク用 10 種類のビルドと 72 通りの測定、`sweep` |
+| 基板ですべての試験（ベンチマークなし） | `full` | `BENCHMARK=false` | `check`、全 31 種類の build、基板の 45 試験、`sweep` |
 | ベンチマークだけ | `benchmark` | `BOARD=rx72n` など | `check`、その基板のベンチマーク |
 | 1 つの基板の試験 | `full` | `BOARD=rx671` | `check`、必要な build、その基板の 12 試験、通信速度の測定（`BENCHMARK=false` で省略）、`sweep` |
 | 1 種類の試験を全基板で | `full` | `FEATURE=ota`（`BACKEND`・`TLS` も同様） | `check`、必要な build、条件に合う試験、`sweep` |

@@ -6,7 +6,7 @@ import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
-BOOT_PIN = "89fafafc9be6d8cabd5a8e12e898823ea1ee0088"
+BOOT_PIN = "ebc5f13b1d59c3e68846d4a23f07f37325a55643"
 REQUIRED = {
     "Middleware/FreeRTOS/FreeRTOS-Kernel": (
         "9b777ae5c5b8e9e456065a00294d1e5f5f9facf5", ("include/task.h",)),

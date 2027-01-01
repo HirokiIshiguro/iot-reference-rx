@@ -22,6 +22,8 @@
 /* Only a newer release replaces the running one. An empty board takes its first image over UART. */
 #define RX_BOOTLOADER_REQUIRE_NEWER_RELEASE             (1)
 #define RX_BOOTLOADER_FIRST_INSTALL_OVER_UART           (1)
+/* Keep the previous image until the application erases it (Common/ports/ota_pal/ota_trial.h). */
+#define RX_BOOTLOADER_CONFIRM_UPDATE                    (1)
 
 /* Share the application's whole 8 KiB Data Flash LittleFS/KVS region. */
 #define RX_BOOTLOADER_LITTLEFS_PUBLIC_KEY_FILE          "code_signer_public_key"

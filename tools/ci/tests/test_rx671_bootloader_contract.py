@@ -15,7 +15,7 @@ from tools.ci.check_rx671_bootloader_layout import (
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PROJECT = REPO_ROOT / "Projects" / "boot_loader_rx671_ek" / "e2studio_ccrx"
 SUBMODULE = PROJECT / "lib" / "rx_bootloader"
-SUBMODULE_SHA = "89fafafc9be6d8cabd5a8e12e898823ea1ee0088"
+SUBMODULE_SHA = "ebc5f13b1d59c3e68846d4a23f07f37325a55643"
 
 
 def read(relative: str) -> str:

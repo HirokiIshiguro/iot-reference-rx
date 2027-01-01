@@ -1586,7 +1586,7 @@
         "v4.7.0"
       ]
     },
-    "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule@89fafafc9be6d8cabd5a8e12e898823ea1ee0088": {
+    "gitlab.saffti.jp/oss/experiment/embedded/mcu/renesas/rx/bootloader/submodule@ebc5f13b1d59c3e68846d4a23f07f37325a55643": {
       "children": {
         "tools/qc-evidence": [
           "https://gitlab.saffti.jp/oss/experiment/generic/scripts/python/qc-evidence.git",

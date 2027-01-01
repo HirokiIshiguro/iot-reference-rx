@@ -38,6 +38,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "debug_uart.h"
+#include "ota_trial.h"
 
 #if (BSP_CFG_RTOS_USED == 1)
 
@@ -104,7 +105,7 @@ void vApplicationIdleHook(void)
  *********************************************************************************************************************/
 void vApplicationTickHook(void)
 {
-    /* Implement user-code for user own purpose. */
+    OtaTrial_Tick();
 }
 #endif /* #if vApplicationTickHook == 1 */
 /*-----------------------------------------------------------*/

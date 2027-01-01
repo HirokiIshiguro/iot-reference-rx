@@ -380,4 +380,14 @@ OtaPalStatus_t otaPal_ResetDevice (AfrOtaJobDocumentFields_t * const pFileContex
  *****************************************************************************/
 OtaPalStatus_t otaPal_EraseArea (uint8_t area);
 
+/* Function Name: otaPal_CommitImage */
+/******************************************************************************
+ * @brief Make the running image permanent after an update (ota_trial.h).
+ *
+ * This function erases the previous image, so the boot loader cannot return to it.
+ *
+ * @return OtaPalSuccess, or OtaPalEraseFailed: the image is still on trial. Give it up (OtaTrial_GiveUp).
+ *****************************************************************************/
+OtaPalStatus_t otaPal_CommitImage (void);
+
 #endif /* ifndef OTA_PAL_H_ */
