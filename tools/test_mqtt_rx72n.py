@@ -302,7 +302,7 @@ def main():
                         help="Skip reset and only monitor the current UART stream")
     parser.add_argument("--require-tls-version",
                         help="Require every logged TLS handshake to use exactly this version (and at least one to be logged)")
-    parser.add_argument("--reconnect", action="store_true", help="Require three RX72N PHY/DHCP/MQTT recoveries")
+    parser.add_argument("--reconnect", action="store_true", help="Require four RX72N PHY/DHCP/MQTT recoveries")
     args = parser.parse_args()
     if args.reconnect:
         if args.require_tls_version not in (None, "TLSv1.2"):
@@ -374,7 +374,7 @@ def main():
 
     if args.reconnect:
         if all(results.values()) and tls_ok and "reset command failed" not in errors:
-            print("[PASS] MQTT reconnected and delivered a fresh QoS 1 message after each of three PHY cycles")
+            print("[PASS] MQTT reconnected and delivered a fresh QoS 1 message after each of four PHY cycles")
             return 0
         print("[FAIL] MQTT reconnect evidence incomplete")
         return 1
