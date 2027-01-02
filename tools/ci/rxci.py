@@ -454,8 +454,8 @@ def benchmark_parent_builds(board: str) -> list[str]:
 
 
 def needs_aws_cleanup(test: dict) -> bool:
-    """RX72N and EK-RX671 MQTT use existing credentials and create no AWS resources."""
-    return test["feature"] not in ("mqtt", "reconnect") or test["board"] not in {"rx72n", "rx671"}
+    """The reconnect test of RX72N and EK-RX671, and compat, use existing credentials and change nothing in AWS."""
+    return (test["feature"] != "reconnect" and test.get("backend") != "compat") or test["board"] not in {"rx72n", "rx671"}
 
 
 def child_pipeline(registry: dict, profile: str, pattern: str, repeat: int,

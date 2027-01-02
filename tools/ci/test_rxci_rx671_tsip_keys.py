@@ -169,13 +169,15 @@ class BoardTests(unittest.TestCase):
                 board.reset_mock()
                 board.run.side_effect = lambda command, **kw: order.append(kw.get("label"))
                 board.download.side_effect = lambda *_: order.append("download")
-                with mock.patch.object(rxci_board, "rx671_device", return_value=[]), \
+                with mock.patch.object(rxci_board, "rx671_device", return_value=["--thing-name-env", "PATH", "--certificate", __file__]), \
+                     mock.patch.object(rxci_board, "reconnect_after_server_disconnect",
+                                       side_effect=lambda *_: order.append("server disconnect")), \
                      mock.patch.object(rxci_board, "provision_rx671", side_effect=lambda *_: order.append("provision")), \
                      mock.patch.object(rxci_board, "refuse_unverified_server_rx671",
                                        side_effect=lambda *_: order.append("refuse")):
                     rxci_board.mqtt_rx671(registry, board, test, [Path("bundle")], Path("logs"))
                 self.assertEqual(order, ["erase chip", "provision", "download", "observe Wi-Fi and MQTT on the UART",
-                                         "refuse", "erase chip (it holds credentials)"])
+                                         "server disconnect", "refuse", "erase chip (it holds credentials)"])
                 board.download.assert_called_once_with(Path("bundle") / "baseline.rsu", Path("logs"))
                 observe = board.run.call_args_list[1].args[0]
                 self.assertEqual(observe[observe.index("--mode") + 1], "mqtt")
@@ -410,7 +412,7 @@ class CleanupFailureTests(unittest.TestCase):
                 rxci_board.finish_test(registry, test, logs, lambda: object())
             steps = [Path(str(call.args[0][1])).name for call in run.call_args_list]
             self.assertEqual(steps, ["verify_ota_aws_state.py", "manage_ephemeral_iot_thing.py"])
-            self.assertEqual(rxci_board.ota_cleanup_left(logs), [])
+            self.assertEqual(rxci_board.cleanup_left(logs), [])
 
 
 if __name__ == "__main__":

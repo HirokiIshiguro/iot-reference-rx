@@ -29,6 +29,28 @@ def create_thing(session, name: str, policy: str) -> dict:
     return {"thing": name, "certificate": keys["certificatePem"], "private_key": keys["keyPair"]["PrivateKey"]}
 
 
+def certificate_id(pem: str) -> str:
+    """AWS IoT names a certificate by the SHA-256 of its DER form."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+
+    return x509.load_pem_x509_certificate(pem.encode("ascii")).fingerprint(hashes.SHA256()).hex()
+
+
+def activate_certificate(session, record: Path) -> None:
+    """Undo tools/test_server_disconnect.py, which keeps the record while a certificate is inactive. Safe to call twice."""
+    if not record.is_file():
+        return
+    iot = session.client("iot")
+    certificate = record.read_text(encoding="ascii")
+    try:
+        iot.update_certificate(certificateId=certificate, newStatus="ACTIVE")
+        print(f"aws: activated certificate {certificate[:12]}", flush=True)
+    except iot.exceptions.ResourceNotFoundException:
+        pass
+    record.unlink()
+
+
 def delete_thing(iot, name: str) -> None:
     """Delete a thing, its certificates and their attachments. Missing parts are not an error."""
     missing = iot.exceptions.ResourceNotFoundException
