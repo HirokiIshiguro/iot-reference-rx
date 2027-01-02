@@ -1,4 +1,4 @@
-"""RX72N MQTT reconnect: opt-in build, UART ordering and negative cases."""
+"""MQTT reconnect of RX72N and RX671: opt-in build, UART ordering and negative cases."""
 from pathlib import Path
 import sys
 import unittest
@@ -80,24 +80,25 @@ class ReconnectTests(unittest.TestCase):
 
     def test_exact_job_uses_isolated_application_and_existing_mqtt_recipe(self):
         registry = rxci.load_registry()
-        name = "rx72n:sw:tls12:reconnect"
-        build = "build rx72n/software/reconnect"
-        for profile, tested, built in (("smoke", False, False), ("build", False, True), ("full", True, True)):
-            jobs, _ = rxci.child_pipeline(registry, profile, "", 1)
-            self.assertEqual((tested, built), (name in jobs, build in jobs), profile)
-        jobs, _ = rxci.child_pipeline(registry, "full", "^rx72n:sw:tls12:mqtt$", 1)
-        self.assertNotIn(build, jobs)
-        jobs, summary = rxci.child_pipeline(registry, "full", f"^{name}$", 1)
-        self.assertEqual(summary["tests"], [name])
-        self.assertEqual([need["job"] for need in jobs[name]["needs"]], ["build rx72n/common", build])
-        self.assertEqual(jobs[name]["resource_group"], registry["boards"]["rx72n"]["resource_group"])
-        self.assertFalse(jobs[name]["interruptible"])
-        test = next(t for t in registry["tests"] if t["name"] == name)
-        observe = commands_of(test, registry)[-1]
-        self.assertIn("--reconnect", observe)
-        self.assertEqual(observe[observe.index("--require-tls-version") + 1], "TLSv1.2")
-        baseline = next(t for t in registry["tests"] if t["name"] == "rx72n:sw:tls12:mqtt")
-        self.assertNotIn("--reconnect", commands_of(baseline, registry)[-1])
+        for board, build, needs in (
+                ("rx72n", "build rx72n/software/reconnect", ["build rx72n/common", "build rx72n/software/reconnect"]),
+                ("rx671", "build rx671/software-tls12/reconnect", ["build rx671/software-tls12/reconnect"])):
+            name = f"{board}:sw:tls12:reconnect"
+            for profile, tested, built in (("smoke", False, False), ("build", False, True), ("full", True, True)):
+                jobs, _ = rxci.child_pipeline(registry, profile, "", 1)
+                self.assertEqual((tested, built), (name in jobs, build in jobs), (name, profile))
+            jobs, _ = rxci.child_pipeline(registry, "full", f"^{board}:sw:tls12:mqtt$", 1)
+            self.assertNotIn(build, jobs)
+            jobs, summary = rxci.child_pipeline(registry, "full", f"^{name}$", 1)
+            self.assertEqual(summary["tests"], [name])
+            self.assertEqual([need["job"] for need in jobs[name]["needs"]], needs)
+            self.assertEqual(jobs[name]["resource_group"], registry["boards"][board]["resource_group"])
+            self.assertFalse(jobs[name]["interruptible"])
+            test = next(t for t in registry["tests"] if t["name"] == name)
+            observe = next(c for c in commands_of(test, registry) if "--reconnect" in c)
+            self.assertEqual(observe[observe.index("--require-tls-version") + 1], "TLSv1.2")
+            baseline = next(t for t in registry["tests"] if t["name"] == f"{board}:sw:tls12:mqtt")
+            self.assertFalse([c for c in commands_of(baseline, registry) if "--reconnect" in c])
 
     def test_compiler_switch_only_for_test_build(self):
         for variant in ("rx72n/software/reconnect", "rx72n/software/app", "rx72n/tsip-tls12/app",
@@ -108,6 +109,25 @@ class ReconnectTests(unittest.TestCase):
                     mock.patch.object(rxci_build, "application_release", return_value=1):
                 rxci_build.build_from_source(rxci.load_registry(), variant, Path("out"))
                 self.assertEqual("-MqttReconnectTest" in run.call_args_list[0].args[0], variant.endswith("/reconnect"))
+
+    def test_compiler_switch_of_rx671(self):
+        for kind in ("reconnect", "ota"):
+            with self.subTest(kind=kind), mock.patch.object(rxci_build, "workspace"), \
+                    mock.patch.object(rxci_build, "cleanup"), mock.patch.object(rxci_build, "publish") as publish, \
+                    mock.patch.object(rxci_build, "build_rx671_bootloader"), mock.patch.object(rxci_build, "keep_logs"), \
+                    mock.patch.object(rxci_build, "run") as run, mock.patch.object(rxci_build, "ROOT", Path("dummy")):
+                rxci_build.build_from_source(rxci.load_registry(), f"rx671/software-tls12/{kind}", Path("out"))
+                self.assertEqual("--reconnect-test" in run.call_args_list[0].args[0], kind == "reconnect")
+                self.assertEqual("candidate.ota.bin" in publish.call_args.args[1], kind == "ota")
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import build_rx671_ota_images as images
+        root = Path(__file__).resolve().parents[2]
+        cproject = (root / "Projects/aws_wifi_rx671_ek/e2studio_ccrx/.cproject").read_text(encoding="utf-8")
+        self.assertNotIn("RXCI_RECONNECT", cproject)
+        version = images.parse_version("0.1.0")
+        self.assertNotIn("RXCI_RECONNECT", images.make_ota_cproject(cproject, version))
+        self.assertIn("-define=RXCI_RECONNECT=1", images.make_ota_cproject(cproject, version, "TLSv1.2", True))
+
 
 class FirmwareTests(unittest.TestCase):
     def test_phy_restore_and_exact_loopback(self):
@@ -165,7 +185,7 @@ static int xApplicationGetRandomNumber(uint32_t *n){*n=0x1234;return 1;}
 static unsigned lease,leases;
 /* Without a reply the lease of 120 s ends. With a reply there is a new network. */
 static int lost(void);
-static unsigned ulEthernetNetworkId(void){return lost() ? 0 : generation+1;}
+static unsigned ulFreeRTOSNetworkId(void){return lost() ? 0 : generation+1;}
 static int xGetMQTTAgentConnectionInfo(MQTTAgentConnectionInfo_t *c){
     if(lost())return pdFAIL;
     c->ulConnectionGeneration=generation;return pdPASS;
@@ -175,7 +195,7 @@ typedef struct { TickType_t xLeaseStart; } DHCPData_t;
 typedef struct { DHCPData_t xDHCPData; } NetworkEndPoint_t;
 static NetworkEndPoint_t endpoint;
 static NetworkEndPoint_t *FreeRTOS_FirstEndPoint(void *i){(void)i;return &endpoint;}
-#include "Demos/SimplePubSub/rx72n_reconnect.inc"
+#include "Demos/SimplePubSub/reconnect_test.inc"
 static int lost(void){
     if(tick-lease>=120000){
         if(xRxciDhcpStopped)return 1;
@@ -205,4 +225,4 @@ int main(void){
     return 0;
 }
 """,headers={name: "" for name in ("FreeRTOS_IP.h","FreeRTOS_Routing.h","platform.h","r_ether_rx_if.h",
-                                      "onchip_rx_ether/freertos_ip_hook.h")})
+                                      "freertos_network_id.h")})

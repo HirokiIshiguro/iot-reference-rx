@@ -136,7 +136,7 @@ static uint8_t ucMACAddress[6]; //XXX
 /* Define the network addressing.  These parameters will be used if either
 ipconfigUDE_DHCP is 0 or if ipconfigUSE_DHCP is 1 but DHCP auto configuration
 failed. */
-#ifdef RXCI_RX72N_RECONNECT
+#ifdef RXCI_RECONNECT
 /* An address that is not in the network of the test bench (RFC 5737). */
 static const uint8_t ucIPAddress[4] = { 192, 0, 2, 114 };
 #else
@@ -346,7 +346,7 @@ void main_task(void *pvParameters)
             }
         }
 
-#ifdef RXCI_RX72N_RECONNECT
+#ifdef RXCI_RECONNECT
         configPRINTF(("RX263 START\n"));
 #endif
         FreeRTOS_IPInit(ucIPAddress,
@@ -387,7 +387,7 @@ void main_task(void *pvParameters)
                 vStartMQTTAgent (appmainMQTT_AGENT_TASK_STACK_SIZE, appmainMQTT_AGENT_TASK_PRIORITY);
 
                 /* Only the primary agent may supply TLS handshake evidence. */
-                #if defined(ENABLE_MULTI_TLS_DEMO) && (ENABLE_MULTI_TLS_DEMO == 1) && !defined(RXCI_RX72N_RECONNECT)
+                #if defined(ENABLE_MULTI_TLS_DEMO) && (ENABLE_MULTI_TLS_DEMO == 1) && !defined(RXCI_RECONNECT)
                     vStartMultiTlsDemo();
                     prvDisplayWrite("Multi TLS demo start\r\n");
                 #endif

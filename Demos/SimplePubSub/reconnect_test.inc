@@ -1,14 +1,19 @@
-/* Compiled only in the dedicated RX72N software TLS 1.2 test image. */
+/* Compiled only in the test images that define RXCI_RECONNECT. */
 #include "FreeRTOS_IP.h"
 #include "FreeRTOS_Routing.h"
-#include "onchip_rx_ether/freertos_ip_hook.h"
+#include "freertos_network_id.h"
+#include "platform.h"
+#if defined(BSP_MCU_RX671)
+#include "rx671_link_cycle.h"
+#else
 #include "rx72n_link_cycle.h"
+#endif
 
 static char cExpectedTopic[mqttexampleOUTPUT_TOPIC_BUFFER_LENGTH];
 static char cExpectedPayload[mqttexampleSTRING_BUFFER_LENGTH];
 static volatile BaseType_t xLoopbackReceived;
-/* See FreeRTOSIPConfig.h. */
-volatile BaseType_t xRxciDhcpStopped;
+/* See rxci_reconnect_dhcp.h. */
+volatile BaseType_t xRxciDhcpStopped = pdTRUE;
 
 static void prvMatchLoopback(const MQTTPublishInfo_t *msg)
 {
@@ -33,7 +38,7 @@ static BaseType_t prvExchange(char *topic, size_t length, uint32_t run, unsigned
     TickType_t start = xTaskGetTickCount();
     int size;
 
-    while (ulEthernetNetworkId() != network ||
+    while (ulFreeRTOSNetworkId() != network ||
            xGetMQTTAgentConnectionInfo(&connection) != pdPASS ||
            connection.ulConnectionGeneration != generation)
     {
@@ -60,7 +65,7 @@ static BaseType_t prvExchange(char *topic, size_t length, uint32_t run, unsigned
         if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(15000U)) return pdFAIL;
         vTaskDelay(pdMS_TO_TICKS(50U));
     }
-    if (ulEthernetNetworkId() != network ||
+    if (ulFreeRTOSNetworkId() != network ||
         xGetMQTTAgentConnectionInfo(&connection) != pdPASS ||
         connection.ulConnectionGeneration != generation) return pdFAIL;
     configPRINTF(("RX263 RX %s\n", payload));
@@ -93,8 +98,8 @@ static BaseType_t prvRunReconnectTest(char *topic, size_t length)
 
     for (cycle = 0; cycle <= 4; cycle++)
     {
-        /* The last cycle is as short as moving the cable to another LAN. */
-        if (cycle && prvCycleLink(cycle, cycle == 4 ? 3000U : 20100U) != pdPASS) return pdFAIL;
+        /* The last cycle is short, like moving the cable to another LAN. */
+        if (cycle && prvCycleLink(cycle, cycle == 4 ? 3000U : rxciHOLD_MS(cycle)) != pdPASS) return pdFAIL;
         if (prvExchange(topic, length, run, cycle, cycle + 2, cycle + 1) != pdPASS) return pdFAIL;
     }
 
@@ -106,7 +111,7 @@ static BaseType_t prvRunReconnectTest(char *topic, size_t length)
 
     /* The lease ends. Start the DHCP server when the connection is closed. */
     start = xTaskGetTickCount();
-    while (ulEthernetNetworkId() == 6 || xGetMQTTAgentConnectionInfo(&connection) == pdPASS)
+    while (ulFreeRTOSNetworkId() == 6 || xGetMQTTAgentConnectionInfo(&connection) == pdPASS)
     {
         if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(30000U)) return pdFAIL;
         vTaskDelay(pdMS_TO_TICKS(50U));

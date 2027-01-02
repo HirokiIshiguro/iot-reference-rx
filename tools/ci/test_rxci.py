@@ -462,7 +462,7 @@ class BoardRfpLimitTests(unittest.TestCase):
         module = self.board_module()
         registry = rxci.load_registry()
         board = module.Board(registry, "rx671")
-        test = {"backend": "sw", "tls": "tls13"}
+        test = {"backend": "sw", "tls": "tls13", "feature": "mqtt"}
         with tempfile.TemporaryDirectory() as folder, \
                 patch.object(module, "rx671_device", return_value=[]), patch.object(module, "provision_rx671"), \
                 patch.object(module, "refuse_unverified_server_rx671"), patch.object(module.Board, "download"), \

@@ -420,14 +420,14 @@ static void prvUnsubscribeCommandCallback(MQTTAgentCommandContext_t *pxCommandCo
  *                MQTTPublishInfo_t * pxPublishInfo - deserialized publish information.
  * Return Value : void
  *********************************************************************************************************************/
-#ifdef RXCI_RX72N_RECONNECT
-#include "rx72n_reconnect.inc"
+#ifdef RXCI_RECONNECT
+#include "reconnect_test.inc"
 #endif
 
 static void prvIncomingPublishCallback(void *pvIncomingPublishCallbackContext,
                                        MQTTPublishInfo_t *pxPublishInfo)
 {
-#ifdef RXCI_RX72N_RECONNECT
+#ifdef RXCI_RECONNECT
     (void)pvIncomingPublishCallbackContext;
     prvMatchLoopback(pxPublishInfo);
 #else
@@ -722,7 +722,7 @@ void vSimpleSubscribePublishTask(void *pvParameters)
 {
     uint32_t ulTaskNumber = (uint32_t)pvParameters;
     MQTTQoS_t xQoS;
-#ifndef RXCI_RX72N_RECONNECT
+#ifndef RXCI_RECONNECT
     TickType_t xTicksToDelay;
     char cPayloadBuf[mqttexampleSTRING_BUFFER_LENGTH];
 #endif
@@ -731,7 +731,7 @@ void vSimpleSubscribePublishTask(void *pvParameters)
     char *sThingName = NULL;
     size_t xInTopicLength = 0UL;
     size_t xOutTopicLength = 0UL;
-#ifndef RXCI_RX72N_RECONNECT
+#ifndef RXCI_RECONNECT
     size_t xPayloadLength = 0UL;
     uint32_t ulPublishCount = 0U;
     uint32_t ulSuccessCount = 0U;
@@ -827,7 +827,7 @@ void vSimpleSubscribePublishTask(void *pvParameters)
         /*  Assert if the topic buffer is enough to hold the required topic. */
         configASSERT(xOutTopicLength <= mqttexampleOUTPUT_TOPIC_BUFFER_LENGTH);
 
-#ifdef RXCI_RX72N_RECONNECT
+#ifdef RXCI_RECONNECT
         configPRINTF(("RX263 SUB\n"));
         if (prvRunReconnectTest(cOutTopicBuf, xOutTopicLength) == pdPASS)
         {
@@ -936,7 +936,7 @@ BaseType_t xStartSimplePubSubTasks(uint32_t ulNumPubsubTasks,
 
     for (ulTaskNum = 0; ulTaskNum < ulNumPubsubTasks; ulTaskNum++)
     {
-#ifdef RXCI_RX72N_RECONNECT
+#ifdef RXCI_RECONNECT
         if (ulTaskNum != 1U) continue; /* Only the existing QoS 1 loopback topic. */
 #endif
         xResult = xTaskCreate(vSimpleSubscribePublishTask,

@@ -76,29 +76,10 @@ out the application messages. */
 /* Repeat an unanswered DHCP message after 1 s, 2 s, 4 s, ... (default: from 5 s). */
 #define dhcpINITIAL_DHCP_TX_PERIOD    pdMS_TO_TICKS( 1000U )
 
-#ifdef RXCI_RX72N_RECONNECT
-    /* The test acts as if the DHCP server were stopped: the replies are ignored,
-     * because the transaction ID changes after each message. It starts like this. */
-    extern volatile BaseType_t xRxciDhcpStopped;
-    #define iptraceSENDING_DHCP_DISCOVER()                                                                     \
-    do {                                                                                                       \
-        if( ( xRxciDhcpStopped != pdFALSE ) || ( xTaskGetTickCount() < pdMS_TO_TICKS( 60000U ) ) )             \
-        {                                                                                                      \
-            pxEndPoint->xDHCPData.ulTransactionId++;                                                           \
-        }                                                                                                      \
-    } while( 0 )
-    #define iptraceSENDING_DHCP_REQUEST()    iptraceSENDING_DHCP_DISCOVER()
-
-    /* A lease of 120 s that is renewed after 60 s, whatever the server offers. */
-    #define iptraceDHCP_SUCCEEDED( address )                                                                   \
-    do {                                                                                                       \
-        pxEndPoint->xDHCPData.ulServerLeaseTime = 120U;                                                    \
-        pxEndPoint->xDHCPData.ulLeaseTime = pdMS_TO_TICKS( 60000U );                                           \
-        if( pxEndPoint->bits.bEndPointUp == pdFALSE_UNSIGNED )                                                 \
-        {                                                                                                      \
-            configPRINTF( ( "RX263 DHCP\n" ) );                                                                \
-        }                                                                                                      \
-    } while( 0 )
+#ifdef RXCI_RECONNECT
+    #include "rxci_reconnect_dhcp.h"
+    #define iptraceDHCP_SUCCEEDED( address )    rxciDHCP_SUCCEEDED()
+    #define iptraceDHCP_REQUESTS_FAILED_USING_DEFAULT_IP_ADDRESS( address )    rxciDHCP_DEFAULT_ADDRESS()
 #endif
 
 /* Define the number of entries in the ARP cache table. */

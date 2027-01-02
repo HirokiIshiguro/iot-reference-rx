@@ -429,6 +429,15 @@ BaseType_t xGetPhyLinkStatus(NetworkInterface_t * px_interface)
     return (0U != g_whd_network_link_up) ? pdTRUE : pdFALSE;
 }
 
+void whd_port_network_down(void)
+{
+    /* The IP task then calls whd_freertos_network_initialise() every 3 s until the module is joined. */
+    if (NULL != g_whd_network_interface)
+    {
+        FreeRTOS_NetworkDown(g_whd_network_interface);
+    }
+}
+
 NetworkInterface_t * pxFillInterfaceDescriptor(BaseType_t x_emac_index, NetworkInterface_t * px_interface)
 {
     (void)x_emac_index;

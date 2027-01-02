@@ -913,5 +913,36 @@ void KVStore_vClearCachedValue( KVStoreKey_t xKey )
 	gKeyValueStore.table[ xKey ].xChangePending = pdFALSE;
 	memset( gKeyValueStore.table[ xKey ].key, 0, sizeof(gKeyValueStore.table[ xKey ].key) );
 }
+
+/*
+ * @brief Read a value from the Data Flash, and keep no copy in the cache.
+ * @param[in] xKey Key to lookup
+ * @param[out] pvBuffer Buffer for the value
+ * @param[in] xBufferSize buffer size
+ * @return length of the value, or 0 if it is not stored, cannot be read or is too long.
+ */
+size_t KVStore_xReadStoredValue( KVStoreKey_t xKey, void * pvBuffer, size_t xBufferSize )
+{
+	lfs_file_t file;
+	lfs_ssize_t xLength;
+
+	configASSERT( xKey < KVS_NUM_KEYS );
+	configASSERT( pvBuffer != NULL );
+
+	if( LfsCommon_FileOpen( LfsCommon_GetLfs(), &file, keys[ xKey ], LFS_O_RDONLY ) != LFS_ERR_OK )
+	{
+		return 0;
+	}
+
+	xLength = LfsCommon_FileSize( LfsCommon_GetLfs(), &file );
+	if( ( xLength > 0 ) && ( ( size_t ) xLength <= xBufferSize ) &&
+	    ( LfsCommon_FileRead( LfsCommon_GetLfs(), &file, pvBuffer, ( lfs_size_t ) xLength ) != xLength ) )
+	{
+		xLength = 0;
+	}
+	( void ) LfsCommon_FileClose( LfsCommon_GetLfs(), &file );
+
+	return ( ( xLength > 0 ) && ( ( size_t ) xLength <= xBufferSize ) ) ? ( size_t ) xLength : 0U;
+}
 #endif
 

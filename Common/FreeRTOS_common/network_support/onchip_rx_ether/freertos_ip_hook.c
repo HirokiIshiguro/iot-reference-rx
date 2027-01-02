@@ -21,12 +21,12 @@
 
 #if (ipconfigSUPPORT_NETWORK_DOWN_EVENT != 0)
 #include "FreeRTOS_DNS_Cache.h"
-#include "freertos_ip_hook.h"
+#include "freertos_network_id.h"
 
 /* Only the IP task writes this aligned 32-bit value on RX. */
 static volatile uint32_t ulNetworkId;
 
-uint32_t ulEthernetNetworkId(void)
+uint32_t ulFreeRTOSNetworkId(void)
 {
     return ulNetworkId;
 }
@@ -53,7 +53,7 @@ void vApplicationIPNetworkEventHook(eIPCallbackEvent_t eNetworkEvent)
     /* Initialisation and every failed retry can also invoke the down hook. */
     if ((eNetworkDown == eNetworkEvent) && (ulNetworkId != 0U))
     {
-#ifdef RXCI_RX72N_RECONNECT
+#ifdef RXCI_RECONNECT
         configPRINTF(("RX263 DOWN %lu\n", (unsigned long)ulNetworkId));
 #endif
         ulNetworkId = 0U;
@@ -70,7 +70,7 @@ void vApplicationIPNetworkEventHook(eIPCallbackEvent_t eNetworkEvent)
         if (ulNetworkId == 0U)
         {
             ulNetworkId = ulNextId++;
-#ifdef RXCI_RX72N_RECONNECT
+#ifdef RXCI_RECONNECT
             configPRINTF(("RX263 UP %lu\n", (unsigned long)ulNetworkId));
 #endif
             if (ulNextId == 0U)

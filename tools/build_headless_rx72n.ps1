@@ -146,7 +146,7 @@ try {
         $xml = [IO.File]::ReadAllText($file)
         $anchor = '<listOptionValue builtIn="false" value="CONFIG_FREERTOS_ASSERT_FAIL_ABORT"/>'
         if ([regex]::Matches($xml, [regex]::Escape($anchor)).Count -ne 1) { throw "Missing or ambiguous compiler defines" }
-        $define = '<listOptionValue builtIn="false" value="RXCI_RX72N_RECONNECT=1"/>'
+        $define = '<listOptionValue builtIn="false" value="RXCI_RECONNECT=1"/>'
         [IO.File]::WriteAllText($file, $xml.Replace($anchor, $anchor + $define), [Text.UTF8Encoding]::new($false))
     }
     if ($useTsipTls13ZeroRttConfig) {

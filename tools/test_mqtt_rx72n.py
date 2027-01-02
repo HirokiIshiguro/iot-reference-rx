@@ -79,6 +79,7 @@ BOOT_MARKERS = [
 ]
 
 APP_START_MARKERS = [
+    "=== aws_wifi_rx671_ek boot ===",
     "FreeRTOS command server.",
     "Press CLI and enter to switch to CLI mode",
     "IP Address:",
@@ -374,7 +375,7 @@ def main():
 
     if args.reconnect:
         if all(results.values()) and tls_ok and "reset command failed" not in errors:
-            print("[PASS] MQTT reconnected and delivered a fresh QoS 1 message after each of four PHY cycles and two stops of DHCP")
+            print("[PASS] MQTT reconnected and delivered a fresh QoS 1 message after each of four link cycles and two stops of DHCP")
             return 0
         print("[FAIL] MQTT reconnect evidence incomplete")
         return 1

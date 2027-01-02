@@ -164,7 +164,7 @@ class BoardTests(unittest.TestCase):
         board = fake_board(registry)
         for backend in ("sw", "tsip"):
             with self.subTest(backend=backend):
-                test = {"backend": backend, "tls": "tls12", "name": f"rx671:{backend}:tls12:mqtt"}
+                test = {"backend": backend, "tls": "tls12", "feature": "mqtt", "name": f"rx671:{backend}:tls12:mqtt"}
                 order = []
                 board.reset_mock()
                 board.run.side_effect = lambda command, **kw: order.append(kw.get("label"))
@@ -235,7 +235,7 @@ class BoardTests(unittest.TestCase):
         rxci_board = board_module()
         registry = rxci.load_registry()
         board = fake_board(registry)
-        test = {"backend": "tsip", "tls": "tls13", "name": "rx671:tsip:tls13:mqtt"}
+        test = {"backend": "tsip", "tls": "tls13", "feature": "mqtt", "name": "rx671:tsip:tls13:mqtt"}
         labels = []
 
         def run(command, **kw):

@@ -227,5 +227,6 @@ BaseType_t KVStore_xCommitChanges( void );
 size_t prvGetCacheEntryLength( KVStoreKey_t xKey );
 #if RX671_WIFI_CREDENTIAL_KVS_ENABLE == 1
 void KVStore_vClearCachedValue( KVStoreKey_t xKey );
+size_t KVStore_xReadStoredValue( KVStoreKey_t xKey, void * pvBuffer, size_t xBufferSize );
 #endif
 #endif /* APPLICATION_CODE_STORE_H_ */
