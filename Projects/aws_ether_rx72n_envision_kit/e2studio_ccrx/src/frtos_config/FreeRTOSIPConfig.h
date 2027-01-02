@@ -69,8 +69,36 @@ out the application messages. */
  * cable to another LAN takes longer than this, so the link loss is detected. */
 #define ipconfigPHY_LS_HIGH_CHECK_TIME_MS    1000
 
+/* When no DHCP server replies, the default IP address of FreeRTOSConfig.h is
+ * used. Look for a server again every 60 s, e.g. a router that starts later. */
+#define ipconfigDHCP_RETRY_PERIOD_MS    60000
+
+/* Repeat an unanswered DHCP message after 1 s, 2 s, 4 s, ... (default: from 5 s). */
+#define dhcpINITIAL_DHCP_TX_PERIOD    pdMS_TO_TICKS( 1000U )
+
 #ifdef RXCI_RX72N_RECONNECT
-    #define iptraceDHCP_SUCCEEDED( address )    configPRINTF( ( "RX263 DHCP\n" ) )
+    /* The test acts as if the DHCP server were stopped: the replies are ignored,
+     * because the transaction ID changes after each message. It starts like this. */
+    extern volatile BaseType_t xRxciDhcpStopped;
+    #define iptraceSENDING_DHCP_DISCOVER()                                                                     \
+    do {                                                                                                       \
+        if( ( xRxciDhcpStopped != pdFALSE ) || ( xTaskGetTickCount() < pdMS_TO_TICKS( 60000U ) ) )             \
+        {                                                                                                      \
+            pxEndPoint->xDHCPData.ulTransactionId++;                                                           \
+        }                                                                                                      \
+    } while( 0 )
+    #define iptraceSENDING_DHCP_REQUEST()    iptraceSENDING_DHCP_DISCOVER()
+
+    /* A lease of 120 s that is renewed after 60 s, whatever the server offers. */
+    #define iptraceDHCP_SUCCEEDED( address )                                                                   \
+    do {                                                                                                       \
+        pxEndPoint->xDHCPData.ulServerLeaseTime = 120U;                                                    \
+        pxEndPoint->xDHCPData.ulLeaseTime = pdMS_TO_TICKS( 60000U );                                           \
+        if( pxEndPoint->bits.bEndPointUp == pdFALSE_UNSIGNED )                                                 \
+        {                                                                                                      \
+            configPRINTF( ( "RX263 DHCP\n" ) );                                                                \
+        }                                                                                                      \
+    } while( 0 )
 #endif
 
 /* Define the number of entries in the ARP cache table. */

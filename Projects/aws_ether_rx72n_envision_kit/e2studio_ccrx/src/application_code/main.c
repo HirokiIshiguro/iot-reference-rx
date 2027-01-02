@@ -136,6 +136,10 @@ static uint8_t ucMACAddress[6]; //XXX
 /* Define the network addressing.  These parameters will be used if either
 ipconfigUDE_DHCP is 0 or if ipconfigUSE_DHCP is 1 but DHCP auto configuration
 failed. */
+#ifdef RXCI_RX72N_RECONNECT
+/* An address that is not in the network of the test bench (RFC 5737). */
+static const uint8_t ucIPAddress[4] = { 192, 0, 2, 114 };
+#else
 static const uint8_t ucIPAddress[4] =
 {
     configIP_ADDR0,
@@ -143,6 +147,7 @@ static const uint8_t ucIPAddress[4] =
     configIP_ADDR2,
     configIP_ADDR3
 };
+#endif
 static const uint8_t ucNetMask[4] =
 {
     configNET_MASK0,

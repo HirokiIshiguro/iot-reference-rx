@@ -4,16 +4,19 @@ import re
 
 class ReconnectTrace:
     def __init__(self):
-        self.expected = ["START"]
+        # No DHCP reply after the start: the default IP address, and later a lease.
+        self.expected = ["START", "UP 1", "DOWN 1"]
         for cycle in range(5):
             if cycle:
-                self.expected += [f"HOLD {cycle}", f"DOWN {cycle}", f"DISCONNECTED {cycle}",
+                self.expected += [f"HOLD {cycle}", f"DOWN {cycle + 1}", f"DISCONNECTED {cycle}",
                                   f"RESTORE {cycle}"]
-            self.expected += ["DHCP", f"UP {cycle + 1}", "TLSv1.2", f"MQTT {cycle + 1}"]
+            self.expected += ["DHCP", f"UP {cycle + 2}", "TLSv1.2", f"MQTT {cycle + 1}"]
             if cycle == 0:
                 self.expected.append("SUB")
             self.expected += [f"{kind} {cycle}" for kind in ("PUB", "ACK", "RX")]
-        self.expected.append("PASS")
+        # No DHCP reply to the renewals: the lease is used until it ends.
+        self.expected += ["STOP", "PUB 5", "ACK 5", "RX 5", "DOWN 6", "DISCONNECTED 5",
+                          "DHCP", "UP 7", "TLSv1.2", "MQTT 6", "PUB 6", "ACK 6", "RX 6", "PASS"]
         self.index = 0
         self.nonce = None
         self.error = None
@@ -37,7 +40,7 @@ class ReconnectTrace:
         if not tls and not marker:
             return
         actual = tls[1] if tls else marker[1]
-        payload = re.fullmatch(r"(PUB|ACK|RX) RX263-([0-9a-fA-F]{8})-([0-4])", actual)
+        payload = re.fullmatch(r"(PUB|ACK|RX) RX263-([0-9a-fA-F]{8})-([0-6])", actual)
         if payload:
             if self.nonce is None and actual.startswith("PUB "):
                 self.nonce = payload[2]
@@ -45,6 +48,9 @@ class ReconnectTrace:
                 self.error = "Mismatched reconnect payload"
                 return
             actual = f"{payload[1]} {payload[3]}"
+        if actual == "TLSv1.2" and self.waiting_for == "MQTT 1":
+            # The IP address changed while the agent was looking up the server, so it connects again.
+            return
         if actual != self.waiting_for:
             self.error = f"Expected {self.waiting_for}, got {actual}"
         else:

@@ -69,6 +69,13 @@ out the application messages. */
  * cable to another LAN takes longer than this, so the link loss is detected. */
 #define ipconfigPHY_LS_HIGH_CHECK_TIME_MS    1000
 
+/* When no DHCP server replies, the default IP address of FreeRTOSConfig.h is
+ * used. Look for a server again every 60 s, e.g. a router that starts later. */
+#define ipconfigDHCP_RETRY_PERIOD_MS    60000
+
+/* Repeat an unanswered DHCP message after 1 s, 2 s, 4 s, ... (default: from 5 s). */
+#define dhcpINITIAL_DHCP_TX_PERIOD    pdMS_TO_TICKS( 1000U )
+
 /* Define the number of entries in the ARP cache table. */
 #define ipconfigARP_CACHE_ENTRIES    6
 
