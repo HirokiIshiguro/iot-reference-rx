@@ -172,6 +172,20 @@ e_cellular_err_t SocketErrorHook( e_cellular_err_t error, bool force_reset )
 }
 #endif
 
+#ifdef RXCI_RECONNECT
+/* The network is also away at the start, as after a power failure. */
+static volatile bool test_network_away = true;
+
+bool RCellular_TestNetwork(bool present)
+{
+    extern e_cellular_err_t cellular_disconnect(st_cellular_ctrl_t * const p_ctrl);
+
+    test_network_away = !present;
+    /* Not R_CELLULAR_Disconnect(): that closes the sockets in order. Only the radio stops, as when the network is lost. */
+    return present || (CELLULAR_SUCCESS == cellular_disconnect(&cellular_ctrl));
+}
+#endif
+
 /* This function helps cellular module connect to AP */
 bool Connect2AP( void )
 {
@@ -180,6 +194,13 @@ bool Connect2AP( void )
     st_cellular_ap_cfg_t ap_cfg = { 0 };
     st_cellular_ap_cfg_t * p_ap_cfg = &ap_cfg;
 
+#ifdef RXCI_RECONNECT
+    if (test_network_away)
+    {
+        LogInfo(("The test keeps the network away.\r\n"));
+        return false;
+    }
+#endif
     if (cellular_ctrl.system_state == CELLULAR_SYSTEM_CONNECT) { return true; }
 
     if (runtime_ap_config_valid)

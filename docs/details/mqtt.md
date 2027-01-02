@@ -16,10 +16,11 @@
 | 6 | AWS IoT から届いた publish を受け取る | 全基板 |
 | 7 | 本物と確認できないサーバ（証明書の名前が違う、ルート CA が違う）への接続を中止する | 全基板 |
 | 8 | TSIP の構成では、TLS の秘密鍵を平文で基板へ送らない。TSIP 用に包んだ鍵を、基板の固定の証明書と組で送る | 全基板の TSIP |
-| 9 | 通信路（Ethernet のリンク、Wi-Fi のアクセスポイントとの接続）が切れて戻った時は、DHCP で IP アドレスを取り直し、AWS IoT Core に接続し直す | RX72N、RX671 |
+| 9 | 通信路（Ethernet のリンク、Wi-Fi のアクセスポイントとの接続、携帯網への接続）が切れて戻った時は、IP アドレスを取り直し、AWS IoT Core に接続し直す | 全基板 |
 | 10 | DHCP サーバの応答が無い時は、固定の IP アドレスを使いながら、応答があるまで DHCP を試す。応答があれば、そのアドレスに切り替えて接続し直す | RX72N、RX671 |
 | 11 | DHCP のリースを更新できない時は、期限まで今の IP アドレスを使い、更新を繰り返す | RX72N、RX671 |
-| 12 | 起動の時にアクセスポイントに接続できなくても、再起動せずに接続を試し続ける | RX671 |
+| 12 | 起動の時にアクセスポイントか携帯網に接続できなくても、再起動せずに接続を試し続ける | RX671、RX65N |
+| 13 | サーバに切断された時や接続を断られた時は、間隔を延ばしながら接続し直す | 全基板 |
 
 ## 2. 共通の流れ
 
@@ -28,6 +29,8 @@
 3. 通信路を確立する（決まり 1）。
 4. MQTT agent（`CP-10`）が、TLS（`CP-06` か `CP-07`）で AWS IoT Core につなぎ、MQTT の接続をする（決まり 2・3）。
 5. PubSub の demo（`CP-11`）が、購読と publish をし、戻ってきた publish を受け取る（決まり 4〜6）。OTA の demo（`CP-12`）も同じ接続で job の topic を購読する。
+6. 接続が切れると、MQTT agent がすぐに接続し直す。失敗した時は、待ってから次の接続を試す。待ち時間は 0 から上限までの乱数で、上限は 500 ミリ秒から始まり、失敗のたびに 2 倍にして、5 秒まで延ばす。回数の上限は無い（決まり 13。`mqtt_agent_task.c` の `RETRY_BACKOFF_BASE_MS`・`RETRY_MAX_BACKOFF_DELAY_MS`）。再接続の後は、購読もやり直す。
+   サーバが切断を知らせる packet（DISCONNECT）を受け取った時も、接続が切れたと判断する。coreMQTT-Agent はこの packet では切断と判断しないため、`prvMQTTEventCallback()` でエラーにする。
 
 ## 3. 基板ごとの流れ
 
@@ -50,6 +53,9 @@
 - 認証情報: UART の CLI で、Cellular の APN と、接続先・thing の名前・証明書を入れる（[`tools/bg96_bootloader_integration.py`](../../tools/bg96_bootloader_integration.py)）。software は試験ごとの thing と証明書、TSIP は基板に固定の thing と証明書を使い、包んだ鍵を `tsipprov` で送る（決まり 8）。
 - 通信路: `r_cellular` の BG96 対応 fork で、携帯網につなぐ（[RX65N の Cellular](cellular/rx65n-cellular.md)）。
 - MQTT: PubSub の demo は RX72N と同じ。
+- 切断からの回復（決まり 9・12）: サーバへの接続のたびに、携帯網への接続を確かめ、切れていれば接続し直す（`sockets_wrapper.c` の `TCP_Sockets_Connect()`）。起動の時に接続できなかった場合も、MQTT agent が接続を試し続ける。
+- 携帯網がデータの接続（PDP コンテキスト）だけを切ると、モジュールの登録は残るため、ドライバーは接続中と判断する。サーバへの接続が 5 回続けて失敗したら、モジュールを起動し直す（`USER_CONNECT_FAILURE_TRIES`）。
+- MQTT agent は、keep-alive の応答が無いことで切断に気付く。実機の試験では約 50 秒かかった。
 
 ### 3.3 EK-RX671（Type 1YN の Wi-Fi）
 
@@ -76,6 +82,7 @@
 | 5 | `Successfully sent QoS` | 全基板 | PubSub の demo |
 | 6 | `Received incoming publish message Task ` | 全基板 | PubSub の demo |
 | 7 | `Server certificate verify flags=0x00000004:`、`Server certificate verify flags=0x00000008:`、`Failed to RootCA certificate verification` | 全基板 | `transport_mbedtls_pkcs11.c`、`transport_mbedtls_pkcs11_with_tsip.c` |
+| 13 | `Retrying connection in <待ち時間> ms`、`Successfully connected to MQTT broker.` | 全基板 | `Demos/mqtt_agent/mqtt_agent_task.c` |
 
 ## 5. 決まりと試験の対応
 
@@ -89,8 +96,9 @@
 | 6 | `IREF-MQTT-001`〜`004` | 受け取った中身と、送った中身の比較 |
 | 7 | `IREF-MQTT-001`〜`004` | RX65N の TLS 1.3 での、証明書の名前が違うサーバ |
 | 8 | `IREF-MQTT-003`・`004` | CI のスクリプトが平文の鍵を送らない事で守る。基板の側で平文の鍵を拒む事は見ない |
-| 9・12 | `IREF-MQTT-005` | 別の LAN への、実際のケーブルの差し替え。本物のアクセスポイントの停止 |
+| 9・12 | `IREF-MQTT-005` | 別の LAN への、実際のケーブルの差し替え。本物のアクセスポイントの停止と圏外。登録を残したままの PDP コンテキストの切断（モジュールを起動し直す処理は、単体試験で確認する） |
 | 10・11 | `IREF-MQTT-005`、FreeRTOS-Plus-TCP の fork の単体試験 `FreeRTOS_DHCP_DiffConfig` | DHCP サーバの実際の停止。サーバが更新を拒否した時は、単体試験だけで確認する |
+| 13 | `IREF-MQTT-001`〜`004`、単体試験 [`test_rxci_mqtt_disconnect.py`](../../tools/ci/test_rxci_mqtt_disconnect.py) | 再接続の後の購読と送受信は、`IREF-MQTT-005` で確認する |
 
 ## 6. 確かめていない事
 

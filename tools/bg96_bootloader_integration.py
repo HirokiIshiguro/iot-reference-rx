@@ -237,6 +237,11 @@ def env_text(names: tuple[str, ...]) -> tuple[str | None, str | None]:
     return None, None
 
 
+def device_without_private_key() -> tuple[tuple[str | None, str | None], tuple[str | None, str | None]]:
+    """Thing name and certificate that --skip-private-key writes, each with the name of its variable."""
+    return env_text(DYNAMIC_THING_NAME_VARS + THING_NAME_VARS), env_text(CLIENT_CERT_VARS)
+
+
 def normalize_cli_pem(value: str) -> str:
     return value.replace("\r\n", "\n").replace("\r", "\n").strip()
 
@@ -405,17 +410,7 @@ def provision_mqtt_credentials(args: argparse.Namespace, port: serial.Serial) ->
     """Update application credentials without erasing installed boot trust."""
     endpoint, endpoint_var = env_text(ENDPOINT_VARS)
     if args.skip_private_key:
-        dynamic_thing_name, dynamic_thing_name_var = env_text(
-            DYNAMIC_THING_NAME_VARS
-        )
-        if dynamic_thing_name:
-            thing_name, thing_name_var = (
-                dynamic_thing_name,
-                dynamic_thing_name_var,
-            )
-        else:
-            thing_name, thing_name_var = env_text(THING_NAME_VARS)
-        client_cert, cert_var = env_text(CLIENT_CERT_VARS)
+        (thing_name, thing_name_var), (client_cert, cert_var) = device_without_private_key()
         private_key, key_var = None, None
     else:
         dynamic_thing_name, dynamic_thing_name_var = env_text(DYNAMIC_THING_NAME_VARS)

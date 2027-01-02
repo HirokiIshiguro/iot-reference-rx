@@ -170,12 +170,11 @@ class PlanTests(unittest.TestCase):
         without_tests, _ = rxci.child_pipeline(registry(), "check", "", 1)
         self.assertNotIn("sweep", without_tests)
 
-    def test_rx671_mqtt_pipelines_do_not_require_the_aws_control_plane(self):
-        names = ["rx671:sw:tls12:mqtt", "rx671:tsip:tls12:mqtt"]
-        jobs, _ = rxci.child_pipeline(registry(names), "full", "^rx671:(sw|tsip):tls12:mqtt$", 1)
-        self.assertNotIn("sweep", jobs)
+    def test_mqtt_jobs_can_change_the_certificate_of_the_board(self):
+        names = ["rx671:sw:tls12:mqtt", "rx671:tsip:tls12:mqtt", "rx72n:sw:tls12:mqtt"]
+        jobs, _ = rxci.child_pipeline(registry(names), "full", ":mqtt$", 1)
         for name in names:
-            self.assertNotIn("id_tokens", jobs[name])
+            self.assertIn("GITLAB_OIDC_TOKEN", jobs[name]["id_tokens"])
             self.assertFalse(jobs[name]["interruptible"])
 
     def test_every_job_has_rules_so_a_merge_request_pipeline_gets_jobs(self):
@@ -201,8 +200,9 @@ class PlanTests(unittest.TestCase):
         self.assertNotIn("interruptible", normal["build rx72n/software/app"])
         full, _ = rxci.child_pipeline(registry([name]), "full", "", 1)
         self.assertFalse(full[name]["interruptible"])
-        self.assertNotIn("sweep", full)
-        self.assertNotIn("id_tokens", full[name])
+        reconnect, _ = rxci.child_pipeline(registry(["rx72n:sw:tls12:reconnect"]), "full", "", 1)
+        self.assertNotIn("sweep", reconnect)
+        self.assertNotIn("id_tokens", reconnect["rx72n:sw:tls12:reconnect"])
 
     def test_ota_needs_the_normal_application_and_the_candidate(self):
         name = "rx72n:sw:tls12:ota"
@@ -330,7 +330,7 @@ class BoardLeaseTests(unittest.TestCase):
                  mock.patch.object(rxci_aws, "sweep", return_value=[]) as sweep:
                 rxci_board.finish_test(self.registry, self.test_case, logs, mock.Mock())
             park.assert_not_called()
-            sweep.assert_not_called()
+            sweep.assert_called_once_with(mock.ANY, prefix=rxci_aws.owner())     # only what this job made
         board._lock.close()
         self.assertTrue(board.try_lock())
         board.check_rx72n_lease()
@@ -377,7 +377,7 @@ class BoardLeaseTests(unittest.TestCase):
                         board._lock.close()
                         rxci_board.finish_test(self.registry, self.test_case, logs, mock.Mock())
                     park.assert_not_called()
-                    sweep.assert_not_called()
+                    sweep.assert_called_once_with(mock.ANY, prefix=rxci_aws.owner())     # only what this job made
                     self.assertTrue(record.is_file())
                 finally:
                     if board._lock:
@@ -464,8 +464,9 @@ class BoardRfpLimitTests(unittest.TestCase):
         board = module.Board(registry, "rx671")
         test = {"backend": "sw", "tls": "tls13", "feature": "mqtt"}
         with tempfile.TemporaryDirectory() as folder, \
-                patch.object(module, "rx671_device", return_value=[]), patch.object(module, "provision_rx671"), \
+                patch.object(module, "rx671_device", return_value=["--thing-name-env", "PATH", "--certificate", __file__]), patch.object(module, "provision_rx671"), \
                 patch.object(module, "refuse_unverified_server_rx671"), patch.object(module.Board, "download"), \
+                patch.object(module, "reconnect_after_server_disconnect"), \
                 patch.object(module.Board, "run") as step:
             module.mqtt_rx671(registry, board, test, [Path(folder)], Path(folder))
         observer, = [call for call in step.call_args_list if call.kwargs["label"].startswith("observe")]

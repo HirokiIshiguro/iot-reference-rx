@@ -53,6 +53,10 @@
 #define NO_SOCKET_CREATION_ERROR (-51)
 #define FORCE_RESET (1)
 #define NO_FORCE_RESET (0)
+/* Failed connections in a row before the module starts again. */
+#ifndef USER_CONNECT_FAILURE_TRIES
+#define USER_CONNECT_FAILURE_TRIES (5)
+#endif
 typedef struct xSOCKETContext
 {
     uint32_t receiveTimeout;
@@ -62,13 +66,14 @@ typedef struct xSOCKETContext
 extern st_cellular_ctrl_t cellular_ctrl;
 extern e_cellular_err_t SocketErrorHook (e_cellular_err_t error, bool force_reset);
 extern void CloseSocket (uint32_t socket_number);
+extern bool Connect2AP (void);
 volatile uint32_t count_module_comm = 0;
 /**@} */
 /*-----------------------------------------------------------*/
 
 /**********************************************************************************************************************
- * Function Name: TCP_Sockets_Connect
- * Description  : TCP_Sockets_Connect.
+ * Function Name: prvConnectSocket
+ * Description  : Create a socket and connect it. The module is connected to the network.
  * Arguments    : pTcpSocket
  *              : pHostName
  *              : port
@@ -76,7 +81,7 @@ volatile uint32_t count_module_comm = 0;
  *              : sendTimeoutMs
  * Return Value : socketStatus.
  *********************************************************************************************************************/
-BaseType_t TCP_Sockets_Connect(Socket_t *pTcpSocket,
+static BaseType_t prvConnectSocket(Socket_t *pTcpSocket,
                                 const char *pHostName,
                                 uint16_t port,
                                 uint32_t receiveTimeoutMs,
@@ -85,9 +90,6 @@ BaseType_t TCP_Sockets_Connect(Socket_t *pTcpSocket,
     xSOCKETContextPtr_t pxContext = NULL;
     BaseType_t socketStatus = 0;
     st_cellular_ipaddr_t ip_addr = {0};
-
-    configASSERT(NULL != pTcpSocket);
-    configASSERT(NULL != pHostName);
 
     socketStatus = R_CELLULAR_CreateSocket(&cellular_ctrl, CELLULAR_PROTOCOL_TCP, CELLULAR_PROTOCOL_IPV4);
 
@@ -193,6 +195,62 @@ BaseType_t TCP_Sockets_Connect(Socket_t *pTcpSocket,
 
     /* Set the socket. */
     *pTcpSocket = (Socket_t)pxContext;
+
+    return socketStatus;
+}
+/**********************************************************************************************************************
+ End of function prvConnectSocket
+ *********************************************************************************************************************/
+
+/**********************************************************************************************************************
+ * Function Name: TCP_Sockets_Connect
+ * Description  : Connect to the cellular network when necessary, and then to the server. The callers try again after a
+ *                failure, so the connection comes back after a loss of the network, or a start without it.
+ *                The network can also end the data connection (PDP context) while the module stays registered. The driver
+ *                does not show this, and every connection fails: start the module again after some failures.
+ * Arguments    : pTcpSocket
+ *              : pHostName
+ *              : port
+ *              : receiveTimeoutMs
+ *              : sendTimeoutMs
+ * Return Value : socketStatus.
+ *********************************************************************************************************************/
+BaseType_t TCP_Sockets_Connect(Socket_t *pTcpSocket,
+                                const char *pHostName,
+                                uint16_t port,
+                                uint32_t receiveTimeoutMs,
+                                uint32_t sendTimeoutMs)
+{
+    static uint32_t failures = 0;
+    BaseType_t socketStatus = CELLULAR_ERR_NOT_CONNECT;
+
+    configASSERT(NULL != pTcpSocket);
+    configASSERT(NULL != pHostName);
+    *pTcpSocket = NULL;
+
+    if (Connect2AP())
+    {
+        socketStatus = prvConnectSocket(pTcpSocket, pHostName, port, receiveTimeoutMs, sendTimeoutMs);
+    }
+
+    if (CELLULAR_SUCCESS == socketStatus)
+    {
+        failures = 0;
+    }
+    else
+    {
+        failures++;
+        if (USER_CONNECT_FAILURE_TRIES <= failures)
+        {
+            LogError(("No connection after %u tries: starting the cellular module again.", (unsigned int)failures));
+            failures = 0;
+            if (CELLULAR_SYSTEM_CLOSE != cellular_ctrl.system_state)
+            {
+                (void)R_CELLULAR_HardwareReset(&cellular_ctrl);
+                (void)R_CELLULAR_Close(&cellular_ctrl);
+            }
+        }
+    }
 
     return socketStatus;
 }

@@ -46,8 +46,8 @@ def commands_of(test: dict, registry: dict) -> list[list[str]]:
     builds = [Path(f"build{index}") for index in range(BUILDS[recipe])]
     thing = {"certificate": "certificate", "private_key": "key"}
     with tempfile.TemporaryDirectory() as folder, \
-         mock.patch.dict(os.environ, {"RXCI_TEST_VARIABLE": "value", GROUP_TLS12_ENDPOINT: "tls12.example.test"}), \
-         mock.patch.object(rxci_board, "required_file", return_value="file"), \
+         mock.patch.dict(os.environ, {"RXCI_TEST_VARIABLE": "value", "RX65N_BG96_AWS_IOT_THING_NAME": "thing", GROUP_TLS12_ENDPOINT: "tls12.example.test"}), \
+         mock.patch.object(rxci_board, "required_file", return_value=__file__), \
          mock.patch.object(rxci_board, "install_rx671") as install, \
          mock.patch.object(rxci_board, "erase_application"), \
          mock.patch.object(rxci_board, "refuse_unverified_server_rx671"), \
@@ -55,8 +55,10 @@ def commands_of(test: dict, registry: dict) -> list[list[str]]:
          mock.patch.object(rxci_board, "rejection_images", return_value=(Path("running"), Path("older"), "0.0.1")), \
          mock.patch.object(rxci_board, "create_failing_updates"), mock.patch.object(rxci_board, "provision_tsip_keys"), \
          mock.patch.object(rxci_board, "rx671_programmer", return_value=[]), \
-         mock.patch.object(rxci, "aws_session", return_value=object()), \
+         mock.patch.object(rxci, "aws_session", return_value=mock.Mock()), \
          mock.patch.object(rxci_aws, "create_thing", return_value=thing), \
+         mock.patch.object(rxci_aws, "certificate_id", return_value="certificate-id"), \
+         mock.patch.object(rxci_aws, "delete_thing"), \
          mock.patch.object(rxci_aws, "delete_fleet_resources"), mock.patch.object(rxci_aws, "sweep"), \
          mock.patch.object(rxci_aws, "environment", return_value={}), \
          mock.patch("sys.stdout", new_callable=io.StringIO):
@@ -68,16 +70,17 @@ def commands_of(test: dict, registry: dict) -> list[list[str]]:
 
 
 class ObservedVersionTests(unittest.TestCase):
-    def test_all_47_tests_ask_their_observing_tool_for_the_version_in_their_name(self):
+    def test_all_48_tests_ask_their_observing_tool_for_the_version_in_their_name(self):
         registry = rxci.load_registry()
         tests = [test for test in registry["tests"] if test["ready"]]
-        self.assertEqual(len(tests), 47)
+        self.assertEqual(len(tests), 48)
         for test in tests:
             with self.subTest(test=test["name"]):
                 wanted = {"tls12": "TLSv1.2", "tls13": "TLSv1.3"}[test["tls"]]
                 versions = [command[command.index("--require-tls-version") + 1]
                             for command in commands_of(test, registry) if "--require-tls-version" in command]
-                self.assertEqual(versions, [wanted])
+                # An MQTT test watches the board once more, after the server closed the connection.
+                self.assertEqual(versions, [wanted] * (2 if test["feature"] == "mqtt" else 1))
 
     def test_rx671_fleet_needs_the_claim_and_the_provisioned_connection_in_both_versions(self):
         registry = rxci.load_registry()

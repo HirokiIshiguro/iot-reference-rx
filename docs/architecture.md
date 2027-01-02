@@ -10,7 +10,7 @@
 |---|---|
 | [README.md](../README.md) | repo の入口。対応ターゲット、代表性能、検証状態 |
 | [docs/details/mqtt.md](details/mqtt.md)、[ota.md](details/ota.md)、[fleet-provisioning.md](details/fleet-provisioning.md) | 機能ごとの実装仕様書（2 節） |
-| [docs/test-specification.md](test-specification.md) | 16 項目（3 基板で 47 件）のテスト番号、期待値、合否の基準 |
+| [docs/test-specification.md](test-specification.md) | 16 項目（3 基板で 48 件）のテスト番号、期待値、合否の基準 |
 | [docs/details/ci-pipeline.md](details/ci-pipeline.md) | CI の流れ、pipeline を起動する時に指定する変数、基板ごとの試験の流れ |
 | [docs/details/cellular/rx65n-cellular.md](details/cellular/rx65n-cellular.md) | RX65N の Cellular 通信の実装 |
 | [Changelog.md](../Changelog.md) | リリースごとの変更 |
@@ -526,7 +526,7 @@ submodule の一覧は [`.gitmodules`](../.gitmodules) です。project の中�
 - RAM の実使用量、code flash の実使用量（map file）は見ていません。
 - `rx_ota_config.h` の定義が、アプリのどこで使われるか（`r_fwup` の FIT module をリンクしているか）は確かめていません。`.project` の link には `r_fwup` がありません。
 - RX65N と RX671 の buffer 面の末尾に、boot loader の複製があるかは未記載です。
-- 「build は全 31 種類」「試験 36 本」は、[CI/CD 運用](details/ci-pipeline.md)と `tests.json` の記述を使いました。`python3 tools/ci/rxci.py list` は実行していません。
+- 「build は全 32 種類」「試験 36 本」は、[CI/CD 運用](details/ci-pipeline.md)と `tests.json` の記述を使いました。`python3 tools/ci/rxci.py list` は実行していません。
 - software 版と TSIP 版の source の差は、`smc_gen` のファイル名と `.cproject` の include だけで比べました。全ファイルの差分は見ていません。
 - `docs/details/` の個別の文書（IDT、TSIP、検証証跡、OTA 性能）の中身は、この文書の根拠にしていません。
 - `Middleware/network_transport/sockets_wrapper/ports/cellular_ryz014a` を RX65N が使う事は、`.cproject` の参照で確かめました。BG96 で正しく動く理由（ディレクトリ名と実装の関係）は確かめていません。

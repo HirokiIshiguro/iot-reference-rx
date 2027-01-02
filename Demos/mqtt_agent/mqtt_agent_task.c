@@ -449,6 +449,9 @@ MQTTAgentContext_t xGlobalMqttAgentContext;
 
 static uint8_t xNetworkBuffer[MQTT_AGENT_NETWORK_BUFFER_SIZE];
 
+/* The callback of coreMQTT-Agent, which prvMQTTEventCallback calls. */
+static MQTTEventCallback_t xAgentEventCallback;
+
 static MQTTAgentMessageContext_t xCommandQueue;
 
 static TopicFilterSubscription_t xTopicFilterSubscriptions[MQTT_AGENT_MAX_SUBSCRIPTIONS];
@@ -462,11 +465,49 @@ static MQTTAgentState_t xState = MQTT_AGENT_STATE_NONE;
 
 /* Incremented for every successful transition to a new connected session. */
 static uint32_t ulConnectionGeneration = 0U;
+#ifdef RXCI_RECONNECT
+/* The last connection on which the broker confirmed the subscriptions again. */
+volatile uint32_t ulRxciResubscribed = 0U;
+#endif
 
 /**
  * @brief Event group used by other tasks to synchronize with the MQTT agent states.
  */
 static EventGroupHandle_t xStateEventGrp = NULL;
+
+/*-----------------------------------------------------------*/
+
+/**********************************************************************************************************************
+ * Function Name: prvMQTTEventCallback
+ * Description  : End the agent loop when the broker closes the connection.
+ *                coreMQTT-Agent ignores the DISCONNECT packet: its loop ends
+ *                only with the next command, which never comes while every
+ *                task waits for an answer of the broker.
+ * Arguments    : As MQTTEventCallback_t.
+ * Return Value : bool - false for a DISCONNECT packet, which is an error for
+ *                MQTT_ProcessLoop; else the result of coreMQTT-Agent.
+ *********************************************************************************************************************/
+static bool prvMQTTEventCallback(MQTTContext_t *pMqttContext,
+                                 MQTTPacketInfo_t *pPacketInfo,
+                                 MQTTDeserializedInfo_t *pDeserializedInfo,
+                                 MQTTSuccessFailReasonCode_t *pReasonCode,
+                                 MQTTPropBuilder_t *pSendPropsBuffer,
+                                 MQTTPropBuilder_t *pGetPropsBuffer)
+{
+    if (MQTT_PACKET_TYPE_DISCONNECT == pPacketInfo->type)
+    {
+        LogWarn(("The broker closed the MQTT connection."));
+
+        /* After an error, coreMQTT keeps the packet and would read it again in the resumed session. */
+        pMqttContext->index = 0U;
+        return false;
+    }
+
+    return xAgentEventCallback(pMqttContext, pPacketInfo, pDeserializedInfo, pReasonCode, pSendPropsBuffer, pGetPropsBuffer);
+}
+/**********************************************************************************************************************
+ End of function prvMQTTEventCallback
+ *********************************************************************************************************************/
 
 /*-----------------------------------------------------------*/
 
@@ -527,6 +568,12 @@ static MQTTStatus_t prvMQTTInit(void)
                              NULL,
                              NULL,
                              0U);
+
+    if (MQTTSuccess == xReturn)
+    {
+        xAgentEventCallback = xGlobalMqttAgentContext.mqttContext.appCallback;
+        xGlobalMqttAgentContext.mqttContext.appCallback = prvMQTTEventCallback;
+    }
 
     return xReturn;
 }
@@ -887,6 +934,12 @@ static void prvSubscriptionCommandCallback(MQTTAgentCommandContext_t *pxCommandC
          * the subscriptions. This logic will be updated with exponential backoff and retry.  */
         configASSERT(pdTRUE);
     }
+#ifdef RXCI_RECONNECT
+    else
+    {
+        ulRxciResubscribed = ulConnectionGeneration;
+    }
+#endif
 }
 /**********************************************************************************************************************
  End of function prvSubscriptionCommandCallback

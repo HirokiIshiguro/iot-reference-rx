@@ -13,6 +13,7 @@
       "resource_group": "board-rx72n",
       "keep_running_after_test": true,
       "thing": "rx72n-02",
+      "iot_policy": "ck-rx65n-policy",
       "certificate_variable": "AWS_IOT_CLIENT_CERT_PEM_RX72N_EK2_FILE",
       "private_key_variable": "AWS_PRIVATE_KEY_RX72N_02",
       "fleet_template_variable": "AWS_IOT_FLEET_PROVISIONING_TEMPLATE_OSS",
@@ -401,7 +402,8 @@
     "rx65n:sw:tls12:ota-rollback",
     "rx671:sw:tls12:ota-rollback",
     "rx72n:sw:tls12:reconnect",
-    "rx671:sw:tls12:reconnect"
+    "rx671:sw:tls12:reconnect",
+    "rx65n:sw:tls12:reconnect"
   ],
   "smoke": [
     "rx72n:sw:tls12:mqtt",

@@ -44,7 +44,7 @@ flowchart LR
 
 ## 試験の一覧
 
-試験の名前は `<基板>:<backend>:<tls>:<feature>` の形です。例は `rx72n:sw:tls12:mqtt` です。47 試験の番号・名前・確かめる事・合否の基準は、[試験仕様](../test-specification.md)にあります。
+試験の名前は `<基板>:<backend>:<tls>:<feature>` の形です。例は `rx72n:sw:tls12:mqtt` です。48 試験の番号・名前・確かめる事・合否の基準は、[試験仕様](../test-specification.md)にあります。
 
 - 一覧の正本は [`tools/ci/tests.json`](../../tools/ci/tests.json) で、`python3 tools/ci/rxci.py list` で番号と名前を確かめられます。
 - `PROFILE=smoke` で実行するのは、各基板の `sw:tls12:mqtt` の 3 試験です（`tests.json` の `smoke`）。
@@ -82,10 +82,10 @@ flowchart LR
 | 目的 | `PROFILE` | 他の変数 | 動く job |
 |---|---|---|---|
 | CI のスクリプトの単体試験だけ | `check` | なし | `check` |
-| 基板なしで試験用ファームウェアをビルド | `build` | なし | `check`、試験用 31 種類と互換方式の試作 1 種類の build |
+| 基板なしで試験用ファームウェアをビルド | `build` | なし | `check`、試験用 32 種類と互換方式の試作 1 種類の build |
 | 基板で少数の試験 | `smoke` | なし | `check`、build 5 本、基板の 3 試験、`sweep` |
-| 基板ですべての試験 | `full` | なし | `check`、試験用 31 種類のビルド、基板の 47 試験、ベンチマーク用 10 種類のビルドと 72 通りの測定、`sweep` |
-| 基板ですべての試験（ベンチマークなし） | `full` | `BENCHMARK=false` | `check`、全 31 種類の build、基板の 47 試験、`sweep` |
+| 基板ですべての試験 | `full` | なし | `check`、試験用 32 種類のビルド、基板の 48 試験、ベンチマーク用 10 種類のビルドと 72 通りの測定、`sweep` |
+| 基板ですべての試験（ベンチマークなし） | `full` | `BENCHMARK=false` | `check`、全 32 種類の build、基板の 48 試験、`sweep` |
 | ベンチマークだけ | `benchmark` | `BOARD=rx72n` など | `check`、その基板のベンチマーク |
 | 1 つの基板の試験 | `full` | `BOARD=rx671` | `check`、必要な build、その基板の 16 試験、通信速度の測定（`BENCHMARK=false` で省略）、`sweep` |
 | 1 種類の試験を全基板で | `full` | `FEATURE=ota`（`BACKEND`・`TLS` も同様） | `check`、必要な build、条件に合う試験、`sweep` |
@@ -330,8 +330,9 @@ RX671 で認証情報を含むアプリを書き込んだ場合は、試験終�
 - 試験が作る thing は、名前が `rxci-p<pipeline>-j<job>-<ラベル>` の形で、作成元の pipeline と job が分かります。試験用資源の削除にはこの名前を使うため、取り消された pipeline の分も削除できます。
 - `sweep` job は、基板の試験と測定結果の記録の後に動きます（`when: always`）。実行中の pipeline の番号で識別した試験用の thing を、証明書とともに削除します。作成から 6 時間を超えた試験用の thing と証明書も、pipeline にかかわらず削除します。基板の試験を 1 つも含まない pipeline には、この job は入りません。
 - Fleet Provisioning で基板が作った thing と証明書は、template の指定に従って命名されます。試験スクリプトは基板から受け取った名前を集計ファイルに記録し、試験の最後に該当する thing と証明書を削除します。
+- MQTT の試験は、サーバからの切断を確認する間、基板の証明書を無効にし、終わると有効に戻します（[M6](../test-specification.md#m6-サーバからの切断からの回復)）。無効にしている間は、証明書の ID を `out/logs/inactive_certificate.txt` に記録します。
 - OTA の更新・job・S3 のファイル・OTA 用の専用の thing は、試験の最後に削除します。名前が `rxci-p` で始まらない資源があるため、`sweep` の対象ではなく、試験が記録した file を元に削除します。
-- 試験の process が途中で停止した時（取り消し・時間切れ）は、`after_script`（`rxci.py finish`）が、同じ後処理をやり直します。基板が別の job に使われている時は、基板を操作しません。
+- 試験の process が途中で停止した時（取り消し・時間切れ）は、`after_script`（`rxci.py finish`）が、同じ後処理をやり直します。証明書も有効に戻します。基板が別の job に使われている時は、基板を操作しません。
 
 ## 試験結果のページ
 

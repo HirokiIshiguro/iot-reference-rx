@@ -49,7 +49,8 @@ DOWNLOAD_STEP_SECONDS = 700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS
 # One reset of the UART observers: the lock wait, then the observer's own limit (its --reset-timeout default).
 MQTT_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 180    # tools/test_mqtt_rx72n.py
 # The last message of the reconnect test comes after 325 s on RX72N. RX671 joins the access point each time, and waits 70 s longer once.
-RECONNECT_SECONDS = 900
+# RX65N finds each loss by its keep-alive, and connects to the cellular network again.
+RECONNECT_SECONDS = 1500
 FLEET_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 180   # tools/test_fleet_rx72n.py, once per attempt
 OTA_RESET_SECONDS = rxci.RFP_HOST_LOCK_WAIT_SECONDS + 300     # tools/test_ota.py
 # tools/test_ota_rejection.py: one reset at the start, and one more each time the communication module does not start.
@@ -72,6 +73,8 @@ RX72N_PROVISION_ATTEMPTS = 3
 RX72N_PROVISION_STEP_SECONDS = 400 + RX72N_PROVISION_ATTEMPTS * rxci.RFP_HOST_LOCK_WAIT_SECONDS
 # tools/test_tls_rejection.py: at most two cases and the restore, each with two resets (rfp-cli) and at most
 # TLS_REJECTION_SECONDS of watching the UART. The cellular module of CK-RX65N takes longer to connect.
+SERVER_DISCONNECT_SECONDS = 300     # tools/test_server_disconnect.py: once without the server, and once to connect again
+INACTIVE_CERTIFICATE = "inactive_certificate.txt"
 TLS_REJECTION_SECONDS = {"rx72n": 180, "rx65n": 420, "rx671": 180}
 # The CK-RX65N BG96 tools (tools/bg96_*.py) call rfp-cli without a limit of their own; the step limits count the calls.
 # provision-mqtt (with --no-reset-after-provision) and provision-fleet start the application once.
@@ -330,6 +333,37 @@ def provision_tsip_keys(board: Board, test: dict, *, reset_after: bool = False) 
               label="provision the wrapped TLS keys (TSIP)")
 
 
+def reconnect_after_server_disconnect(registry: dict, board: Board, test: dict, thing: str, certificate: str, logs: Path) -> None:
+    """The board is connected with this thing and certificate (PEM). AWS IoT closes the connection and refuses new ones for a while.
+
+    Another thing, made for this step, takes over the client ID of the board: that closes the connection.
+    """
+    import rxci_aws
+
+    session = rxci.aws_session()
+    record = logs / INACTIVE_CERTIFICATE
+    other = f"{rxci_aws.owner()}-takeover"
+    try:
+        credentials = rxci_aws.create_thing(session, other, board.config["iot_policy"])
+        board.watch("the private key made for this step", credentials["private_key"])
+        with tempfile.TemporaryDirectory(prefix="rxci-") as folder:
+            other_certificate, other_key = Path(folder) / "certificate.pem", Path(folder) / "private_key.pem"
+            other_certificate.write_text(credentials["certificate"], encoding="utf-8")
+            other_key.write_text(credentials["private_key"], encoding="utf-8")
+            board.run([sys.executable, TOOLS / "test_server_disconnect.py", "--port", board.uart, "--baud", board.baud,
+                       "--endpoint", endpoint(registry, test["tls"]), "--client-id-env", "RXCI_CLIENT_ID",
+                       "--other-certificate", other_certificate, "--other-key", other_key,
+                       "--certificate-id", rxci_aws.certificate_id(certificate), "--record", record,
+                       "--timeout", SERVER_DISCONNECT_SECONDS, *require_tls(test)],
+                      timeout=2 * SERVER_DISCONNECT_SECONDS + 120, label="connect again after the server closed the connection",
+                      env={**rxci_aws.environment(session), "RXCI_CLIENT_ID": thing}, log=logs / "server_disconnect.log")
+    finally:
+        try:
+            rxci_aws.activate_certificate(session, record)
+        finally:
+            rxci_aws.delete_thing(session.client("iot"), other)
+
+
 def refuse_unverified_server(registry: dict, board: Board, test: dict, logs: Path, *, same_network: bool = True) -> None:
     """Last step of an MQTT test: it replaces the endpoint and the root CA of the board, and writes them back at the end.
 
@@ -349,7 +383,7 @@ def observe_reconnect(board: Board, test: dict, logs: Path) -> None:
     """The application of the reconnect test runs by itself; its UART log is judged by rxci_reconnect.py."""
     board.run([sys.executable, TOOLS / "test_mqtt_rx72n.py", "--log-port", board.uart, "--log-baud", board.baud,
                "--timeout", RECONNECT_SECONDS, "--reset-cmd", board.reset_command(), "--reset-timeout", MQTT_RESET_SECONDS,
-               *require_tls(test), "--reconnect"], timeout=RECONNECT_SECONDS + 100 + rxci.RFP_HOST_LOCK_WAIT_SECONDS,
+               *require_tls(test), "--reconnect", *(["--cellular"] if board.name == "rx65n" else [])], timeout=RECONNECT_SECONDS + 100 + rxci.RFP_HOST_LOCK_WAIT_SECONDS,
               label="observe the reconnections on the UART", log=logs / "observe.log")
 
 
@@ -380,6 +414,8 @@ def mqtt_rx72n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
     board.run(observe, timeout=700 + rxci.RFP_HOST_LOCK_WAIT_SECONDS, label="observe MQTT on the UART",
               log=logs / "observe.log")
     if test["backend"] != "compat":
+        certificate = Path(required_file(board.config["certificate_variable"])).read_text(encoding="ascii")
+        reconnect_after_server_disconnect(registry, board, test, board.config["thing"], certificate, logs)
         refuse_unverified_server(registry, board, test, logs)
 
 
@@ -440,9 +476,9 @@ def cleanup_ota(logs: Path, aws_session) -> None:
         record.unlink(missing_ok=True)
 
 
-def ota_cleanup_left(logs: Path) -> list[str]:
-    """Records of OTA resources not deleted yet. cleanup_ota removes a record only after it deletes the resources."""
-    records = [f"{folder}/ota_job_meta.json" for folder in OTA_FOLDERS] + ["ota/ephemeral_thing_meta.json"]
+def cleanup_left(logs: Path) -> list[str]:
+    """Records of AWS changes not undone yet. A record is removed only after the cleanup."""
+    records = [INACTIVE_CERTIFICATE] + [f"{folder}/ota_job_meta.json" for folder in OTA_FOLDERS] + ["ota/ephemeral_thing_meta.json"]
     return [record for record in records if (logs / record).is_file()]
 
 
@@ -757,6 +793,7 @@ def fleet_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pa
 
 def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
     """Cellular board: the device credentials are created for this run and deleted at the end."""
+    import bg96_bootloader_integration as bg96
     import rxci
     import rxci_aws
 
@@ -777,8 +814,10 @@ def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
             board.run([*provision, "--skip-private-key"], timeout=BG96_PROVISION_STEP_SECONDS, label="provision the device credentials",
                       env=env)
             provision_tsip_keys(board, test)
+            (name, _), (device_certificate, _) = bg96.device_without_private_key()
         else:
             credentials = rxci_aws.create_thing(session, name, board.config["iot_policy"])
+            device_certificate = credentials["certificate"]
             with tempfile.TemporaryDirectory(prefix="rxci-") as folder:
                 certificate, key = Path(folder) / "certificate.pem", Path(folder) / "private_key.pem"
                 certificate.write_text(credentials["certificate"], encoding="utf-8")
@@ -787,6 +826,9 @@ def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
                 board.run(provision, timeout=BG96_PROVISION_STEP_SECONDS, label="provision the device credentials",
                           env={**env, "RX65N_BG96_AWS_IOT_THING_NAME": name, "AWS_IOT_CERT": str(certificate),
                                "AWS_IOT_PRIVKEY": str(key)})
+        if test["feature"] == "reconnect":
+            observe_reconnect(board, test, logs)
+            return
         board.run([*tool, "--action", "reset-app", *target], timeout=BG96_RESET_APP_STEP_SECONDS,
                   label="start the application")
         observe = [*tool, "--action", "verify-mqtt", *target, "--require-mqtt-pubsub", "--app-startup-timeout", 420,
@@ -794,6 +836,7 @@ def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
         observe += require_tls(test)
         board.run(observe, timeout=BG96_VERIFY_MQTT_STEP_SECONDS, label="observe cellular attach and MQTT on the UART",
                   log=logs / "observe.log")
+        reconnect_after_server_disconnect(registry, board, test, name, device_certificate, logs)
         refuse_unverified_server(registry, board, test, logs, same_network=False)
     finally:
         rxci_aws.sweep(session, prefix=rxci_aws.owner())
@@ -991,6 +1034,9 @@ def mqtt_rx671(registry: dict, board: Board, test: dict, builds: list, logs: Pat
                    "--output-log", logs / "uart.log", "--junit-output", logs / "uart-junit.xml"]
         board.run(observe, timeout=WIFI_UART_STEP_SECONDS, label="observe Wi-Fi and MQTT on the UART",
                   log=logs / "observe.log")
+        reconnect_after_server_disconnect(
+            registry, board, test, os.environ[device[device.index("--thing-name-env") + 1]],
+            Path(device[device.index("--certificate") + 1]).read_text(encoding="ascii"), logs)
         refuse_unverified_server_rx671(registry, board, test, device, bundle, logs)
     finally:
         # The data flash holds the Wi-Fi passphrase and the device credentials.
@@ -1024,7 +1070,7 @@ def refuse_unverified_server_rx671(registry: dict, board: Board, test: dict, dev
 
 
 RECIPES = {("rx72n", "mqtt"): mqtt_rx72n, ("rx72n", "reconnect"): mqtt_rx72n, ("rx72n", "fleet"): fleet_rx72n, ("rx72n", "ota"): ota_rx72n,
-           ("rx65n", "mqtt"): mqtt_rx65n, ("rx65n", "fleet"): fleet_rx65n, ("rx65n", "ota"): ota_rx65n,
+           ("rx65n", "mqtt"): mqtt_rx65n, ("rx65n", "reconnect"): mqtt_rx65n, ("rx65n", "fleet"): fleet_rx65n, ("rx65n", "ota"): ota_rx65n,
            ("rx671", "mqtt"): mqtt_rx671, ("rx671", "reconnect"): mqtt_rx671, ("rx671", "fleet"): fleet_rx671, ("rx671", "ota"): ota_rx671,
            ("rx72n", "ota-reject"): ota_rx72n, ("rx65n", "ota-reject"): ota_rx65n, ("rx671", "ota-reject"): ota_rx671,
            ("rx72n", "ota-rollback"): ota_rx72n, ("rx65n", "ota-rollback"): ota_rx65n, ("rx671", "ota-rollback"): ota_rx671}
@@ -1093,13 +1139,13 @@ def run_test(registry: dict, test: dict, builds: list, logs: Path) -> int:
     if leak:
         failure = f"credentials in the logs: {leak}" + (f" ({failure})" if failure else "")
     seconds = time.monotonic() - started
-    left = ota_cleanup_left(logs)
+    left = cleanup_left(logs)
     if left:
-        failure = failure or f"AWS resources of the OTA test are left: {', '.join(left)}"
+        failure = failure or f"the AWS cleanup did not finish: {', '.join(left)}"
     write_junit(logs / "junit.xml", test["name"], seconds, failure)
     if left:
         # No "finished" mark: after_script (finish_test) deletes them again.
-        print(f"The OTA cleanup did not finish ({', '.join(left)}); after_script will try again.", flush=True)
+        print(f"The AWS cleanup did not finish ({', '.join(left)}); after_script will try again.", flush=True)
     elif unexpected is None:
         (logs / "finished").write_text("the test process parked the board and cleaned up\n", encoding="utf-8")
     print(f"{'FAIL' if failure else 'PASS'}  {test['name']}  {seconds:.0f} s  {failure}", flush=True)
@@ -1131,6 +1177,7 @@ def finish_test(registry: dict, test: dict, logs: Path, aws_session) -> int:
 
     try:
         session = aws_session()
+        rxci_aws.activate_certificate(session, logs / INACTIVE_CERTIFICATE)
         deleted = rxci_aws.sweep(session, prefix=rxci_aws.owner())
         deleted += rxci_aws.delete_fleet_resources(session, logs / "fleet_summary.json")
         cleanup_ota(logs, aws_session)

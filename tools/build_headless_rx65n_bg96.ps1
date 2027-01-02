@@ -9,6 +9,7 @@ param(
     [string]$TlsBackend = $(if ($env:RX65N_BG96_TLS_BACKEND) { $env:RX65N_BG96_TLS_BACKEND } else { "software" }),
     [string]$RequireTlsVersion = $(if ($env:RX65N_BG96_REQUIRE_TLS_VERSION) { $env:RX65N_BG96_REQUIRE_TLS_VERSION } else { "" }),
     [switch]$Tls13ZeroRtt,
+    [switch]$MqttReconnectTest,
     [string]$LanbenchTls13ZeroRttHost = $env:LANBENCH_MBEDTLS_0RTT_HOST,
     [string]$LanbenchTls13ZeroRttServerName = $env:LANBENCH_MBEDTLS_0RTT_SERVER_NAME,
     [string]$LanbenchTls13ZeroRttPort = $(if ($env:LANBENCH_MBEDTLS_0RTT_PORT) { $env:LANBENCH_MBEDTLS_0RTT_PORT } else { "5443" }),
@@ -569,6 +570,12 @@ try {
     }
     elseif ($useTsipTls13Config) {
         Use-MbedTlsConfigFile -ProjectDir $appProject -ConfigFile "aws_mbedtls_config_with_tsip13.h"
+    }
+    if ($MqttReconnectTest) {
+        if ($normalizedTlsBackend -ne "software") { throw "Reconnect test requires software TLS" }
+        # Only for this build: the finally block restores .cproject.
+        Add-CompilerDefine -ProjectDir $appProject -Define 'RXCI_RECONNECT=1' `
+            -Anchor '<listOptionValue builtIn="false" value="CONFIG_FREERTOS_ASSERT_FAIL_ABORT"/>'
     }
 
     Ensure-ManagedBuildFiles

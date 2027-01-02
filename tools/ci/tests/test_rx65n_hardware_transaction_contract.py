@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import os
 import unittest
 import re
 from pathlib import Path
+from unittest import mock
+
+from tools import bg96_bootloader_integration as bg96
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -18,41 +22,19 @@ def job_block(ci: str, name: str, next_name: str | None = None) -> str:
 
 
 class Rx65nHardwareTransactionContractTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.ci = (ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
-
-
-
-
-
-
-
-
     def test_tsip_ota_alias_overrides_static_thing_name(self) -> None:
-        source = (
-            ROOT / "tools" / "bg96_bootloader_integration.py"
-        ).read_text(encoding="utf-8")
-        provision = source.split(
-            "def provision_mqtt_credentials(", maxsplit=1
-        )[1].split("\ndef ", maxsplit=1)[0]
-        skip_private_key = provision.split(
-            "if args.skip_private_key:", maxsplit=1
-        )[1].split("\n    else:", maxsplit=1)[0]
-
-        self.assertIn(
-            "env_text(\n            DYNAMIC_THING_NAME_VARS\n        )",
-            skip_private_key,
-        )
-        self.assertIn("if dynamic_thing_name:", skip_private_key)
-        self.assertLess(
-            skip_private_key.index("if dynamic_thing_name:"),
-            skip_private_key.index("env_text(THING_NAME_VARS)"),
-        )
-        self.assertIn(
-            "client_cert, cert_var = env_text(CLIENT_CERT_VARS)",
-            skip_private_key,
-        )
+        variables = {
+            "AWS_IOT_THING_NAME_CK_RX65N_01": "fixed thing",
+            "AWS_IOT_DEVICE_CERT_PEM_FILE_CK_RX65N_01": "fixed certificate",
+            "AWS_IOT_CERT": "certificate of another device",
+        }
+        certificate = ("fixed certificate", "AWS_IOT_DEVICE_CERT_PEM_FILE_CK_RX65N_01")
+        with mock.patch.dict(os.environ, variables, clear=True):
+            self.assertEqual(
+                (("fixed thing", "AWS_IOT_THING_NAME_CK_RX65N_01"), certificate), bg96.device_without_private_key())
+            os.environ["RX65N_BG96_AWS_IOT_THING_NAME"] = "thing of this run"
+            self.assertEqual(
+                (("thing of this run", "RX65N_BG96_AWS_IOT_THING_NAME"), certificate), bg96.device_without_private_key())
 
 
 if __name__ == "__main__":

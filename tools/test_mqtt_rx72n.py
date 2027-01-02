@@ -156,7 +156,7 @@ def reset_device_via_command(reset_cmd, timeout=DEFAULT_RESET_TIMEOUT):
 
 
 def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0,
-                 reset_timeout=DEFAULT_RESET_TIMEOUT, reconnect=False):
+                 reset_timeout=DEFAULT_RESET_TIMEOUT, reconnect=False, cellular=False):
     results = {marker["name"]: False for marker in MARKERS}
     trace = None
     if reconnect:
@@ -164,8 +164,9 @@ def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0,
             from .ci.rxci_reconnect import ReconnectTrace
         else:
             from ci.rxci_reconnect import ReconnectTrace
-        trace = ReconnectTrace()
-        results = {"MQTT recovery (4 link cycles, 2 stops of DHCP)": False}
+        trace = ReconnectTrace(cellular)
+        recovery = "MQTT recovery (4 link cycles)" if cellular else "MQTT recovery (4 link cycles, 2 stops of DHCP)"
+        results = {recovery: False}
     infos = []
     errors = []
     tls_versions = []
@@ -219,7 +220,7 @@ def monitor_uart(port, baud, timeout, reset_cmd=None, app_startup_timeout=45.0,
 
                     if trace:
                         trace.feed(line)
-                        results["MQTT recovery (4 link cycles, 2 stops of DHCP)"] = trace.passed
+                        results[recovery] = trace.passed
                     for marker in (() if trace else MARKERS):
                         if not results[marker["name"]] and marker["pattern"] in line:
                             results[marker["name"]] = True
@@ -303,7 +304,8 @@ def main():
                         help="Skip reset and only monitor the current UART stream")
     parser.add_argument("--require-tls-version",
                         help="Require every logged TLS handshake to use exactly this version (and at least one to be logged)")
-    parser.add_argument("--reconnect", action="store_true", help="Require the RX72N recoveries of rxci_reconnect.py")
+    parser.add_argument("--reconnect", action="store_true", help="Require the recoveries of rxci_reconnect.py")
+    parser.add_argument("--cellular", action="store_true", help="With --reconnect: the board has no FreeRTOS+TCP")
     args = parser.parse_args()
     if args.reconnect:
         if args.require_tls_version not in (None, "TLSv1.2"):
@@ -341,6 +343,7 @@ def main():
         app_startup_timeout=args.app_startup_timeout,
         reset_timeout=args.reset_timeout,
         reconnect=args.reconnect,
+        cellular=args.cellular,
     )
 
     print()
@@ -375,7 +378,7 @@ def main():
 
     if args.reconnect:
         if all(results.values()) and tls_ok and "reset command failed" not in errors:
-            print("[PASS] MQTT reconnected and delivered a fresh QoS 1 message after each of four link cycles and two stops of DHCP")
+            print("[PASS] MQTT reconnected and delivered a fresh QoS 1 message after each loss of the network")
             return 0
         print("[FAIL] MQTT reconnect evidence incomplete")
         return 1
