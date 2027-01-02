@@ -462,6 +462,10 @@ static MQTTAgentState_t xState = MQTT_AGENT_STATE_NONE;
 
 /* Incremented for every successful transition to a new connected session. */
 static uint32_t ulConnectionGeneration = 0U;
+#ifdef RXCI_RECONNECT
+/* The last connection on which the broker confirmed the subscriptions again. */
+volatile uint32_t ulRxciResubscribed = 0U;
+#endif
 
 /**
  * @brief Event group used by other tasks to synchronize with the MQTT agent states.
@@ -887,6 +891,12 @@ static void prvSubscriptionCommandCallback(MQTTAgentCommandContext_t *pxCommandC
          * the subscriptions. This logic will be updated with exponential backoff and retry.  */
         configASSERT(pdTRUE);
     }
+#ifdef RXCI_RECONNECT
+    else
+    {
+        ulRxciResubscribed = ulConnectionGeneration;
+    }
+#endif
 }
 /**********************************************************************************************************************
  End of function prvSubscriptionCommandCallback

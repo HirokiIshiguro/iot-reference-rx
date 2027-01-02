@@ -22,6 +22,8 @@
 static char cExpectedTopic[mqttexampleOUTPUT_TOPIC_BUFFER_LENGTH];
 static char cExpectedPayload[mqttexampleSTRING_BUFFER_LENGTH];
 static volatile BaseType_t xLoopbackReceived;
+/* See mqtt_agent_task.c. */
+extern volatile uint32_t ulRxciResubscribed;
 #ifndef BSP_MCU_RX65N
 /* See rxci_reconnect_dhcp.h. */
 volatile BaseType_t xRxciDhcpStopped = pdTRUE;
@@ -41,7 +43,8 @@ static void prvMatchLoopback(const MQTTPublishInfo_t *msg)
     taskEXIT_CRITICAL();
 }
 
-/* Wait for a network and an MQTT connection, and exchange a fresh message over them. */
+/* Wait for a network, an MQTT connection and its subscription, and exchange a fresh message over them. The broker does
+ * not return a message that it receives before it has subscribed the board again. */
 static BaseType_t prvExchange(char *topic, size_t length, uint32_t run, unsigned long number,
                               uint32_t network, uint32_t generation)
 {
@@ -53,7 +56,8 @@ static BaseType_t prvExchange(char *topic, size_t length, uint32_t run, unsigned
     (void)network;
     while (!rxciIN_NETWORK(network) ||
            xGetMQTTAgentConnectionInfo(&connection) != pdPASS ||
-           connection.ulConnectionGeneration != generation)
+           connection.ulConnectionGeneration != generation ||
+           (generation > 1 && ulRxciResubscribed != generation))
     {
         if (xTaskGetTickCount() - start >= pdMS_TO_TICKS(rxciWAIT_MS)) return pdFAIL;
         vTaskDelay(pdMS_TO_TICKS(100U));

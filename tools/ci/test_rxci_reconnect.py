@@ -192,11 +192,14 @@ typedef struct { int retain; size_t topicNameLength, payloadLength;
                  char *pTopicName; uint8_t *pPayload; } MQTTPublishInfo_t;
 static unsigned tick, generation=1, held, locked, publishes, fault, stale;
 static uint16_t control=4096;
+volatile uint32_t ulRxciResubscribed;
 static void vTaskSuspendAll(void){assert(!locked);locked=1;}
 static int xTaskResumeAll(void){assert(locked);locked=0;return 0;}
 static unsigned xTaskGetTickCount(void){return tick;}
 static void vTaskDelay(unsigned ms){
     assert(!locked);tick+=ms;
+    /* The broker confirms the subscription a little after the connection. */
+    if(ms==100)ulRxciResubscribed=generation;
     if(ms==20100 || ms==3000){assert(control==6144);held++;generation++;}
 }
 static int R_ETHER_ReadPHY(int ch,int reg,uint16_t *v){
@@ -231,6 +234,7 @@ static int lost(void){
 static int prvPublishToTopic(int qos,char *topic,size_t n,uint8_t *payload,size_t size,int retries){
     MQTTPublishInfo_t msg={1,n,size,topic,payload};
     assert(qos==1 && !retries);
+    assert(generation==1 || ulRxciResubscribed==generation);
     publishes++;
     prvMatchLoopback(&msg);assert(!xLoopbackReceived);
     msg.retain=0;msg.topicNameLength--;prvMatchLoopback(&msg);assert(!xLoopbackReceived);
