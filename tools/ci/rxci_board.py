@@ -793,7 +793,7 @@ def fleet_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pa
 
 def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Path) -> None:
     """Cellular board: the device credentials are created for this run and deleted at the end."""
-    import configure_bg96_mqtt_credentials as bg96
+    import bg96_bootloader_integration as bg96
     import rxci
     import rxci_aws
 
@@ -814,8 +814,7 @@ def mqtt_rx65n(registry: dict, board: Board, test: dict, builds: list, logs: Pat
             board.run([*provision, "--skip-private-key"], timeout=BG96_PROVISION_STEP_SECONDS, label="provision the device credentials",
                       env=env)
             provision_tsip_keys(board, test)
-            name = bg96.env_value(bg96.DYNAMIC_THING_NAME_VARS)[0]
-            device_certificate = bg96.normalize_certificate_pem(bg96.env_value(bg96.DYNAMIC_CLIENT_CERT_VARS)[0])
+            (name, _), (device_certificate, _) = bg96.device_without_private_key()
         else:
             credentials = rxci_aws.create_thing(session, name, board.config["iot_policy"])
             device_certificate = credentials["certificate"]

@@ -1,5 +1,6 @@
 """The judgement of tools/test_server_disconnect.py, and the certificate that it makes inactive."""
 import io
+import os
 from pathlib import Path
 import re
 import sys
@@ -10,9 +11,19 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import rxci  # noqa: E402
 import rxci_aws  # noqa: E402
+if sys.platform == "linux":
+    import rxci_board  # noqa: E402
 
-with mock.patch.dict(sys.modules, {} if "serial" in sys.modules else {"serial": types.ModuleType("serial")}):
+if "serial" not in sys.modules:
+    SERIAL = {name: types.ModuleType(name) for name in ("serial", "serial.tools", "serial.tools.list_ports")}
+    SERIAL["serial"].Serial = object
+    SERIAL["serial.tools"].list_ports = SERIAL["serial.tools.list_ports"]
+else:
+    SERIAL = {}
+with mock.patch.dict(sys.modules, SERIAL):
+    import bg96_bootloader_integration  # noqa: E402,F401
     import test_server_disconnect as tool  # noqa: E402
 
 CERTIFICATE = "ab" * 32
@@ -117,6 +128,34 @@ class CheckTests(unittest.TestCase):
         literal = source.split("tlsATS1_ROOT_CERTIFICATE_PEM[] =", 1)[1].split(";", 1)[0]
         pem = "".join(re.findall(r'"([^"]*)"', literal)).replace("\\n", "\n")
         self.assertEqual(hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest(), rxci_aws.certificate_id(pem))
+
+
+@unittest.skipUnless(sys.platform == "linux", "rxci_board requires Linux flock")
+class Rx65nDeviceTests(unittest.TestCase):
+    """The step gets the thing and the certificate that the provisioning wrote to the board."""
+
+    def step(self, backend, variables):
+        registry = rxci.load_registry()
+        board = mock.MagicMock(config=registry["boards"]["rx65n"])
+        test = {"backend": backend, "tls": "tls13", "feature": "mqtt"}
+        made = {"certificate": "made certificate", "private_key": "made key"}
+        with mock.patch.dict(os.environ, variables, clear=True), mock.patch.object(rxci, "aws_session"), \
+                mock.patch.object(rxci_aws, "create_thing", return_value=made), mock.patch.object(rxci_aws, "sweep"), \
+                mock.patch.object(rxci_aws, "owner", return_value="owner"), mock.patch.object(rxci_board, "endpoint"), \
+                mock.patch.object(rxci_board, "provision_tsip_keys"), \
+                mock.patch.object(rxci_board, "refuse_unverified_server"), \
+                mock.patch.object(rxci_board, "reconnect_after_server_disconnect") as step, \
+                tempfile.TemporaryDirectory() as folder:
+            rxci_board.mqtt_rx65n(registry, board, test, [Path("common"), Path("app")], Path(folder))
+        return step.call_args.args[3:5]
+
+    def test_tsip_uses_the_fixed_device_of_the_board(self):
+        variables = {"AWS_IOT_THING_NAME_CK_RX65N_01": "fixed thing",
+                     "AWS_IOT_DEVICE_CERT_PEM_FILE_CK_RX65N_01": "fixed certificate"}
+        self.assertEqual(("fixed thing", "fixed certificate"), self.step("tsip", variables))
+
+    def test_software_uses_the_device_made_for_the_run(self):
+        self.assertEqual(("owner-rx65n", "made certificate"), self.step("sw", {}))
 
 
 if __name__ == "__main__":
