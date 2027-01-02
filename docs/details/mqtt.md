@@ -30,6 +30,7 @@
 4. MQTT agent（`CP-10`）が、TLS（`CP-06` か `CP-07`）で AWS IoT Core につなぎ、MQTT の接続をする（決まり 2・3）。
 5. PubSub の demo（`CP-11`）が、購読と publish をし、戻ってきた publish を受け取る（決まり 4〜6）。OTA の demo（`CP-12`）も同じ接続で job の topic を購読する。
 6. 接続が切れると、MQTT agent がすぐに接続し直す。失敗した時は、待ってから次の接続を試す。待ち時間は 0 から上限までの乱数で、上限は 500 ミリ秒から始まり、失敗のたびに 2 倍にして、5 秒まで延ばす。回数の上限は無い（決まり 13。`mqtt_agent_task.c` の `RETRY_BACKOFF_BASE_MS`・`RETRY_MAX_BACKOFF_DELAY_MS`）。再接続の後は、購読もやり直す。
+   サーバが切断を知らせる packet（DISCONNECT）を受け取った時も、接続が切れたと判断する。coreMQTT-Agent はこの packet では切断と判断しないため、`prvMQTTEventCallback()` でエラーにする。
 
 ## 3. 基板ごとの流れ
 
@@ -97,7 +98,7 @@
 | 8 | `IREF-MQTT-003`・`004` | CI のスクリプトが平文の鍵を送らない事で守る。基板の側で平文の鍵を拒む事は見ない |
 | 9・12 | `IREF-MQTT-005` | 別の LAN への、実際のケーブルの差し替え。本物のアクセスポイントの停止と圏外。登録を残したままの PDP コンテキストの切断（モジュールを起動し直す処理は、単体試験で確認する） |
 | 10・11 | `IREF-MQTT-005`、FreeRTOS-Plus-TCP の fork の単体試験 `FreeRTOS_DHCP_DiffConfig` | DHCP サーバの実際の停止。サーバが更新を拒否した時は、単体試験だけで確認する |
-| 13 | `IREF-MQTT-001`〜`004` | 再接続の後の購読と送受信は、`IREF-MQTT-005` で確認する |
+| 13 | `IREF-MQTT-001`〜`004`、単体試験 [`test_rxci_mqtt_disconnect.py`](../../tools/ci/test_rxci_mqtt_disconnect.py) | 再接続の後の購読と送受信は、`IREF-MQTT-005` で確認する |
 
 ## 6. 確かめていない事
 
